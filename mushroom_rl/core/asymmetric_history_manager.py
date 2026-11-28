@@ -5,11 +5,12 @@ from mushroom_rl.core.history_manager import HistoryManager
 
 class AsymmetricHistoryManager(HistoryManager):
     """
-    History manager building the policy input and a critic input from different entries of the preprocessed
-    observation, each with its own history length. The policy input is the one of
-    :class:`~mushroom_rl.core.history_manager.HistoryManager`, restricted to the actor entries. The critic input is
-    built only when parsing a dataset, into the ``critic_state`` and ``critic_next_state`` of the returned batches: the
-    critic entries, stacked over the critic history length.
+    History manager building separate policy and critic inputs from the observation.
+
+    The two inputs read different entries of the preprocessed observation, each with its own history length. The
+    policy input is the one of :class:`~mushroom_rl.core.history_manager.HistoryManager`, restricted to the actor
+    entries. The critic input is built only when parsing a dataset, into the ``critic_state`` and
+    ``critic_next_state`` of the returned batches: the critic entries, stacked over the critic history length.
 
     """
     def __init__(self, mdp_info, agent_info, streams=None, preprocessors=None, actor_indices=None,
@@ -19,8 +20,8 @@ class AsymmetricHistoryManager(HistoryManager):
 
         Args:
             mdp_info (MDPInfo): information about the MDP, providing the observation space the indices select from;
-            agent_info (AgentInfo): information about the agent, providing the array backend and the device on which
-                the manager keeps its buffers;
+            agent_info (AgentInfo): information about the agent, providing the array backend and the device of the
+                returned arrays;
             streams (dict, None): the named streams assembled by the manager, as in
                 :class:`~mushroom_rl.core.history_manager.HistoryManager`; the ``critic_history`` stream, when given,
                 stacks the critic entries of the observation and is never returned to the policy;

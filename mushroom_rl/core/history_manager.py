@@ -44,8 +44,8 @@ class HistoryManager(MushroomBackendObject):
         Args:
             mdp_info (MDPInfo): information about the MDP, providing the observation and action spaces the reserved
                 streams are checked against;
-            agent_info (AgentInfo): information about the agent, providing the array backend and the device on which
-                the manager keeps its buffers;
+            agent_info (AgentInfo): information about the agent, providing the array backend and the device of the
+                returned arrays;
             preprocessors (list, None): preprocessors applied to every observation before it is stacked, both online
                 in :meth:`__call__` and offline in the ``parse_*`` methods;
             streams (dict, None): the named streams assembled by the manager, given as a mapping ``name -> spec``,

@@ -91,8 +91,9 @@ class Batch:
 @batch_dataclass
 class PrioritizedBatch(Batch):
     """
-    Batch of transitions sampled with priorities, holding the buffer positions ``idxs`` of the sampled transitions
-    and their importance sampling ``weights``.
+    Batch of transitions sampled with priorities.
+
+    It also holds the buffer positions ``idxs`` of the sampled transitions and their importance sampling ``weights``.
 
     """
     _: KW_ONLY

@@ -122,5 +122,5 @@ The policy-search algorithms extend the following base classes.
    :header: "Base class", "Provides"
    :widths: 30, 70
 
-   ":class:`~mushroom_rl.algorithms.policy_search.policy_gradient.PolicyGradient`", "The ``fit`` over complete episodes and the update of the policy parameters with the given optimizer; subclasses define the gradient estimate in ``_init_update``, ``_step_update``, ``_episode_end_update`` and ``_compute_gradient``."
+   ":class:`~mushroom_rl.algorithms.policy_search.policy_gradient.PolicyGradient`", "The ``fit`` over complete episodes and the update of the policy parameters with the given optimizer; subclasses define the gradient estimate in ``_compute_gradient``, using the gradients of the action log-probabilities from ``_d_log_pi``."
    ":class:`~mushroom_rl.algorithms.policy_search.black_box_optimization.BlackBoxOptimization`", "The policy parameters drawn from the distribution at every episode start, its mean in greedy evaluation, the optional context, and a ``fit`` on the episode returns; subclasses define the distribution update in ``_update``."
