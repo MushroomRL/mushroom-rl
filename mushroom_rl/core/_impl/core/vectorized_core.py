@@ -10,18 +10,17 @@ class VectorizedCore(Core):
 
     """
     def _create_core_logic(self):
-        return VectorizedCoreLogic(self.env.info.backend_name, self.env.number, self.env.info.device)
+        return VectorizedCoreLogic(self.env.info)
 
     def _prepare_dataset(self, n_steps, n_episodes, core_counts_episodes):
-        return VectorizedDataset.generate(self.env.info, self.agent.info, n_steps, n_episodes,
-                                          self.env.number, core_counts_episodes)
+        return VectorizedDataset.generate(self.env.info, self.agent.info, n_steps, n_episodes, core_counts_episodes)
 
     def _run(self, dataset, n_steps, n_episodes, render, quiet, record, initial_states=None, greedy=False):
         self._core_logic.initialize_run(n_steps, n_episodes, initial_states, quiet)
 
         draw_action = self.agent.draw_action_greedy if greedy else self.agent.draw_action
 
-        last = self._core_logic.converter.ones(self.env.number, dtype=bool, device=self.env.info.device)
+        last = self._core_logic.converter.ones(self.env.info.n_envs, dtype=bool, device=self.env.info.device)
         need_reset = True
 
         while self._core_logic.move_required():
@@ -127,7 +126,7 @@ class VectorizedCore(Core):
         self._policy_state = policy_state
 
         if self._episode_steps is None:
-            self._episode_steps = self._core_logic.converter.zeros(self.env.number, dtype=int,
+            self._episode_steps = self._core_logic.converter.zeros(self.env.info.n_envs, dtype=int,
                                                                    device=self.env.info.device)
         else:
             self._episode_steps[last] = 0
@@ -158,7 +157,7 @@ class VectorizedCore(Core):
             The state of every environment, in a new array.
 
         """
-        if n_selected == self.env.number:
+        if n_selected == self.env.info.n_envs:
             return self._preprocess(state)
 
         carried_state = state if self._state is None else self._state

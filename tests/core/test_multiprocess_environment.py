@@ -71,7 +71,7 @@ def test_construction(monkeypatch):
     monkeypatch.setattr(multiprocess_environment, 'cpu_count', lambda: 2)
     mdp = MultiprocessEnvironment.generate(LQR, dimensions=2)
 
-    assert mdp.number == 2
+    assert mdp.info.n_envs == 2
     assert mdp.full_name() == 'MultiprocessEnvironment.LQR'
     assert mdp.info.shape == (2, 2)
 

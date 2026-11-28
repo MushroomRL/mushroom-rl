@@ -6,8 +6,7 @@ class VectorizedEnvironment(Environment):
     Basic interface used by any MushroomRL vectorized environment.
 
     """
-    def __init__(self, mdp_info, n_envs):
-        self._n_envs = n_envs
+    def __init__(self, mdp_info):
         self._default_env = 0
 
         super().__init__(mdp_info)
@@ -24,11 +23,11 @@ class VectorizedEnvironment(Environment):
 
         """
         backend = self._mdp_info.backend
-        env_mask = backend.zeros(self._n_envs, dtype=bool, device=self._mdp_info.device)
+        env_mask = backend.zeros(self._mdp_info.n_envs, dtype=bool, device=self._mdp_info.device)
         env_mask[self._default_env] = True
 
         if state is not None:
-            states = backend.zeros(self._n_envs, *backend.shape(state), device=self._mdp_info.device)
+            states = backend.zeros(self._mdp_info.n_envs, *backend.shape(state), device=self._mdp_info.device)
             states[self._default_env] = state
         else:
             states = None
@@ -51,10 +50,10 @@ class VectorizedEnvironment(Environment):
 
         """
         backend = self._mdp_info.backend
-        env_mask = backend.zeros(self._n_envs, dtype=bool, device=self._mdp_info.device)
+        env_mask = backend.zeros(self._mdp_info.n_envs, dtype=bool, device=self._mdp_info.device)
         env_mask[self._default_env] = True
 
-        actions = backend.zeros(self._n_envs, *backend.shape(action), device=self._mdp_info.device)
+        actions = backend.zeros(self._mdp_info.n_envs, *backend.shape(action), device=self._mdp_info.device)
         actions[self._default_env] = action
 
         next_states, rewards, absorbings, step_infos = self.step_all(env_mask, actions)
@@ -64,7 +63,7 @@ class VectorizedEnvironment(Environment):
 
     def render(self, record=False):
         backend = self._mdp_info.backend
-        env_mask = backend.zeros(self._n_envs, dtype=bool, device=self._mdp_info.device)
+        env_mask = backend.zeros(self._mdp_info.n_envs, dtype=bool, device=self._mdp_info.device)
         env_mask[self._default_env] = True
 
         frame = self.render_all(env_mask, record=record)
@@ -128,13 +127,9 @@ class VectorizedEnvironment(Environment):
             id (int): the number of the selected environment
 
         """
-        assert id < self._n_envs, "The selected ID is higher than the available ones"
+        assert id < self._mdp_info.n_envs, "The selected ID is higher than the available ones"
 
         self._default_env = id
-
-    @property
-    def number(self):
-        return self._n_envs
 
     def _default_env_info(self, info):
         """

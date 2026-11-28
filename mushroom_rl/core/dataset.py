@@ -496,8 +496,8 @@ class Dataset(MushroomObject):
             return dict(n_episodes=0)
 
     @classmethod
-    def generate(cls, mdp_info, agent_info, n_steps=None, n_episodes=None, n_envs=1, core_counts_episodes=False):
-        dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info, n_envs)
+    def generate(cls, mdp_info, agent_info, n_steps=None, n_episodes=None, core_counts_episodes=False):
+        dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info)
 
         return cls(dataset_info, n_steps, n_episodes, core_counts_episodes)
 

@@ -126,29 +126,29 @@ class RenderingVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs, horizon):
         observation_space = Box(0, 1, shape=(1,))
         action_space = Box(0, 1, shape=(1,))
-        mdp_info = MDPInfo(observation_space, action_space, 0.99, horizon, dt=0.02, backend='numpy')
+        mdp_info = MDPInfo(observation_space, action_space, 0.99, horizon, dt=0.02, backend='numpy', n_envs=n_envs)
 
         self._steps = np.zeros(n_envs, dtype=int)
 
-        super().__init__(mdp_info, n_envs)
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         self._steps[env_mask] = 0
 
-        return np.zeros((self._n_envs, 1)), [{}] * self._n_envs
+        return np.zeros((self.info.n_envs, 1)), [{}] * self.info.n_envs
 
     def step_all(self, env_mask, action):
         self._steps[env_mask] += 1
 
-        return (np.zeros((self._n_envs, 1)), np.zeros(self._n_envs), np.zeros(self._n_envs, dtype=bool),
-                [{}] * self._n_envs)
+        return (np.zeros((self.info.n_envs, 1)), np.zeros(self.info.n_envs), np.zeros(self.info.n_envs, dtype=bool),
+                [{}] * self.info.n_envs)
 
     def render_all(self, env_mask, record=False):
         if not record:
             return None
 
-        return np.stack([np.full((100, 100, 3), 10 * (self._n_envs * env + self._steps[env]), dtype=np.uint8)
-                         for env in range(self._n_envs) if env_mask[env]])
+        return np.stack([np.full((100, 100, 3), 10 * (self.info.n_envs * env + self._steps[env]), dtype=np.uint8)
+                         for env in range(self.info.n_envs) if env_mask[env]])
 
 
 def test_vectorized_record(tmpdir):
@@ -246,10 +246,10 @@ class InfoEnv(Environment):
 class InfoVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs=2):
         mdp_info = MDPInfo(Box(np.full((2,), -10.), np.full((2,), 10.), (2,)), Discrete(2), gamma=.99, horizon=10,
-                           backend='numpy')
+                           backend='numpy', n_envs=n_envs)
         self._t = np.zeros(n_envs)
         self._episode = np.zeros(n_envs)
-        super().__init__(mdp_info, n_envs)
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[env_mask] = 0.
@@ -259,7 +259,7 @@ class InfoVecEnv(VectorizedEnvironment):
     def step_all(self, env_mask, action):
         self._t[env_mask] += 1
         absorbing = self._t >= 4
-        return (np.tile(self._t, (2, 1)).T.copy(), np.ones(self._n_envs), absorbing & env_mask,
+        return (np.tile(self._t, (2, 1)).T.copy(), np.ones(self.info.n_envs), absorbing & env_mask,
                 [{'t': t} for t in self._t])
 
 

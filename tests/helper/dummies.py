@@ -49,41 +49,41 @@ class CountingEnv(Environment):
 
 class CountingVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs, horizon):
-        mdp_info = MDPInfo(Box(0, 1e6, shape=(3,)), Box(-1e6, 1e6, shape=(1,)), 0.99, horizon)
+        mdp_info = MDPInfo(Box(0, 1e6, shape=(3,)), Box(-1e6, 1e6, shape=(1,)), 0.99, horizon, n_envs=n_envs)
         self._t = np.full(n_envs, -1.)
         self._ep_t = np.zeros(n_envs)
-        super().__init__(mdp_info, n_envs)
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[env_mask] += 1
         self._ep_t[env_mask] = 0
-        return self._obs(), [{}] * self._n_envs
+        return self._obs(), [{}] * self.info.n_envs
 
     def step_all(self, env_mask, action):
         self._t[env_mask] += 1
         self._ep_t[env_mask] += 1
-        return self._obs(), np.zeros(self._n_envs), np.zeros(self._n_envs, dtype=bool), [{}] * self._n_envs
+        return self._obs(), np.zeros(self.info.n_envs), np.zeros(self.info.n_envs, dtype=bool), [{}] * self.info.n_envs
 
     def _obs(self):
-        return np.stack([np.arange(self._n_envs), self._t, self._ep_t], axis=1).astype(float)
+        return np.stack([np.arange(self.info.n_envs), self._t, self._ep_t], axis=1).astype(float)
 
 
 class ChainVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs, device):
-        super().__init__(MDPInfo(Box(-10., 10., shape=(2,)), Discrete(3), .9, 10, backend='torch', device=device),
-                         n_envs)
+        super().__init__(MDPInfo(Box(-10., 10., shape=(2,)), Discrete(3), .9, 10, backend='torch', device=device,
+                                 n_envs=n_envs))
         self._state = torch.zeros(n_envs, 2, device=device)
         self._t = torch.zeros(n_envs, device=device)
 
     def reset_all(self, env_mask, state=None):
-        self._state[env_mask] = torch.rand(self.number, 2, device=self._state.device)[env_mask]
+        self._state[env_mask] = torch.rand(self.info.n_envs, 2, device=self._state.device)[env_mask]
         self._t[env_mask] = 0
-        return self._state.clone(), [{}] * self.number
+        return self._state.clone(), [{}] * self.info.n_envs
 
     def step_all(self, env_mask, action):
         self._state[env_mask] += .1 * (action[env_mask].float() - 1.)
         self._t[env_mask] += 1
-        return self._state.clone(), (action[:, 0] == 2).float(), (self._t >= 10) & env_mask, [{}] * self.number
+        return self._state.clone(), (action[:, 0] == 2).float(), (self._t >= 10) & env_mask, [{}] * self.info.n_envs
 
 
 class FixedQ:

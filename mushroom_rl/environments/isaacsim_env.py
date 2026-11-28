@@ -106,13 +106,13 @@ class IsaacSim(VectorizedEnvironment):
         assert action_limits[0].dtype == action_limits[1].dtype
         action_space = Box(*action_limits, data_type=action_limits[0].dtype)
 
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, self.dt, 'torch')
+        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, self.dt, 'torch', n_envs=num_envs)
         mdp_info = self._modify_mdp_info(mdp_info)
 
         self._recompute_action_per_step = type(self)._compute_action != IsaacSim._compute_action
         self._obs = None
 
-        super().__init__(mdp_info, num_envs)
+        super().__init__(mdp_info)
 
     def step_all(self, env_mask, action):
         """

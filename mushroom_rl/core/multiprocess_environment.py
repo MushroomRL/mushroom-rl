@@ -154,11 +154,12 @@ class MultiprocessEnvironment(VectorizedEnvironment):
 
         self._remotes[0].send(('info', None))
         mdp_info = self._remotes[0].recv()
+        mdp_info.n_envs = n_envs
 
         self._remotes[0].send(('full_name', None))
         self._env_name = self._remotes[0].recv()
 
-        super().__init__(mdp_info, n_envs)
+        super().__init__(mdp_info)
 
         self._state_shape = (n_envs,) + self.info.observation_space.shape
         self._reward_shape = (n_envs,)

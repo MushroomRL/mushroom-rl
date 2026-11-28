@@ -624,7 +624,7 @@ def test_history_state_cross_device():
 class CudaCountingVecEnv(VectorizedEnvironment):
     def __init__(self):
         super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100,
-                                 backend='torch', device='cuda'), 3)
+                                 backend='torch', device='cuda', n_envs=3))
         self._s = torch.zeros(3, 1, device='cuda')
         self._t = torch.zeros(3, device='cuda')
 
@@ -695,7 +695,7 @@ def test_integer_index():
 
 class StaggeredCountingVecEnv(VectorizedEnvironment):
     def __init__(self):
-        super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100), 3)
+        super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100, n_envs=3))
         self._s = np.zeros((3, 1))
         self._t = np.zeros(3)
 

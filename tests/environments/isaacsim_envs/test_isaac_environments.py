@@ -42,7 +42,7 @@ def rollouts():
 
 
 def run(mdp, n_joints):
-    n_envs = mdp.number
+    n_envs = mdp.info.n_envs
     obs_dim = len(mdp.info.observation_space.low)
     mask = torch.ones(n_envs, dtype=torch.bool, device='cuda:0')
 
@@ -106,7 +106,7 @@ def test_rollout(name, n_joints, domain_randomization):
 
     mdp = make_env(name, domain_randomization)
 
-    assert mdp.number == 2
+    assert mdp.info.n_envs == 2
     for space in (mdp.info.observation_space, mdp.info.action_space):
         for bound in (space.low, space.high):
             assert isinstance(bound, torch.Tensor) and bound.is_cuda

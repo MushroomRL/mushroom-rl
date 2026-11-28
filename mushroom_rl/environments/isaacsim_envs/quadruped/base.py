@@ -212,10 +212,10 @@ class QuadrupedIsaac(IsaacSim):
         self._last_joint_vel[env_indices] = joint_vel
 
         self._resample_domain_randomization(env_indices)
-        reset_mask = torch.zeros(self.number, dtype=torch.bool, device=TorchUtils.get_device())
+        reset_mask = torch.zeros(self._mdp_info.n_envs, dtype=torch.bool, device=TorchUtils.get_device())
         self._command_generator.reset(reset_mask.index_fill_(0, env_indices, True), self._observation_helper)
 
-        zero = torch.zeros(self.number, device=TorchUtils.get_device())
+        zero = torch.zeros(self._mdp_info.n_envs, device=TorchUtils.get_device())
         self._extra_info_rewards = {
             "r_tracking_lin_vel": zero, "r_tracking_ang_vel": zero, "r_lin_vel_z": zero,
             "r_ang_vel_xy": zero, "r_torques": zero, "r_joint_acc": zero, "r_feet_air_time": zero,
@@ -273,7 +273,7 @@ class QuadrupedIsaac(IsaacSim):
 
         """
         self._domain_randomization = enabled
-        all_indices = torch.arange(0, self._n_envs, 1, device=TorchUtils.get_device())
+        all_indices = torch.arange(0, self._mdp_info.n_envs, 1, device=TorchUtils.get_device())
 
         if enabled:
             values = self._randomizer.resample_startup(all_indices)

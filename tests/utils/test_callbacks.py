@@ -28,22 +28,22 @@ class CountdownVectorizedEnv(VectorizedEnvironment):
         n_envs = 4
         observation_space = Box(0, 10, shape=(1,))
         action_space = Box(-1, 1, shape=(1,))
-        mdp_info = MDPInfo(observation_space, action_space, 0.99, 50, backend='numpy')
+        mdp_info = MDPInfo(observation_space, action_space, 0.99, 50, backend='numpy', n_envs=n_envs)
 
         self._lengths = np.array([3, 4, 5, 6])
         self._state = np.zeros((n_envs, 1))
 
-        super().__init__(mdp_info, n_envs)
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
-        idxs = np.arange(self._n_envs)[env_mask]
+        idxs = np.arange(self.info.n_envs)[env_mask]
         self._state[idxs, 0] = self._lengths[idxs]
 
         return self._state.copy(), self._step_info()
 
     def step_all(self, env_mask, action):
         self._state[env_mask, 0] -= 1
-        reward = np.ones(self._n_envs)
+        reward = np.ones(self.info.n_envs)
         absorbing = self._state[:, 0] <= 0
 
         return self._state.copy(), reward, absorbing & env_mask, self._step_info()

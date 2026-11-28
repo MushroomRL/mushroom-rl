@@ -96,10 +96,10 @@ class ListVecEnv(VectorizedEnvironment):
     def __init__(self, with_info=True):
         n_envs = 3
         mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(2,)), Box(-1.0, 1.0, shape=(1,)),
-                           gamma=0.9, horizon=10, backend='list')
+                           gamma=0.9, horizon=10, backend='list', n_envs=n_envs)
         self._with_info = with_info
         self._t = np.zeros(n_envs, dtype=int)
-        super().__init__(mdp_info, n_envs)
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[np.asarray(env_mask)] = 0
@@ -107,7 +107,7 @@ class ListVecEnv(VectorizedEnvironment):
 
     def step_all(self, env_mask, action):
         self._t[np.asarray(env_mask)] += 1
-        reward = np.ones(self._n_envs)
+        reward = np.ones(self.info.n_envs)
         absorbing = (self._t >= 4) & np.asarray(env_mask)
         return self._obs(), reward, absorbing, self._step_info()
 
@@ -128,10 +128,10 @@ class StaggeredListVecEnv(VectorizedEnvironment):
     def __init__(self):
         n_envs = 3
         mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(2,)), Box(-1.0, 1.0, shape=(1,)),
-                           gamma=0.9, horizon=10, backend='list')
+                           gamma=0.9, horizon=10, backend='list', n_envs=n_envs)
         self._episode_lengths = np.array([2, 3, 5])
         self._t = np.zeros(n_envs, dtype=int)
-        super().__init__(mdp_info, n_envs)
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[np.asarray(env_mask)] = 0
@@ -139,7 +139,7 @@ class StaggeredListVecEnv(VectorizedEnvironment):
 
     def step_all(self, env_mask, action):
         self._t[np.asarray(env_mask)] += 1
-        reward = np.ones(self._n_envs)
+        reward = np.ones(self.info.n_envs)
         absorbing = (self._t >= self._episode_lengths) & np.asarray(env_mask)
         return self._obs(), reward, absorbing, [{} for _ in self._t]
 
@@ -235,7 +235,7 @@ def test_reset_preprocessing():
     assert min(preprocessor.batch_sizes) > 0
 
     for t in range(1, len(recorder.states)):
-        for e in range(mdp.number):
+        for e in range(mdp.info.n_envs):
             if not recorder.lasts[t - 1][e]:
                 assert np.array_equal(recorder.next_states[t - 1][e], recorder.states[t][e])
 

@@ -120,7 +120,8 @@ class DummyVecEnv(VectorizedEnvironment):
         observation_space = Box(0, 200, shape=(3,))
         action_space = Box(0, 200, shape=(2,))
 
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, backend=backend, device=device)
+        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, backend=backend, device=device,
+                           n_envs=n_envs)
 
         if backend == 'torch':
             self._state = torch.empty(n_envs, state_dim).to(mdp_info.device)
@@ -129,7 +130,7 @@ class DummyVecEnv(VectorizedEnvironment):
         else:
             raise NotImplementedError
 
-        super().__init__(mdp_info, n_envs)
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         if state is not None:
@@ -143,7 +144,7 @@ class DummyVecEnv(VectorizedEnvironment):
 
         next_state = self._state.clone() if self.info.backend_name == 'torch' else self._state.copy()
 
-        return next_state, [{}] * self._n_envs
+        return next_state, [{}] * self.info.n_envs
 
     def step_all(self, env_mask, action):
         self._state[env_mask] -= 1
@@ -159,7 +160,7 @@ class DummyVecEnv(VectorizedEnvironment):
 
         next_state = self._state.clone() if self.info.backend_name == 'torch' else self._state.copy()
 
-        return next_state, reward, done & env_mask, [{}] * self._n_envs
+        return next_state, reward, done & env_mask, [{}] * self.info.n_envs
 
 
 def run_exp(env_backend, agent_backend):
@@ -297,7 +298,7 @@ def run_exp_reset_preprocessing(env_backend, agent_backend, n_observations):
     assert min(preprocessor.batch_sizes) > 0
 
     for t in range(1, len(recorder.states)):
-        for e in range(env.number):
+        for e in range(env.info.n_envs):
             if not recorder.lasts[t - 1][e]:
                 assert np.array_equal(recorder.next_states[t - 1][e], recorder.states[t][e])
 
@@ -355,17 +356,17 @@ class StaleAbsorbingVecEnv(VectorizedEnvironment):
         self._episode_lengths = np.array([2, 3, 5, 7])
         self._t = np.zeros(4, dtype=int)
         mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(1,)), Box(-1., 1., shape=(1,)),
-                           gamma=.99, horizon=100, backend='numpy')
-        super().__init__(mdp_info, 4)
+                           gamma=.99, horizon=100, backend='numpy', n_envs=4)
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[env_mask] = 0
-        return self._observation(), [{} for _ in range(self._n_envs)]
+        return self._observation(), [{} for _ in range(self.info.n_envs)]
 
     def step_all(self, env_mask, action):
         self._t[env_mask] += 1
         absorbing = self._t >= self._episode_lengths
-        return self._observation(), np.zeros(self._n_envs), absorbing, [{} for _ in range(self._n_envs)]
+        return self._observation(), np.zeros(self.info.n_envs), absorbing, [{} for _ in range(self.info.n_envs)]
 
     def render_all(self, env_mask, record=False):
         pass
@@ -381,8 +382,8 @@ class DictInfoVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs):
         self._t = np.zeros(n_envs, dtype=int)
         mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(1,)), Box(-1., 1., shape=(1,)),
-                           gamma=.99, horizon=10, backend='numpy')
-        super().__init__(mdp_info, n_envs)
+                           gamma=.99, horizon=10, backend='numpy', n_envs=n_envs)
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[np.asarray(env_mask)] = 0
@@ -391,7 +392,7 @@ class DictInfoVecEnv(VectorizedEnvironment):
     def step_all(self, env_mask, action):
         self._t[np.asarray(env_mask)] += 1
         absorbing = (self._t >= 3) & np.asarray(env_mask)
-        return self._observation(), np.ones(self._n_envs), absorbing, {'k': self._t.copy()}
+        return self._observation(), np.ones(self.info.n_envs), absorbing, {'k': self._t.copy()}
 
     def render_all(self, env_mask, record=False):
         pass
@@ -514,7 +515,7 @@ def test_steps_per_fit_below_n_envs():
     core = Core(agent, env)
 
     with pytest.raises(AssertionError):
-        core.learn(n_steps=200, n_steps_per_fit=env.number - 1, quiet=True)
+        core.learn(n_steps=200, n_steps_per_fit=env.info.n_envs - 1, quiet=True)
 
     core.learn(n_steps=300, n_steps_per_fit=150, quiet=True)
 
@@ -534,7 +535,10 @@ def test_env_device():
 
 
 def test_logic_reset_count():
-    logic = VectorizedCoreLogic('numpy', 10)
+    observation_space = Box(-1., 1., shape=(1,))
+    action_space = Box(-1., 1., shape=(1,))
+    mdp_info = MDPInfo(observation_space, action_space, .99, 100, n_envs=10)
+    logic = VectorizedCoreLogic(mdp_info)
     last = logic.converter.ones(10, dtype=bool)
 
     assert logic.n_reset_envs == 0
