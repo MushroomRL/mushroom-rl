@@ -56,8 +56,8 @@ class AirHockeyDouble(AirHockeyBase):
 
     def get_puck(self, obs):
         puck_pos = self.obs_helper.get_from_obs(obs, "puck_pos")
-        puck_lin_vel = self.obs_helper.get_from_obs(obs, "puck_vel")[1:]
-        puck_ang_vel = self.obs_helper.get_from_obs(obs, "puck_vel")[0]
+        puck_lin_vel = self.obs_helper.get_from_obs(obs, "puck_vel")[0:2]
+        puck_ang_vel = self.obs_helper.get_from_obs(obs, "puck_vel")[2]
         return puck_pos, puck_lin_vel, puck_ang_vel
 
     def get_ee(self, robot=1):

@@ -147,8 +147,8 @@ class AirHockeyBase(MuJoCo):
             rot_mat = robot_frame[:3, :3]
 
             vel_lin = np.zeros(3)
-            vel_lin[:2] = puck_in[1:]
+            vel_lin[:2] = puck_in[0:2]
 
             vel_target = rot_mat.T @ vel_lin
 
-            puck_in[1:] = vel_target[:2]
+            puck_in[0:2] = vel_target[0:2]
