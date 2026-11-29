@@ -28,6 +28,15 @@ class AirHockeyPaolo(VelocityControl, AirHockeySingle):
         
         self.init_state = np.array([-1.15570723, 1.30024401, 1.44280414])
 
+        # assuming that the 5, 5 in the low is a typo, correcting it
+        # self.mdp_info.observation_space = Box(high=np.concatenate([mdp_info.observation_space.high, [2, 1, 5, 5]]),
+        #                                          low=np.concatenate([mdp_info.observation_space.high, [-2, -1, 5, 5]]))
+
+        low, high = self.obs_helper.get_obs_limits()
+        low = np.concatenate([low, [-2., -1., -5., -5.]])
+        high = np.concatenate([high, [2., 1., 5., 5.]])
+        self._mdp_info.observation_space = Box(low=low, high=high)
+
     @property
     def env_info(self):
         return {'robot': {
@@ -142,8 +151,22 @@ class AirHockeyPaolo(VelocityControl, AirHockeySingle):
         self.ee_puck_dist = np.inf
         self.dist_to_goal = np.inf
 
+    def _modify_observation(self, obs):
+        obs = super()._modify_observation(obs)
+        new_obs = obs.copy()
+        puck_pos, puck_vel, _ = self.get_puck(obs)
+        ee_pos, ee_vel = self.get_ee()
+        ee_pos[0] += 1.51
+        ee_puck_pos = ee_pos[:2] - puck_pos[:2]
+        ee_puck_vel = ee_vel[3:5] - puck_vel[:2]
+
+        return np.concatenate([new_obs, ee_puck_pos, ee_puck_vel])
+
+
+
     def _modify_mdp_info(self, mdp_info):
         mdp_info = super()._modify_mdp_info(mdp_info)
         n = mdp_info.action_space.shape[0]
         mdp_info.action_space = Box(low=-np.ones(n), high=np.ones(n))
         return mdp_info
+
