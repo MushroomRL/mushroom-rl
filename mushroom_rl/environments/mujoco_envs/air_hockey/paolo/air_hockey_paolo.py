@@ -37,6 +37,24 @@ class AirHockeyPaolo(VelocityControl, AirHockeySingle):
         high = np.concatenate([high, [2., 1., 5., 5.]])
         self._mdp_info.observation_space = Box(low=low, high=high)
 
+        # # Compute Link Constraint Bound
+        # x_l = - self.env_info['robot']['base_frame'][0][0, 3] - (
+        #         self.env_info['table']['length'] / 2 - self.env_info['mallet']['radius'])
+        # y_l = - (self.env_info['table']['width'] / 2 - self.env_info['mallet']['radius'])
+        # y_u = self.env_info['table']['width'] / 2 - self.env_info['mallet']['radius']
+        # self.link_constr_ub = np.array([x_l, y_l, -y_u])
+
+        base_x = self.agents[0]["frame"][0, 3]
+        half_length = self._model.geom("rim_away_top").pos[0] - self._model.geom("rim_away_top").size[0]
+        half_width = self._model.geom("rim_left").pos[1] - self._model.geom("rim_left").size[1]
+        mallet_radius = self._model.geom("planar_robot_1/ee_collision").size[0]
+
+        x_l = -base_x - (half_length - mallet_radius)
+        y_l = -(half_width - mallet_radius)
+        y_u = half_width - mallet_radius
+
+        self.link_constr_ub = np.array([x_l, y_l, -y_u])
+
     @property
     def env_info(self):
         return {'robot': {
@@ -162,11 +180,29 @@ class AirHockeyPaolo(VelocityControl, AirHockeySingle):
 
         return np.concatenate([new_obs, ee_puck_pos, ee_puck_vel])
 
-
-
     def _modify_mdp_info(self, mdp_info):
         mdp_info = super()._modify_mdp_info(mdp_info)
         n = mdp_info.action_space.shape[0]
         mdp_info.action_space = Box(low=-np.ones(n), high=np.ones(n))
         return mdp_info
 
+    def _create_info_dictionary(self, obs, action):
+        q, dq = self.get_joints(obs)
+
+        # q_constr = np.concatenate([-q + self.env_info['robot']['joint_pos_limit'][0] * 0.95,
+        #                 q - self.env_info['robot']['joint_pos_limit'][1] * 0.95])
+        low, high = self.env_info['robot']['joint_pos_limit']
+        q_constr = np.concatenate([-q + low * 0.95, q - high * 0.95])
+
+        # pos_offset = self.env_info['robot']['base_frame'][0][:3, 3]
+        # ee_pos = self._data.body("planar_robot_1/body_ee").xpos - pos_offset
+        # link_constr = (np.array([-ee_pos[0], -ee_pos[1], ee_pos[1]]) + self.link_constr_ub)
+        ee_pos, _ = self.get_ee()
+        ee_pos = ee_pos - self.agents[0]["frame"][:3, 3]
+        link_constr = np.array([-ee_pos[0], -ee_pos[1], ee_pos[1]]) + self.link_constr_ub
+
+        _, puck_vel, _ = self.get_puck(obs)
+        success = self.absorb_type == AbsorbType.GOAL
+
+        return {'cost': np.concatenate([q_constr, link_constr]), 'success': success, 'q_cost': q_constr.max(), 'link_cost': link_constr.max(),
+                        'puck_vel': np.linalg.norm(puck_vel), 'joint_vel': np.linalg.norm(dq)}
