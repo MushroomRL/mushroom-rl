@@ -12,7 +12,7 @@ class AirHockeyBase(MuJoCo):
 
     """
     def __init__(self, n_agents=1, env_noise=False, obs_noise=False, gamma=0.99, horizon=500, timestep=1 / 240.,
-                 n_substeps=1, n_intermediate_steps=1, default_camera_mode="top_static", **viewer_params):
+                 n_substeps=1, n_intermediate_steps=1, default_camera_mode="top_static", scene_file="single.xml", robot_file="planar_robot_1.xml", **viewer_params):
         """
         Constructor.
 
@@ -43,7 +43,7 @@ class AirHockeyBase(MuJoCo):
                           ("rim_short_sides", ["rim_home_l", "rim_home_r", "rim_away_l", "rim_away_r"])]
 
         if 1 <= self.n_agents <= 2:
-            scene = asset_path('air_hockey', 'single.xml')
+            scene = asset_path('air_hockey', scene_file)
 
             action_spec += ["planar_robot_1/joint_1", "planar_robot_1/joint_2", "planar_robot_1/joint_3"]
             observation_spec += [("robot_1/joint_1_pos", "planar_robot_1/joint_1", ObservationType.JOINT_POS),
@@ -85,7 +85,7 @@ class AirHockeyBase(MuJoCo):
         self.env_spec['mallet'] = {"radius": 0.05}
 
         # Load just the robot model for to use for kinematics
-        robot_path = asset_path('air_hockey', 'planar_robot_1.xml')
+        robot_path = asset_path('air_hockey', robot_file)
 
         self.robot_model = mujoco.MjModel.from_xml_path(robot_path)
         # Move robot to zero pos
