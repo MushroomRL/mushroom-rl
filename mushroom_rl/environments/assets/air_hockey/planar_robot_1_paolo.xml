@@ -9,10 +9,6 @@
         <default class="visual">
             <geom contype="0" conaffinity="0"/>
         </default>
-
-        <default class="robot">
-            <geom condim="4" solref="0.02 0.3" priority="2"/>
-        </default>
     </default>
 
     <worldbody>
@@ -22,25 +18,25 @@
             <body name="planar_robot_1/body_1" pos="0 0 0.25">
                 <joint name="planar_robot_1/joint_1" axis="0 0 1" range="-2.9670597283903604 2.9670597283903604"/>
                 <inertial pos="0.25 0 0" mass="3" diaginertia="0.064375 0.064375 0.00375"/>
-                <geom class="robot" type="cylinder" material="dark_red" size="0.04 0.275" euler="0 1.57079632679 0" pos="0.275 0 0"/>
+                <geom type="cylinder" material="dark_red" size="0.04 0.275" euler="0 1.57079632679 0" pos="0.275 0 0"/>
                 <body name="planar_robot_1/body_2" pos="0.55 0 0" >
                     <joint name="planar_robot_1/joint_2" axis="0 0 1" range="-1.8 1.8"/>
                     <inertial pos="0.2 0 0" mass="2" diaginertia="0.0335 0.0335 0.003"/>
-                    <geom class="robot" type="cylinder" material="dark_red" size="0.04 0.22" euler="0 1.57079632679 0" pos="0.22 0 0"/>
-                    <geom class="robot" type="sphere" material="dark_red" size="0.05"/>
+                    <geom type="cylinder" material="dark_red" size="0.04 0.22" euler="0 1.57079632679 0" pos="0.22 0 0"/>
+                    <geom type="sphere" material="dark_red" size="0.05"/>
                     <body name="planar_robot_1/body_3" pos="0.44 0 0" >
                         <joint name="planar_robot_1/joint_3" axis="0 0 1" range="-2.0943951023931953 2.0943951023931953"/>
                         <inertial pos="0.2 0 0" mass="2" diaginertia="0.0335 0.0335 0.003"/>
-                        <geom class="robot" type="cylinder" material="dark_red" size="0.04 0.22" euler="0 1.57079632679 0" pos="0.22 0 0"/>
-                        <geom class="robot" type="sphere" material="dark_red" size="0.05"/>
+                        <geom type="cylinder" material="dark_red" size="0.04 0.22" euler="0 1.57079632679 0" pos="0.22 0 0"/>
+                        <geom type="sphere" material="dark_red" size="0.05"/>
                         <body name="planar_robot_1/body_hand" pos="0.44 0 0">
                             <inertial pos="0 0 0" mass="0.1" diaginertia="0.0008 0.0023 0.0023"/>
-                            <geom class="robot" type="sphere" material="dark_red" size="0.05"/>
-                            <geom class="robot" type="cylinder" material="black" size="0.01 0.075" pos="0 0 -0.075"/>
+                            <geom type="sphere" material="dark_red" size="0.05"/>
+                            <geom type="cylinder" material="black" size="0.01 0.075" pos="0 0 -0.075"/>
                             <body name="planar_robot_1/body_ee" pos="0 0 -0.15">
                                 <inertial pos="0 0 0" mass="0.1" diaginertia="0.0008 0.0023 0.0023"/>
-                                <geom name="planar_robot_1/ee" type="cylinder" material="black" size="0.04815 0.01" pos="0 0 0.01" class="visual"/>
-                                <geom name="planar_robot_1/ee_collision" type="cylinder" class="robot" size="0.04815 0.01" pos="0 0 0.01" friction="0 0 0" group="3" rgba="0 0 0 0"/>
+                                <geom name="planar_robot_1/ee" type="cylinder" material="black" size="0.05 0.01" pos="0 0 0.01" class="visual"/>
+                                <geom name="planar_robot_1/ee_collision" type="cylinder" size="0.04815 0.02" pos="0 0 0" friction="0 0 0" group="3" rgba="0 0 0 0"/>
                             </body>
                         </body>
                     </body>
