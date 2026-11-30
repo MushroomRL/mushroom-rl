@@ -25,7 +25,10 @@ class AirHockeyPaolo(VelocityControl, AirHockeySingle):
                         gamma=gamma, horizon=horizon, env_noise=env_noise, obs_noise=obs_noise,
                         timestep=timestep, n_intermediate_steps=n_intermediate_steps,
                         scene_file='single_paolo.xml', robot_file='planar_robot_1_paolo.xml', **viewer_params)
-        
+
+        puck_dof = self._model.joint("puck").dofadr[0]
+        self._model.dof_damping[puck_dof:puck_dof + 6] = [0.005, 0.005, 0., 0., 0., 2e-6]
+
         self.init_state = np.array([-1.15570723, 1.30024401, 1.44280414])
 
         # assuming that the 5, 5 in the low is a typo, correcting it
