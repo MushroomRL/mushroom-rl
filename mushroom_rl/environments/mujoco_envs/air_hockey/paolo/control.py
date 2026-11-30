@@ -4,6 +4,8 @@ from mushroom_rl.core.spaces import Box
 from mushroom_rl.environments.mujoco_envs.air_hockey.paolo.position_control_wrapper import PositionControl
 
 class VelocityControl(PositionControl):
+    soft_limit = True   # Paolo's joint-position soft limit, False = plain velocity limits only
+
     def __init__(self, p_gain, d_gain, i_gain, interpolation_order=-1, debug=False, *args, **kwargs):
         super(VelocityControl, self).__init__(p_gain, d_gain, i_gain, interpolation_order, debug, *args, **kwargs)
         self._pos = np.zeros(self.env_info['robot']['n_joints'])
@@ -29,7 +31,11 @@ class VelocityControl(PositionControl):
 
         # Compute the soft limit of the acceleration,
         # details can be found here: http://wiki.ros.org/pr2_controller_manager/safety_limits
-        vel_soft_limit = np.clip(-5 * (pos - pos_limit), self.env_info['robot']['joint_vel_limit'][0], self.env_info['robot']['joint_vel_limit'][1])
+        if self.soft_limit:
+            # Soft limit: allowed velocity shrinks linearly near a joint-position limit (gain 5)
+            vel_soft_limit = np.clip(-5 * (pos - pos_limit), self.env_info['robot']['joint_vel_limit'][0], self.env_info['robot']['joint_vel_limit'][1])
+        else:
+            vel_soft_limit = self.env_info['robot']['joint_vel_limit']
 
         clipped_vel = np.clip(integrand, *vel_soft_limit).squeeze()
         pos += clipped_vel * self.dt
