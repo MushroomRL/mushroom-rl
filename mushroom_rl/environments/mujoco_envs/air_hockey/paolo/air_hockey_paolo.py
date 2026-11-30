@@ -179,6 +179,11 @@ class AirHockeyPaolo(VelocityControl, AirHockeySingle):
         self.ee_puck_dist = np.inf
         self.dist_to_goal = np.inf
 
+    def get_ee(self):
+        ee_pos, _ = super().get_ee()
+        ee_vel = self._data.body("planar_robot_1/body_ee").cvel.copy()
+        return ee_pos, ee_vel
+
     def _modify_observation(self, obs):
         obs = super()._modify_observation(obs)
         new_obs = obs.copy()
