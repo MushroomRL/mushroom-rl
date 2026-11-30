@@ -32,8 +32,8 @@
             <geom name="rim_home_r" class="rim" size="0.045 0.197 0.005" pos="-1.019 -0.322 0.005"/>
             <geom name="rim_home_top" class="rim" size="0.045 0.519 0.01" pos="-1.019 0 0.02"/>
 
-            <geom name="rim_left" class="rim" size="1.064 0.045 0.015" pos="0 0.564 0.015"/>
-            <geom name="rim_right" class="rim" size="1.064 0.045 0.015" pos="0 -0.564 0.015"/>
+            <geom name="rim_left" class="rim" size="1.064 0.045 0.025" pos="0 0.564 0.005"/>
+            <geom name="rim_right" class="rim" size="1.064 0.045 0.025" pos="0 -0.564 0.005"/>
 
             <geom name="rim_away_l" class="rim" size="0.045 0.197 0.005" pos="1.019 0.322 0.005"/>
             <geom name="rim_away_r" class="rim" size="0.045 0.197 0.005" pos="1.019 -0.322 0.005"/>
