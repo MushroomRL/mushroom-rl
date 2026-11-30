@@ -39,6 +39,7 @@ class AsymmetricRecordingAgent(Agent):
         return action
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         self.blocks.append((dataset.copy(), self._history_manager.parse_history(dataset)))
 
     def _build_history_manager(self, **history_params):

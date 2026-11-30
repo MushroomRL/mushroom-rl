@@ -573,7 +573,7 @@ def test_flatten_with_mask():
     }
     info.append(data1)
     info.append(data2)
-    mask = np.array([True, True, False, False, False, True, False, False, True, False])
+    mask = np.array([True, True, False, False, False, True, False, False, True, False]).reshape((2, 5), order='F')
     info = info.flatten(mask)
 
     content = info.parse()

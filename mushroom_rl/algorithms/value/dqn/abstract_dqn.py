@@ -87,6 +87,7 @@ class AbstractDQN(Agent):
         self._add_logger_attr('approximator', group='critic')
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         self._history_manager.update_preprocessors(dataset)
         self._fit(dataset)
 

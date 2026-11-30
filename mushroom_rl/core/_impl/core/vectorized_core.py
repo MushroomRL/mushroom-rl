@@ -37,14 +37,14 @@ class VectorizedCore(Core):
             self.callback_step(samples)
             completed = self._core_logic.after_step(samples[5] & mask)
 
-            dataset.append_vectorized(samples, step_infos, mask)
+            dataset.append_vectorized(samples, step_infos, mask, self._core_logic.n_active_envs)
 
             last = samples[5]
             need_reset = completed > 0
 
             if self._core_logic.fit_required():
                 consumed = dataset.consume(self._core_logic.n_steps_per_fit)
-                self.agent.fit(consumed.flatten())
+                self.agent.fit(consumed)
 
                 for c in self.callbacks_fit:
                     c(consumed)

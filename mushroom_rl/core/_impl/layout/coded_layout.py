@@ -288,10 +288,13 @@ class CodedLayout(EpisodeLayout):
 
         """
         target = ArrayBackend.get_array_backend(backend)
-        column = target.zeros(len(self), dtype=target.to_backend_dtype('int8'), device=device)
+        row_shape = () if self._n_envs is None else (self._n_envs,)
+        column = target.zeros(len(self), *row_shape, dtype=target.to_backend_dtype('int8'), device=device)
         column[:] = ArrayBackend.convert(self._boundary.column(), to=backend,
                                          backend=self._backend, device=device)
-        layout = CodedLayout.from_array(column, backend, device)
+        container = Container.from_array([column], device=device, backend=backend, n_envs=self._n_envs)
+        shape = (len(self),) + row_shape if backend != 'list' else ()
+        layout = CodedLayout.from_container(container, backend, shape=shape, device=device, n_envs=self._n_envs)
         return self._converted_state(layout, backend, device)
 
     @classmethod

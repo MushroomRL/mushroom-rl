@@ -80,6 +80,7 @@ class BlackBoxOptimization(Agent):
         return policy_states, theta
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         Jep = dataset.discounted_return
         theta = dataset.theta
 

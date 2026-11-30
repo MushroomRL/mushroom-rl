@@ -56,6 +56,7 @@ class BlockRecordingAgent(Agent):
         self.blocks = list()
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         state = self._history_manager.parse_state(dataset)
         action_history = self._history_manager.parse_history(dataset).action_history
         self.blocks.append(dict(dataset=dataset.copy(), parse_state=np.asarray(state), action_history=action_history))

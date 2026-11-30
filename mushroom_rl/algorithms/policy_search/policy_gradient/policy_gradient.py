@@ -27,6 +27,7 @@ class PolicyGradient(Agent):
         super().__init__(mdp_info, policy)
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         J = dataset.compute_J(self.mdp_info.gamma)
         assert len(J) > 1, "More than one episode is needed to compute the gradient"
 

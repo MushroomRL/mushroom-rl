@@ -1209,10 +1209,7 @@ class NumpyBackend(ArrayBackend):
 
     @staticmethod
     def pack_padded_sequence(array, mask):
-        shape = array.shape
-
-        new_shape = (shape[0] * shape[1],) + shape[2:]
-        return array.reshape(new_shape, order='F')[mask.flatten(order='F')]
+        return np.swapaxes(array, 0, 1)[np.swapaxes(mask, 0, 1)]
 
     @staticmethod
     def masked_select(array, mask):
@@ -1512,11 +1509,7 @@ class TorchBackend(ArrayBackend):
 
     @staticmethod
     def pack_padded_sequence(array, mask):
-        shape = array.shape
-
-        new_shape = (shape[0]*shape[1], ) + shape[2:]
-
-        return array.transpose(0, 1).reshape(new_shape)[mask.transpose(0, 1).flatten()]
+        return array.transpose(0, 1)[mask.transpose(0, 1)]
 
     @staticmethod
     def masked_select(array, mask):

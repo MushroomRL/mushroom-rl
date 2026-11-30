@@ -238,6 +238,14 @@ class Dataset(MushroomObject):
 
         return dataset
 
+    def flatten(self):
+        """
+        Returns:
+            The dataset as a flat :class:`Dataset`: the dataset itself.
+
+        """
+        return self
+
     def item(self):
         assert len(self) == 1
         return self[0]
@@ -449,30 +457,10 @@ class Dataset(MushroomObject):
             The cumulative discounted reward of each episode in the dataset.
 
         """
-        backend = self._dataset_info.env_backend
-        device = self._dataset_info.env_device
-
         last = self._last_array()
-        reward = backend.as_array(self.reward, device=device)
+        reward = self._dataset_info.env_backend.as_array(self.reward, device=self._dataset_info.env_device)
 
-        if len(last) == 0:
-            return backend.zeros(0, device=device)
-
-        ends_ep, r_ep, last_ep = split_episodes(self._segment_ends(last), reward, last)
-
-        if len(r_ep.shape) == 1:
-            ends_ep, r_ep, last_ep = (backend.expand_dims(array, 0) for array in (ends_ep, r_ep, last_ep))
-        if skip_incomplete:
-            r_ep = r_ep[last_ep[ends_ep > 0] > 0]
-        if self._dataset_info.env_backend_name == 'torch':
-            js = backend.zeros(r_ep.shape[0], dtype=r_ep.dtype, device=r_ep.device)
-        else:
-            js = backend.zeros(r_ep.shape[0], dtype=r_ep.dtype)
-
-        for k in range(r_ep.shape[1]):
-            js += gamma ** k * r_ep[..., k]
-
-        return js
+        return self._episode_returns(self._segment_ends(last), reward, last, gamma, skip_incomplete)
 
     def compute_metrics(self, gamma=1.):
         """
@@ -648,20 +636,21 @@ class Dataset(MushroomObject):
             An array with the length of each episode in the dataset.
 
         """
-        backend = self._dataset_info.env_backend
-        device = self._dataset_info.env_device
-
         last = self._last_array()
-        if len(last) == 0:
-            return backend.as_array(list(), device=device)
-
-        end = backend.where(self._segment_ends(last) > 0)[0]
-        start = backend.concatenate([backend.zeros(1, dtype=int, device=device), end[:-1] + 1])
-        return (end - start + 1)[last[end] > 0]
+        return self._episodes_length(self._segment_ends(last), last)
 
     @property
     def n_episodes(self):
         return self._data.n_episodes(self._Field.LAST)
+
+    @property
+    def n_steps(self):
+        """
+        Returns:
+            The number of steps stored in the dataset.
+
+        """
+        return len(self)
 
     @property
     def undiscounted_return(self):
@@ -708,6 +697,37 @@ class Dataset(MushroomObject):
             return rows
         return ArrayBackend.convert(rows, to=self._dataset_info.agent_backend_name,
                                     device=self._dataset_info.agent_device)
+
+    def _episode_returns(self, ends, reward, last, gamma, skip_incomplete):
+        backend = self._dataset_info.env_backend
+        device = self._dataset_info.env_device
+
+        if len(last) == 0:
+            return backend.zeros(0, device=device)
+
+        ends_ep, r_ep, last_ep = split_episodes(ends, reward, last)
+
+        if len(r_ep.shape) == 1:
+            ends_ep, r_ep, last_ep = (backend.expand_dims(array, 0) for array in (ends_ep, r_ep, last_ep))
+        if skip_incomplete:
+            r_ep = r_ep[last_ep[ends_ep > 0] > 0]
+        js = backend.zeros(r_ep.shape[0], dtype=r_ep.dtype, device=device)
+
+        for k in range(r_ep.shape[1]):
+            js += gamma ** k * r_ep[..., k]
+
+        return js
+
+    def _episodes_length(self, ends, last):
+        backend = self._dataset_info.env_backend
+        device = self._dataset_info.env_device
+
+        if len(last) == 0:
+            return backend.as_array(list(), device=device)
+
+        end = backend.where(ends > 0)[0]
+        start = backend.concatenate([backend.zeros(1, dtype=int, device=device), end[:-1] + 1])
+        return (end - start + 1)[last[end] > 0]
 
     def _last_array(self):
         return self._dataset_info.env_backend.as_array(self.last, device=self._dataset_info.env_device)

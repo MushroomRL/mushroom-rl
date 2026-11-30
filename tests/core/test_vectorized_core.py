@@ -36,6 +36,7 @@ class RandomContinuousAgent(DummyAgent):
         super().__init__(mdp_info, RandomContinuousPolicy(mdp_info.action_space.shape, backend), backend=backend)
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         assert len(dataset.episodes_length) in (1, 20) or len(dataset) == 150
 
 
@@ -46,6 +47,7 @@ class RandomContinuousEpisodicAgent(DummyAgent):
         self._counter = 0
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         assert len(dataset.theta) == 5
 
     def episode_start_vectorized(self, initial_states, episode_info, start_mask, greedy=False):

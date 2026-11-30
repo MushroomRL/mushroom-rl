@@ -2,7 +2,13 @@ import numpy as np
 import pytest
 import torch
 
+from helper.arrays import to_numpy
+from helper.cases import backend_devices
+from helper.dummies import DummyAgent, ZeroPolicy
+
+from mushroom_rl.core import Core, MDPInfo, VectorizedEnvironment
 from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 
 
@@ -10,6 +16,37 @@ def make_info():
     return DatasetInfo(env_backend='numpy', agent_backend='torch', env_device=None, agent_device=None,
                        horizon=10, gamma=0.9, state_shape=(2,), state_dtype=np.float64,
                        action_shape=(1,), action_dtype=np.float64, policy_state_shape=(1,), n_envs=2)
+
+
+class StaggeredVecEnv(VectorizedEnvironment):
+    def __init__(self, backend, device):
+        mdp_info = MDPInfo(Box(-100., 100., shape=(2,)), Box(-1., 1., shape=(1,)), .9, 6, backend=backend,
+                           device=device, n_envs=3)
+        self._lengths = np.array([3, 4, 7])
+        self._t = np.zeros(3, dtype=int)
+        super().__init__(mdp_info)
+
+    def reset_all(self, env_mask, state=None):
+        self._t[self._mask(env_mask)] = 0
+        return self._state(), [{}] * 3
+
+    def step_all(self, env_mask, action):
+        env_mask = self._mask(env_mask)
+        self._t[env_mask] += 1
+        reward = 10. * np.arange(3) + self._t
+        absorbing = (self._t >= self._lengths) & env_mask
+        return self._state(), self._convert(reward), self._convert(absorbing), [{}] * 3
+
+    def _mask(self, env_mask):
+        return to_numpy(env_mask).astype(bool)
+
+    def _state(self):
+        return self._convert(np.stack([np.arange(3), self._t], axis=1).astype(float))
+
+    def _convert(self, array):
+        if self.info.backend_name == 'torch':
+            return torch.as_tensor(array, device=self.info.device)
+        return array
 
 
 def append_steps(dataset, n_steps):
@@ -34,9 +71,19 @@ def test_flatten():
     assert isinstance(dataset.mask, np.ndarray)
     assert dataset.mask.shape == (3, 2)
 
+    assert dataset.n_steps == 6
+
+    view = dataset.get_view(slice(0, 2))
+
+    assert view.consume(3).n_steps == 3
+    assert view.n_steps == 1
+    assert dataset.get_view(slice(0, 2)).n_steps == 4
+    assert dataset.n_steps == 6
+
     flat = dataset.flatten()
 
     assert len(flat) == 6
+    assert flat.n_steps == 6
     assert isinstance(flat.state, np.ndarray)
     assert isinstance(flat.policy_state, torch.Tensor)
     assert flat.policy_state.shape == (6, 1)
@@ -53,10 +100,16 @@ def test_clear_leftovers():
     dataset = VectorizedDataset(make_info(), n_steps=10)
     append_steps(dataset, 3)
 
-    dataset.flatten(5)
+    consumed = dataset.consume(5)
+
+    assert consumed.n_steps == 5
+    assert dataset.n_steps == 1
+
+    consumed.flatten()
     n_carry = dataset.clear(keep_leftovers=True)
 
     assert int(n_carry) == 1
+    assert dataset.n_steps == 1
     assert len(dataset) == 1
     assert dataset._agent_data is not None
     assert dataset.mask.sum() == 1
@@ -65,6 +118,7 @@ def test_clear_leftovers():
 
     assert dataset.clear() == 0
     assert len(dataset) == 0
+    assert dataset.n_steps == 0
 
 
 @pytest.mark.parametrize('episode_ends, lasts',
@@ -176,3 +230,76 @@ def test_load_and_append(tmpdir):
     assert loaded._data.n_envs == 2
     assert np.array_equal(np.asarray(flat.state)[:, 0], np.array([0., 1., 2., 0., 10., 11., 12., 10.]))
     assert np.array_equal(flat.parse_policy_state()[0][:, 0], np.array([0., 1., 2., 0., 10., 11., 12., 10.]))
+
+
+@pytest.mark.parametrize('backend, device', backend_devices())
+@pytest.mark.parametrize('budget', [dict(n_steps=40, n_steps_per_fit=7), dict(n_episodes=9, n_episodes_per_fit=2)])
+def test_statistics(backend, device, budget):
+    env = StaggeredVecEnv(backend, device)
+    grids = list()
+
+    def compare(grid):
+        flat = grid.flatten()
+        grids.append(grid)
+
+        assert grid.n_steps == flat.n_steps == int(to_numpy(grid.mask).sum())
+        assert to_numpy(grid.n_episodes) == to_numpy(flat.n_episodes)
+        for name in ('episodes_length', 'undiscounted_return', 'discounted_return', 'get_init_states'):
+            grid_value, flat_value = getattr(grid, name), getattr(flat, name)
+            grid_value, flat_value = (grid_value(), flat_value()) if callable(grid_value) else (grid_value, flat_value)
+            assert type(grid_value) is type(flat_value)
+            assert np.array_equal(to_numpy(grid_value), to_numpy(flat_value))
+        assert np.array_equal(to_numpy(grid.compute_J(.5, skip_incomplete=False)),
+                              to_numpy(flat.compute_J(.5, skip_incomplete=False)))
+        assert {k: to_numpy(v).tolist() for k, v in grid.compute_metrics().items()} == \
+            {k: to_numpy(v).tolist() for k, v in flat.compute_metrics().items()}
+
+    Core(DummyAgent(env.info, ZeroPolicy()), env, callbacks_fit=[compare]).learn(quiet=True, **budget)
+
+    assert len(grids) >= 4
+    with pytest.raises(NotImplementedError):
+        grids[-1].parse()
+
+
+def assert_converted(grid, backend, device):
+    converted = grid.to_backend(backend, device)
+    flat, expected = converted.flatten(), grid.flatten().to_backend(backend, device)
+
+    assert converted.to_backend(backend, device) is converted
+    assert converted.n_steps == grid.n_steps and len(converted) == len(grid)
+    assert np.array_equal(to_numpy(converted.mask), to_numpy(grid.mask))
+    for name in ('state', 'action', 'reward', 'next_state', 'absorbing', 'last', 'episodes_length', 'get_init_states',
+                 'compute_J') + (('policy_state', 'policy_next_state') if grid.is_stateful else ()):
+        value, expected_value = getattr(flat, name), getattr(expected, name)
+        value, expected_value = (value(), expected_value()) if callable(value) else (value, expected_value)
+        assert type(value) is type(expected_value)
+        assert to_numpy(value).dtype == to_numpy(expected_value).dtype
+        assert np.array_equal(to_numpy(value), to_numpy(expected_value))
+        if backend == 'torch':
+            assert value.device.type == device
+
+
+@pytest.mark.parametrize('backend, device', backend_devices())
+def test_to_backend(backend, device):
+    env = StaggeredVecEnv(backend, device)
+    targets = [case.values for case in backend_devices() if case.values != (backend, device)
+               and not (case.values[1] == 'cuda' and not torch.cuda.is_available())]
+    grids = list()
+
+    def convert(grid):
+        grids.append(grid)
+        for target in targets:
+            assert_converted(grid, *target)
+
+    Core(DummyAgent(env.info, ZeroPolicy()), env, callbacks_fit=[convert]).learn(quiet=True, n_steps=40,
+                                                                                 n_steps_per_fit=7)
+
+    assert len(grids) >= 4
+
+    dataset = VectorizedDataset(make_info(), n_steps=10)
+    append_steps(dataset, 3)
+    stateful = dataset.consume(5)
+    assert_converted(stateful, 'torch', 'cpu')
+
+    with pytest.raises(NotImplementedError):
+        stateful.to_backend('list')

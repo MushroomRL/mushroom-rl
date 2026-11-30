@@ -243,6 +243,14 @@ class GridHistoryState(MushroomBackendObject):
             _slots=self._backend.get_container_serialization()
         )
 
+    def __len__(self):
+        """
+        Returns:
+            The number of history streams with retained entries.
+
+        """
+        return len(self._slots)
+
     def reset(self, history_context, leftover, mask_backend):
         """
         Set the retained entries after a clear: the environments active in the leftover row get the entries preceding

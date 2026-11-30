@@ -23,7 +23,7 @@ class DummyAgent(Agent):
         self.fits = list()
 
     def fit(self, dataset):
-        self.fits.append(dataset.copy())
+        self.fits.append(dataset.flatten().copy())
 
 
 class CountingEnv(Environment):

@@ -33,6 +33,7 @@ class RudinPPO(PPO):
         )
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         self._log_iteration_start()
 
         batch, state_old = self._parse_dataset(dataset)

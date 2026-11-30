@@ -78,6 +78,7 @@ class PPO_BPTT(OnPolicyDeepAC):
         self._add_logger_attr('_V', group='critic')
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         self._log_iteration_start()
 
         batch, state_old = self._parse_dataset(dataset, get_policy_state=True)
