@@ -60,7 +60,10 @@ class VectorizedCore(Core):
 
         self._end(record)
 
-        return dataset.flatten()
+        if self._core_logic.n_steps_per_fit is None and self._core_logic.n_episodes_per_fit is None:
+            return dataset.consume()
+        else:
+            return None
 
     def _step(self, draw_action, render, record, mask):
         """

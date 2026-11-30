@@ -102,6 +102,7 @@ class PrioritizedReplayMemory(ReplayMemory):
             idxs (Array): buffer positions of the transitions, as returned by :meth:`get`.
 
         """
+        assert self._dataset is not None, "The replay memory must be bound to an agent first."
         self._sampler.update(idxs, self._get_priority(errors))
 
     @property

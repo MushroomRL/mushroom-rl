@@ -25,6 +25,7 @@ class VectorizedDataset(Dataset):
         self._consumed = False
         self._mask_shared = False
         self._n_steps = 0
+        self._last_row_steps = 0
         self._history_state = GridHistoryState(self._data.n_envs, dataset_info.agent_backend_name,
                                                dataset_info.agent_device)
 
@@ -34,8 +35,10 @@ class VectorizedDataset(Dataset):
         if len(self) == 0:
             return other.copy()
         assert self._consumed and other._consumed, "Only vectorized datasets returned by consume can be joined."
+        assert self._data.n_envs == other._data.n_envs, \
+            "Only vectorized datasets of the same number of environments can be joined: flatten them first."
 
-        result = self.create_raw_instance(dataset=self)
+        result = self.create_raw_instance(self._dataset_info)
 
         result._extras = self._extras + other._extras
         result._data = self._data + other._data
@@ -60,18 +63,22 @@ class VectorizedDataset(Dataset):
             other (VectorizedDataset): dataset whose steps will be appended.
 
         Raises:
-            AssertionError: if a dataset is not returned by :meth:`consume`, unless it is empty.
+            AssertionError: if a dataset is not returned by :meth:`consume`, unless it is empty, or if the two
+            datasets hold a different number of environments.
 
         """
         if len(other) > 0:
             assert other._consumed and (self._consumed or len(self) == 0), \
                 "Only vectorized datasets returned by consume can be joined."
+            assert self._data.n_envs == other._data.n_envs, \
+                "Only vectorized datasets of the same number of environments can be joined: flatten them first."
+            n_steps = self.n_steps + other.n_steps
             if len(self) == 0:
                 self._history_state = other._history_state.copy()
             self._append_rows(other)
             self._mask_data.append_batch(other._mask_data)
             self._consumed = True
-            self._n_steps = self.n_steps + other.n_steps
+            self._n_steps = n_steps
 
     def reserve(self, capacity):
         super().reserve(capacity)
@@ -92,9 +99,10 @@ class VectorizedDataset(Dataset):
         if n_active is None:
             n_active = int(self._dataset_info.env_backend.as_array(mask, device=self._dataset_info.env_device).sum())
 
+        self._n_steps = self.n_steps + n_active
+        self._last_row_steps = n_active
         self._store_step(step)
         self._mask_data.append(mask)
-        self._n_steps += n_active
         if self._dataset_info.env_backend_name == 'list':
             self._layout.append(self._dataset_info.env_backend.zeros(self._data.n_envs, dtype=self._boundary_dtype()))
         else:
@@ -124,21 +132,22 @@ class VectorizedDataset(Dataset):
         Returns:
             A vectorized dataset sharing this one's data and holding only the steps split off.
 
+        Raises:
+            AssertionError: if this dataset was itself returned by :meth:`consume`.
+
         """
+        assert not self._consumed, "The steps of a consumed dataset are already split off."
         assert n_steps is None or n_steps >= self._data.n_envs, \
             f"Cannot split off {n_steps} steps from {self._data.n_envs} environments."
-        backend = self._dataset_info.env_backend
         n_available = self.n_steps
-        mask = self.mask
-        active = backend.where(mask.reshape(-1))[0]
-        n_steps = len(active) if n_steps is None else n_steps
-        assert 0 <= n_steps <= len(active)
+        n_steps = n_available if n_steps is None else n_steps
+        assert 0 <= n_steps <= n_available
 
-        consumed_mask = backend.copy(mask)
-        consumed_mask.reshape(-1)[active[n_steps:]] = False
-
-        leftover_mask = backend.copy(mask)
-        leftover_mask.reshape(-1)[active[:n_steps]] = False
+        mask = self.mask > 0
+        flags = ArrayBackend.get_array_backend_from(mask)
+        rank = flags.cumsum(mask.reshape(-1)).reshape(mask.shape)
+        consumed_mask = mask & (rank <= n_steps)
+        leftover_mask = mask & (rank > n_steps)
         if self._mask_shared:
             self._mask_data = self._mask_data.get_view(slice(None), copy=True)
             self._mask_shared = False
@@ -150,7 +159,7 @@ class VectorizedDataset(Dataset):
 
         self._mark_heads(consumed_mask)
 
-        view = self.create_raw_instance(dataset=self)
+        view = self.create_raw_instance(self._dataset_info)
         view._extras = self._extras
         view._data = self._data
         view._agent_data = self._agent_data
@@ -182,11 +191,16 @@ class VectorizedDataset(Dataset):
         """
         backend = self._dataset_info.env_backend
         if keep_leftovers:
-            row_active = backend.sum(self.mask, dim=1)
-            n_carry = int(row_active.sum().item())
+            n_carry = self.n_steps
 
             if n_carry > 0:
-                split_row = len(row_active) - int((row_active > 0).sum().item())
+                if self._last_row_steps is not None and n_carry <= self._last_row_steps:
+                    split_row = len(self) - 1
+                    self._last_row_steps = n_carry
+                else:
+                    row_active = backend.sum(self.mask, dim=1)
+                    split_row = len(row_active) - int((row_active > 0).sum().item())
+                    self._last_row_steps = None
                 self._data.compact(split_row)
                 if self._agent_data is not None:
                     self._agent_data.compact(split_row)
@@ -204,6 +218,7 @@ class VectorizedDataset(Dataset):
         self._history_state.reset(history_context, backend.zeros(self._data.n_envs, dtype=bool,
                                                                  device=self._dataset_info.env_device), backend)
         self._n_steps = 0
+        self._last_row_steps = 0
 
         return 0
 
@@ -230,13 +245,16 @@ class VectorizedDataset(Dataset):
         dataset = self._view_rows(index, copy, self._layout.view(index))
         dataset._mask_data = self._mask_data.get_view(index, copy)
         dataset._mask_shared = not copy
-        dataset._tail_open = self._dataset_info.env_backend.copy(self._tail_open)
+        dataset._tail_open = self._dataset_info.env_backend.zeros(self._data.n_envs, dtype=bool,
+                                                                  device=self._dataset_info.env_device)
         dataset._consumed = self._consumed
         dataset._n_steps = None
+        dataset._mark_heads(dataset.mask)
         return dataset
 
     def compute_J(self, gamma=1., skip_incomplete=True):
         layout, last, reward = self._flat_episodes(self.reward)
+        reward = self._dataset_info.env_backend.as_array(reward, device=self._dataset_info.env_device)
         return self._episode_returns(layout.segment_ends(last), reward, last, gamma, skip_incomplete)
 
     def get_init_states(self):
@@ -255,6 +273,16 @@ class VectorizedDataset(Dataset):
         """
         raise NotImplementedError("A vectorized dataset cannot be parsed: parse the flat dataset returned by "
                                   "flatten().")
+
+    def item(self):
+        """
+        Not supported on a vectorized dataset: a single step needs the dataset of a single environment.
+
+        Raises:
+            NotImplementedError: always.
+
+        """
+        raise NotImplementedError("item() is not supported with more than one environment.")
 
     def to_backend(self, backend, device=None):
         """
@@ -282,36 +310,39 @@ class VectorizedDataset(Dataset):
         env_arrays = self._convert(self.state, self.action, self.reward, self.next_state, self.absorbing, self.last,
                                    self.mask, self._tail_open, to=backend, device=device)
 
-        result = self.create_raw_instance(dataset=self)
-        result._dataset_info = DatasetInfo(backend, backend, device, device, self._dataset_info.horizon,
-                                           self._dataset_info.gamma, self._dataset_info.state_shape,
-                                           self._infer_dtype(env_arrays[0]), self._dataset_info.action_shape,
-                                           self._infer_dtype(env_arrays[1]), self._dataset_info.policy_state_shape,
-                                           n_envs=n_envs)
+        dataset_info = DatasetInfo(backend, backend, device, device, self._dataset_info.horizon,
+                                   self._dataset_info.gamma, self._dataset_info.state_shape,
+                                   self._infer_dtype(env_arrays[0]), self._dataset_info.action_shape,
+                                   self._infer_dtype(env_arrays[1]), self._dataset_info.policy_state_shape,
+                                   n_envs=n_envs)
+
+        result = self.create_raw_instance(dataset_info)
         result._extras = self._extras.to_backend(backend, device)
         result._data = Container.from_array(env_arrays[:6], device=device, backend=backend, n_envs=n_envs)
         if self.is_stateful:
-            agent_arrays = self._convert(self.policy_state, self.policy_next_state, to=backend,
+            agent_arrays = self._convert(*self._agent_policy_state(), to=backend,
                                          backend=self._dataset_info.agent_backend, device=device)
             result._agent_data = Container.from_array(agent_arrays, device=device, backend=backend, n_envs=n_envs)
         result._layout = self._layout.to_backend(backend, device)
         result._history_state = self._history_state.to_backend(backend, device)
         result._mask_data = Container.from_array([env_arrays[6]], device=device, backend=backend, n_envs=n_envs)
-        result._tail_open = env_arrays[7]
+        result._mask_shared = True
+        result._tail_open = ArrayBackend.get_array_backend(backend).copy(env_arrays[7])
         result._consumed = self._consumed
         result._n_steps = self._n_steps
 
         return result
 
     @classmethod
-    def create_raw_instance(cls, dataset=None):
-        new_dataset = super().create_raw_instance(dataset)
+    def create_raw_instance(cls, dataset_info=None):
+        new_dataset = super().create_raw_instance(dataset_info)
 
         new_dataset._mask_data = None
         new_dataset._mask_shared = False
         new_dataset._tail_open = None
         new_dataset._consumed = False
         new_dataset._n_steps = None
+        new_dataset._last_row_steps = None
 
         return new_dataset
 
@@ -328,12 +359,15 @@ class VectorizedDataset(Dataset):
         Boolean mask marking, for every stored step, which environments were active.
 
         """
+        if len(self) == 0:
+            return self._dataset_info.env_backend.zeros(0, self._data.n_envs, dtype=bool,
+                                                        device=self._dataset_info.env_device)
         return self._dataset_info.env_backend.convert_mask(self._mask_data.column(),
                                                            device=self._dataset_info.env_device)
 
     @property
     def n_episodes(self):
-        return (self._last_array() & self.mask).sum()
+        return ((self._last_array() > 0) & (self.mask > 0)).sum()
 
     @property
     def episodes_length(self):
@@ -347,7 +381,7 @@ class VectorizedDataset(Dataset):
             The number of valid steps stored in the dataset, i.e. the active entries of :attr:`mask`.
 
         """
-        if self._n_steps is None:
+        if self._n_steps is None or self._mask_shared:
             self._n_steps = int(self._dataset_info.env_backend.as_array(
                 self.mask, device=self._dataset_info.env_device).sum())
         return self._n_steps
@@ -378,17 +412,34 @@ class VectorizedDataset(Dataset):
         """
         Returns:
             The boundary layout and the ``last`` flags of the active steps in :meth:`flatten` order, followed by
-            each of the given arrays restricted to them in the same order.
+            each of the given arrays restricted to them in the same order, as packed by the environment backend.
 
         """
         env_backend = self._dataset_info.env_backend
         device = self._dataset_info.env_device
+        if len(self) == 0:
+            flat = self._flatten()
+            return (flat._layout, flat._last_array(), *(env_backend.zeros(0, device=device) for _ in arrays))
         mask = self.mask
         boundary = self._flat_boundary(mask)[0]
         layout = CodedLayout.from_array(boundary, self._dataset_info.env_backend_name, device)
-        packed = [env_backend.as_array(env_backend.pack_padded_sequence(array, mask), device=device)
-                  for array in (self._last_array(),) + arrays]
-        return (layout, *packed)
+        last = env_backend.as_array(env_backend.pack_padded_sequence(self._last_array(), mask), device=device)
+        return (layout, last, *(env_backend.pack_padded_sequence(array, mask) for array in arrays))
+
+    def _agent_policy_state(self):
+        policy_state, policy_next_state = self.policy_state, self.policy_next_state
+        if self._dataset_info.env_backend_name == 'list':
+            agent_backend = self._dataset_info.agent_backend
+            agent_device = self._dataset_info.agent_device
+            policy_state = agent_backend.from_list(policy_state, device=agent_device)
+            policy_next_state = agent_backend.from_list(policy_next_state, device=agent_device)
+        return policy_state, policy_next_state
+
+    def _last_array(self):
+        if len(self) == 0:
+            return self._dataset_info.env_backend.zeros(0, self._data.n_envs, dtype=bool,
+                                                        device=self._dataset_info.env_device)
+        return super()._last_array()
 
     def _allocate_mask(self, mask):
         rows = Container.from_array([mask], device=self._dataset_info.env_device,
@@ -403,28 +454,29 @@ class VectorizedDataset(Dataset):
         return container
 
     def _mark_heads(self, consumed_mask):
-        backend = self._dataset_info.env_backend
-        device = self._dataset_info.env_device
-        active = backend.sum(consumed_mask, dim=0) > 0
-        if bool(active.any()):
-            n_rows = len(consumed_mask)
-            steps = backend.expand_dims(backend.arange(0, n_rows, device=device), 1)
-            first_row = backend.min(backend.where(consumed_mask, steps, n_rows), dim=0)[active]
-            last_row = backend.max(backend.where(consumed_mask, steps, -1), dim=0)[active]
-            envs = backend.arange(0, len(active), device=device)[active]
-            kinds = backend.zeros(len(active), dtype=self._boundary_dtype(), device=device)
+        n_rows = len(consumed_mask)
+        if n_rows > 0:
+            flags = ArrayBackend.get_array_backend_from(consumed_mask)
+            device = self._dataset_info.env_device
+            active = flags.sum(consumed_mask, dim=0) > 0
+            steps = flags.expand_dims(flags.arange(0, n_rows, device=device), 1)
+            first_row = flags.clip(flags.min(flags.where(consumed_mask, steps, n_rows), dim=0), 0, n_rows - 1)
+            last_row = flags.clip(flags.max(flags.where(consumed_mask, steps, -1), dim=0), 0, n_rows - 1)
+            envs = flags.arange(0, len(active), device=device)
+            kinds = flags.zeros(len(active), dtype=self._boundary_dtype(), device=device)
             kinds[:] = int(EpisodeLayout.Boundary.FRESH)
-            kinds[self._tail_open] = int(EpisodeLayout.Boundary.CONTINUING)
+            kinds = flags.where(self._tail_open, int(EpisodeLayout.Boundary.CONTINUING), kinds)
 
             column = self._layout.column()
             if isinstance(column, list):
-                grid = backend.as_array(column, device=device)
-                grid[first_row, envs] = kinds[active]
+                grid = flags.as_array(column, device=device)
+                grid[first_row, envs] = flags.where(active, kinds, grid[first_row, envs])
                 column[:] = list(grid)
             else:
-                column[first_row, envs] = kinds[active]
+                column[first_row, envs] = flags.where(active, kinds, column[first_row, envs])
 
-            self._tail_open[active] = ~(self._last_array()[last_row, envs] > 0)
+            tail_open = ~(self._last_array()[last_row, envs] > 0)
+            self._tail_open[:] = flags.where(active, tail_open, self._tail_open)
 
     def _flatten(self):
         if len(self) == 0:
@@ -454,11 +506,7 @@ class VectorizedDataset(Dataset):
 
         if self.is_stateful:
             policy_mask = agent_backend.convert_mask(mask, backend=env_backend, device=self._dataset_info.agent_device)
-            policy_state, policy_next_state = self.policy_state, self.policy_next_state
-            if self._dataset_info.env_backend_name == 'list':
-                agent_device = self._dataset_info.agent_device
-                policy_state = agent_backend.from_list(policy_state, device=agent_device)
-                policy_next_state = agent_backend.from_list(policy_next_state, device=agent_device)
+            policy_state, policy_next_state = self._agent_policy_state()
             policy_state = agent_backend.pack_padded_sequence(policy_state, policy_mask)
             policy_next_state = agent_backend.pack_padded_sequence(policy_next_state, policy_mask)
 
@@ -488,5 +536,6 @@ class VectorizedDataset(Dataset):
             _tail_open=serialization,
             _consumed='primitive',
             _mask_shared='primitive',
-            _n_steps='primitive'
+            _n_steps='primitive',
+            _last_row_steps='primitive'
         )

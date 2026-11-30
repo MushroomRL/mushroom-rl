@@ -93,11 +93,12 @@ class ObjectEnv(Environment):
 
 
 class ListVecEnv(VectorizedEnvironment):
-    def __init__(self, with_info=True):
+    def __init__(self, with_info=True, ragged=False):
         n_envs = 3
         mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(2,)), Box(-1.0, 1.0, shape=(1,)),
                            gamma=0.9, horizon=10, backend='list', n_envs=n_envs)
         self._with_info = with_info
+        self._ragged = ragged
         self._t = np.zeros(n_envs, dtype=int)
         super().__init__(mdp_info)
 
@@ -118,6 +119,8 @@ class ListVecEnv(VectorizedEnvironment):
         pass
 
     def _obs(self):
+        if self._ragged:
+            return [np.zeros(1 + t + e) for e, t in enumerate(self._t)]
         return [np.array([float(t), float(t)]) for t in self._t]
 
     def _step_info(self):
@@ -171,6 +174,11 @@ def test_ragged_states():
     assert dataset[:4].info['v'] == [1, 2, 3, 4]
     assert np.array_equal(dataset.compute_J(), np.array([4.0, 4.0]))
 
+    vec_mdp = ListVecEnv(with_info=False, ragged=True)
+    vec_core = Core(dummy_agent(vec_mdp.info, lambda state: [np.array([0.0]) for _ in state]), vec_mdp)
+
+    assert [len(x) for x in vec_core.evaluate(n_episodes=3, quiet=True).get_init_states()] == [1, 2, 3]
+
 
 def test_object_states():
     mdp = ObjectEnv()
@@ -198,14 +206,17 @@ def test_vectorized_info():
     empty = core.evaluate(n_steps=0, quiet=True)
 
     assert dataset.backend.get_backend_name() == 'list'
-    assert len(dataset) == 30
-    assert dataset.info['v'] == [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0,
-                                 1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0,
-                                 1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0]
+    assert dataset.n_steps == 30
+    assert dataset.flatten().info['v'] == [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0,
+                                           1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0,
+                                           1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0]
     assert np.array_equal(dataset.compute_J(), np.array([4., 4., 4., 4., 4., 4.]))
-    assert len(empty) == 0
+    assert empty.n_steps == 0
     assert empty.n_episodes == 0
     assert empty.backend.get_backend_name() == 'list'
+    assert empty.compute_metrics() == dict(n_episodes=0)
+    assert len(empty.get_init_states()) == 0 and len(empty.episodes_length) == 0
+    assert empty.mask.shape == empty.to_backend('numpy').mask.shape == (0, 3)
 
     core.learn(n_steps=40, n_steps_per_fit=7, quiet=True)
     core.learn(n_episodes=6, n_episodes_per_fit=2, quiet=True)
@@ -214,7 +225,7 @@ def test_vectorized_info():
     core = Core(dummy_agent(mdp.info, lambda state: [np.array([0.0]) for _ in state]), mdp)
     dataset = core.evaluate(n_steps=30, quiet=True)
 
-    assert len(dataset) == 30
+    assert dataset.n_steps == 30
     assert list(dataset.info.keys()) == []
 
 

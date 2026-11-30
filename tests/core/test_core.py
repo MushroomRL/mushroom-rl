@@ -295,4 +295,4 @@ def test_info():
     vec_dataset = Core(vec_agent, InfoVecEnv()).evaluate(n_steps=8, quiet=True)
 
     assert np.array_equal(vec_dataset.episode_info['episode'], np.array([1., 1.]))
-    assert np.array_equal(np.asarray(vec_dataset.info['t']), np.array([1., 2., 3., 4., 1., 2., 3., 4.]))
+    assert np.array_equal(np.asarray(vec_dataset.flatten().info['t']), np.array([1., 2., 3., 4., 1., 2., 3., 4.]))

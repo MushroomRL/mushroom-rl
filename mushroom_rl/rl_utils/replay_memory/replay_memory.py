@@ -106,6 +106,7 @@ class ReplayMemory(MushroomObject):
         Reset the replay memory.
 
         """
+        assert self._agent_info is not None, "The replay memory must be bound to an agent first."
         dataset_info = DatasetInfo.create_replay_memory_info(self._mdp_info, self._agent_info,
                                                              self._store_policy_state)
         self._dataset = CircularDataset(dataset_info, self._max_size)
@@ -117,6 +118,7 @@ class ReplayMemory(MushroomObject):
             The number of elements contained in the replay memory.
 
         """
+        assert self._dataset is not None, "The replay memory must be bound to an agent first."
         return self._dataset.size
 
     @property

@@ -203,6 +203,18 @@ def test_initialization(tmpdir):
     with pytest.raises(AssertionError):
         ReplayMemory(initial_size=3, max_size=50).get(1)
 
+    unbound = PrioritizedReplayMemory(initial_size=2, max_size=50, alpha=0.6, beta=beta)
+    with pytest.raises(AssertionError, match='bound'):
+        unbound.size
+    with pytest.raises(AssertionError, match='bound'):
+        unbound.initialized
+    with pytest.raises(AssertionError, match='bound'):
+        unbound.max_priority
+    with pytest.raises(AssertionError, match='bound'):
+        unbound.reset()
+    with pytest.raises(AssertionError, match='bound'):
+        unbound.update(np.ones(1), np.zeros(1, dtype=int))
+
     vectorized_info = make_mdp_info((4,), (2,), n_envs=8)
     with pytest.raises(AssertionError):
         ReplayMemory(initial_size=16, max_size=50).bind(vectorized_info, agent_info, history_manager, 3)

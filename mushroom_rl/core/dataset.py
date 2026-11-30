@@ -106,7 +106,7 @@ class Dataset(MushroomObject):
 
         layout, stitched = self._layout.concatenate(other._layout, self.last)
 
-        result = self.create_raw_instance(dataset=self)
+        result = self.create_raw_instance(self._dataset_info)
 
         result._extras = self._extras + other._extras
         result._data = self._data + other._data
@@ -490,12 +490,12 @@ class Dataset(MushroomObject):
         return cls(dataset_info, n_steps, n_episodes, core_counts_episodes)
 
     @classmethod
-    def create_raw_instance(cls, dataset=None):
+    def create_raw_instance(cls, dataset_info=None):
         """
         Creates an empty instance of the Dataset and populates essential data structures
 
         Args:
-            dataset (Dataset, None): a template dataset to be used to create the new instance.
+            dataset_info (DatasetInfo, None): the static information of the new instance.
 
         Returns:
             A new empty instance of the dataset.
@@ -503,7 +503,7 @@ class Dataset(MushroomObject):
         """
         new_dataset = cls.__new__(cls)
 
-        new_dataset._dataset_info = dataset._dataset_info if dataset is not None else None
+        new_dataset._dataset_info = dataset_info
 
         new_dataset._base_shape = None
         new_dataset._extras = None
@@ -748,7 +748,7 @@ class Dataset(MushroomObject):
         if self._layout.n_joins == 0:
             return self, None
         order, layout, glued = self._layout.glue(self._last_array())
-        dataset = self.create_raw_instance(dataset=self)
+        dataset = self.create_raw_instance(self._dataset_info)
         dataset._extras = self._extras.reorder_steps(order)
         dataset._data = self._data.get_view(order, copy=True)
         dataset._agent_data = (self._agent_data.get_view(self._agent_rows(order), copy=True)
@@ -765,7 +765,7 @@ class Dataset(MushroomObject):
         return self._layout.segment_starts(last)
 
     def _view_rows(self, index, copy, layout):
-        dataset = self._view_class().create_raw_instance(dataset=self)
+        dataset = self._view_class().create_raw_instance(self._dataset_info)
 
         dataset._extras = self._extras.get_view(index, copy)
         dataset._data = self._data.get_view(index, copy)

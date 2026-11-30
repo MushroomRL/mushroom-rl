@@ -49,19 +49,19 @@ class StaggeredVecEnv(VectorizedEnvironment):
         return array
 
 
-def append_steps(dataset, n_steps):
-    mask = np.array([True, True])
+def append_steps(dataset, n_steps, n_envs=2):
+    mask = np.ones(n_envs, dtype=bool)
     for t in range(n_steps):
-        state = np.full((2, 2), float(t))
-        action = np.full((2, 1), float(t))
-        reward = np.ones(2)
+        state = np.full((n_envs, 2), float(t))
+        action = np.full((n_envs, 1), float(t))
+        reward = np.ones(n_envs)
         next_state = state + 1
-        absorbing = np.zeros(2, dtype=bool)
-        last = np.zeros(2, dtype=bool)
-        policy_state = torch.full((2, 1), float(t))
+        absorbing = np.zeros(n_envs, dtype=bool)
+        last = np.zeros(n_envs, dtype=bool)
+        policy_state = torch.full((n_envs, 1), float(t))
         policy_next_state = policy_state + 1
         step = (state, action, reward, next_state, absorbing, last, policy_state, policy_next_state)
-        dataset.append_vectorized(step, [{}, {}], mask)
+        dataset.append_vectorized(step, [{}] * n_envs, mask)
 
 
 def test_flatten():
@@ -79,6 +79,18 @@ def test_flatten():
     assert view.n_steps == 1
     assert dataset.get_view(slice(0, 2)).n_steps == 4
     assert dataset.n_steps == 6
+
+    shared = VectorizedDataset(make_info(), n_steps=10)
+    append_steps(shared, 3)
+    sliced = shared.get_view(slice(0, 2))
+    extended = shared.get_view(slice(0, 2), copy=True)
+
+    assert sliced.n_steps == 4
+    shared.consume(3)
+    append_steps(extended, 1)
+
+    assert sliced.n_steps == int(sliced.mask.sum()) == 1
+    assert extended.n_steps == int(extended.mask.sum()) == 6 and len(extended) == 3
 
     flat = dataset.flatten()
 
@@ -119,6 +131,26 @@ def test_clear_leftovers():
     assert dataset.clear() == 0
     assert len(dataset) == 0
     assert dataset.n_steps == 0
+
+    append_steps(dataset, 3)
+    dataset.consume(3)
+
+    assert int(dataset.clear(keep_leftovers=True)) == 3
+    assert len(dataset) == 2
+    assert dataset.n_steps == 3
+    assert np.array_equal(dataset.mask, np.array([[False, True], [True, True]]))
+    assert np.array_equal(dataset.state[:, 0, 0], np.array([1.0, 2.0]))
+
+    dataset.clear()
+    append_steps(dataset, 4)
+    dataset.consume(2)
+    dataset.clear(keep_leftovers=True)
+    dataset.consume(2)
+
+    assert int(dataset.clear(keep_leftovers=True)) == 4
+    assert len(dataset) == 2
+    assert dataset.mask.sum() == 4
+    assert np.array_equal(dataset.state[:, 0, 0], np.array([2.0, 3.0]))
 
 
 @pytest.mark.parametrize('episode_ends, lasts',
@@ -200,6 +232,8 @@ def test_join_consumed():
         consumed + second
     with pytest.raises(AssertionError):
         consumed.copy().append_batch(second)
+    with pytest.raises(AssertionError):
+        consumed.consume()
 
     extended = consumed.copy()
     extended.append_batch(VectorizedDataset(make_info(), n_steps=10))
@@ -212,6 +246,28 @@ def test_join_consumed():
     assert len(filled) == 2 and np.array_equal(filled.state, consumed.state)
     assert len(consumed + empty) == 2 and len(empty + consumed) == 2
     assert len(joined) == 4 and len(joined.flatten()) == 8
+
+    third = VectorizedDataset(make_info(), n_steps=10)
+    append_steps(third, 2)
+    sliced = consumed.get_view(slice(None), copy=True)
+    sliced.append_batch(third.consume())
+
+    assert sliced.n_steps == int(sliced.mask.sum()) == 8
+
+    narrow = VectorizedDataset(make_info(), n_episodes=1)
+    append_steps(narrow, 2, n_envs=1)
+    narrow = narrow.consume()
+    target = consumed.copy()
+
+    with pytest.raises(AssertionError, match='flatten'):
+        consumed + narrow
+    with pytest.raises(AssertionError, match='flatten'):
+        narrow + consumed
+    with pytest.raises(AssertionError, match='flatten'):
+        target += narrow
+
+    assert len(target) == 2 and target.n_steps == 4 and np.array_equal(target.state, consumed.state)
+    assert len(consumed.flatten() + narrow.flatten()) == 6
 
     with pytest.raises(RuntimeError):
         consumed.append(None, None)
@@ -233,8 +289,9 @@ def test_load_and_append(tmpdir):
 
 
 @pytest.mark.parametrize('backend, device', backend_devices())
-@pytest.mark.parametrize('budget', [dict(n_steps=40, n_steps_per_fit=7), dict(n_episodes=9, n_episodes_per_fit=2)])
-def test_statistics(backend, device, budget):
+@pytest.mark.parametrize('budget, n_fits', [(dict(n_steps=40, n_steps_per_fit=7), 5),
+                                            (dict(n_episodes=9, n_episodes_per_fit=2), 4)])
+def test_statistics(backend, device, budget, n_fits):
     env = StaggeredVecEnv(backend, device)
     grids = list()
 
@@ -254,11 +311,17 @@ def test_statistics(backend, device, budget):
         assert {k: to_numpy(v).tolist() for k, v in grid.compute_metrics().items()} == \
             {k: to_numpy(v).tolist() for k, v in flat.compute_metrics().items()}
 
-    Core(DummyAgent(env.info, ZeroPolicy()), env, callbacks_fit=[compare]).learn(quiet=True, **budget)
+    core = Core(DummyAgent(env.info, ZeroPolicy()), env, callbacks_fit=[compare])
+    core.learn(quiet=True, **budget)
+    view = core.evaluate(n_steps=24, quiet=True)[1:4]
 
-    assert len(grids) >= 4
+    assert len(grids) == n_fits
+    assert np.array_equal(to_numpy(view.compute_J(skip_incomplete=False)), np.array([5., 1., 39., 69.]))
+    assert len(view.get_init_states()) == 4
     with pytest.raises(NotImplementedError):
         grids[-1].parse()
+    with pytest.raises(NotImplementedError):
+        grids[-1].item()
 
 
 def assert_converted(grid, backend, device):
@@ -280,7 +343,7 @@ def assert_converted(grid, backend, device):
 
 
 @pytest.mark.parametrize('backend, device', backend_devices())
-def test_to_backend(backend, device):
+def test_to_backend(backend, device, tmpdir):
     env = StaggeredVecEnv(backend, device)
     targets = [case.values for case in backend_devices() if case.values != (backend, device)
                and not (case.values[1] == 'cuda' and not torch.cuda.is_available())]
@@ -294,7 +357,7 @@ def test_to_backend(backend, device):
     Core(DummyAgent(env.info, ZeroPolicy()), env, callbacks_fit=[convert]).learn(quiet=True, n_steps=40,
                                                                                  n_steps_per_fit=7)
 
-    assert len(grids) >= 4
+    assert len(grids) == 5
 
     dataset = VectorizedDataset(make_info(), n_steps=10)
     append_steps(dataset, 3)
@@ -303,3 +366,17 @@ def test_to_backend(backend, device):
 
     with pytest.raises(NotImplementedError):
         stateful.to_backend('list')
+
+    list_grid = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
+    append_stateful_steps(list_grid, 3)
+    assert_converted(list_grid.consume(), 'torch', 'cpu')
+
+    source = VectorizedDataset(make_info(), n_steps=10)
+    append_steps(source, 3)
+    converted = source.to_backend('torch', 'cpu')
+    converted.save(tmpdir / 'converted.msh')
+    loaded = VectorizedDataset.load(tmpdir / 'converted.msh')
+
+    assert isinstance(loaded._tail_open, torch.Tensor)
+    assert len(converted.flatten()) == len(loaded.flatten()) == 6
+    assert source.n_steps == int(source.mask.sum()) == 6 and not source._tail_open.any()

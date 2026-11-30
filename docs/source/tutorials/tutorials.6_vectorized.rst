@@ -77,3 +77,7 @@ as before:
 
     core = Core(agent, env)
     core.learn(n_steps=30000, n_steps_per_fit=3000)
+
+In this case, the dataset is a :class:`~mushroom_rl.core.vectorized_dataset.VectorizedDataset`,
+which works exactly as a :class:`~mushroom_rl.core.dataset.Dataset`, except for the data fields,
+which are organized in a grid with one entry per environment, and a ``mask`` marking the active entries.

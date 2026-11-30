@@ -174,7 +174,7 @@ def run_exp(env_backend, agent_backend):
     core = Core(agent, env)
 
     dataset = core.evaluate(n_steps=2000)
-    assert len(dataset) == 2000
+    assert int(dataset.mask.sum()) == 2000
 
     dataset = core.evaluate(n_episodes=20)
     assert len(dataset.episodes_length) == 20
@@ -459,7 +459,7 @@ def test_inactive_absorbing():
         dataset = core.evaluate(n_episodes=n_episodes, quiet=True)
 
         assert dataset.n_episodes == n_episodes
-        assert len(dataset) == n_samples
+        assert int(dataset.mask.sum()) == n_samples
 
 
 def test_empty_dataset():
@@ -490,7 +490,7 @@ def test_exact_n_steps():
 
         dataset = core.evaluate(n_steps=n_steps, quiet=True)
 
-        assert len(dataset) == n_steps
+        assert int(dataset.mask.sum()) == n_steps
 
 
 def test_no_fit_below_n_steps_per_fit():
@@ -532,7 +532,7 @@ def test_env_device():
 
     dataset = core.evaluate(n_steps=100, quiet=True)
 
-    assert len(dataset) == 100
+    assert int(dataset.mask.sum()) == 100
     assert dataset.state.device.type == 'cuda'
 
 
@@ -583,11 +583,11 @@ def run_exp_evaluate_after_learn(env_backend, agent_backend):
 
     core.learn(n_episodes=20, n_episodes_per_fit=1, quiet=True)
 
-    assert len(core.evaluate(n_steps=200, quiet=True)) == 200
+    assert int(core.evaluate(n_steps=200, quiet=True).mask.sum()) == 200
 
     core.learn(n_steps=300, n_steps_per_fit=150, quiet=True)
 
-    assert len(core.evaluate(n_steps=200, quiet=True)) == 200
+    assert int(core.evaluate(n_steps=200, quiet=True).mask.sum()) == 200
 
 
 def backend_pairs():

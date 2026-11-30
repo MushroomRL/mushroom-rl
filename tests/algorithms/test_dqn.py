@@ -126,7 +126,8 @@ def test_dqn_vectorized(device, tmpdir):
     assert agent._n_updates > 0
     assert np.isclose(epsilon.get_value(), .1)
 
-    actions = torch.stack([core.evaluate(n_episodes=8, greedy=greedy).action[:, 0] for greedy in [False, True]])
+    actions = torch.stack([core.evaluate(n_episodes=8, greedy=greedy).flatten().action[:, 0]
+                           for greedy in [False, True]])
     assert actions.shape == (2, 80)
 
     tu.assert_recorded(actions, 'test_dqn_vectorized_actions', device)
