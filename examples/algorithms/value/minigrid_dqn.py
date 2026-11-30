@@ -16,7 +16,7 @@ from mushroom_rl.core import Core, Logger
 from mushroom_rl.environments import MiniGrid, MiniGridRGB
 from mushroom_rl.policy import EpsGreedy
 from mushroom_rl.rl_utils.parameters import LinearParameter, Parameter
-from mushroom_rl.rl_utils.replay_memory import PrioritizedReplayMemory
+from mushroom_rl.rl_utils.replay_memory import PrioritizedReplayMemory, ReplayMemory
 from mushroom_rl.utils.torch_utils import TorchUtils
 from mushroom_rl.utils.experiments import get_log_dir, select_class
 
@@ -209,22 +209,25 @@ def build_algorithm_params(args, settings):
 
     """
     if args.prioritized:
-        replay_memory = {"class": PrioritizedReplayMemory,
-                         "params": {"alpha": args.alpha_coeff, "beta": build_beta(settings)}}
+        replay_memory = PrioritizedReplayMemory(settings['initial_replay_size'], settings['max_replay_size'],
+                                                alpha=args.alpha_coeff, beta=build_beta(settings))
     else:
-        replay_memory = None
+        replay_memory = ReplayMemory(settings['initial_replay_size'], settings['max_replay_size'])
 
-    return dict(
+    params = dict(
         batch_size=args.batch_size,
         target_update_frequency=settings['target_update_frequency'] // settings['train_frequency'],
         replay_memory=replay_memory,
-        initial_replay_size=settings['initial_replay_size'],
-        max_replay_size=settings['max_replay_size'],
         history_length=args.history_length,
     )
 
+    if args.n_steps_return is not None:
+        params['n_steps_return'] = args.n_steps_return
 
-def build_variant_params(alg, args, settings):
+    return params
+
+
+def build_variant_params(alg, args):
     """
     Build the parameters specific to the selected DQN variant, on top of the shared ones.
 
@@ -237,8 +240,7 @@ def build_variant_params(alg, args, settings):
         return dict(sigma_coeff=args.sigma_coeff)
     elif alg is Rainbow:
         return dict(n_atoms=args.n_atoms, v_min=args.v_min, v_max=args.v_max,
-                    n_steps_return=args.n_steps_return, alpha_coeff=args.alpha_coeff,
-                    beta=build_beta(settings), sigma_coeff=args.sigma_coeff)
+                    sigma_coeff=args.sigma_coeff)
 
     return dict()
 
@@ -249,7 +251,7 @@ def build_agent(alg, args, settings, mdp, pi):
 
     """
     approximator_params = build_approximator_params(alg, args, mdp)
-    params = build_algorithm_params(args, settings) | build_variant_params(alg, args, settings)
+    params = build_algorithm_params(args, settings) | build_variant_params(alg, args)
 
     return alg(mdp.info, pi, approximator_params=approximator_params, **params)
 
@@ -291,6 +293,7 @@ def experiment(args, seed=None):
         return
 
     alg = select_class(args.algorithm, get_algorithms())
+    args.prioritized = args.prioritized or alg is Rainbow
 
     TorchUtils.set_default_device('cuda:0' if torch.cuda.is_available() and args.use_cuda else 'cpu')
 
@@ -397,8 +400,8 @@ def parse_args():
                          help='Minimum action-value for Categorical DQN.')
     arg_alg.add_argument("--v-max", type=int, default=10,
                          help='Maximum action-value for Categorical DQN.')
-    arg_alg.add_argument("--n-steps-return", type=int, default=3,
-                         help='Number of steps for n-step return for Rainbow.')
+    arg_alg.add_argument("--n-steps-return", type=int,
+                         help='Number of steps of the n-step return, default 1 (3 for Rainbow).')
     arg_alg.add_argument("--sigma-coeff", type=float, default=.5,
                          help='Sigma0 coefficient for noise initialization in NoisyDQN and Rainbow.')
 

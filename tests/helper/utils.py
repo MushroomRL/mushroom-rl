@@ -153,6 +153,7 @@ class TestUtils:
 
         res &= this.gamma == that.gamma
         res &= this.horizon == that.horizon
+        res &= this.n_envs == that.n_envs
         return res
 
     @classmethod
@@ -242,6 +243,7 @@ class TestUtils:
         """
         res = this._initial_size == that._initial_size
         res &= this._max_size == that._max_size
+        res &= this._n_steps_return == that._n_steps_return
         res &= cls.eq_mdp_info(this._mdp_info, that._mdp_info)
         res &= cls.eq_agent_info(this._agent_info, that._agent_info)
         res &= this._dataset.write_head == that._dataset.write_head

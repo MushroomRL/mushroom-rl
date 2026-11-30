@@ -11,22 +11,16 @@ class PrioritizedReplayMemory(ReplayMemory):
     one used in "Prioritized Experience Replay" by Schaul et al., 2015.
 
     """
-    def __init__(self, mdp_info, agent_info, initial_size, max_size, alpha, beta, epsilon=.01, history_manager=None,
-                 n_steps_return=1, store_policy_state=False):
+    def __init__(self, initial_size, max_size, alpha, beta, epsilon=.01, store_policy_state=False):
         """
         Constructor.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
-            agent_info (AgentInfo): information about the agent;
             initial_size (int): initial number of elements in the replay memory;
             max_size (int): maximum number of elements that the replay memory can contain;
             alpha (float): prioritization coefficient;
             beta ([float, Parameter]): importance sampling coefficient;
             epsilon (float, .01): small value to avoid zero probabilities;
-            history_manager (HistoryManager, None): the manager used by the agent to assemble the stacked observation,
-                reused offline so that the stacked observation matches the one built online;
-            n_steps_return (int, 1): number of steps used for the n-step return;
             store_policy_state (bool, False): whether the policy internal state is stored in the replay memory and
                 returned by :meth:`get`.
 
@@ -34,9 +28,9 @@ class PrioritizedReplayMemory(ReplayMemory):
         self._alpha = alpha
         self._beta = Parameter.make(beta)
         self._epsilon = epsilon
+        self._sampler = None
 
-        super().__init__(mdp_info, agent_info, initial_size, max_size, history_manager, n_steps_return,
-                         store_policy_state)
+        super().__init__(initial_size, max_size, store_policy_state)
 
         self._add_save_attr(
             _alpha='primitive',
@@ -56,6 +50,8 @@ class PrioritizedReplayMemory(ReplayMemory):
                 its priority is corrected from its temporal-difference error.
 
         """
+        assert self._dataset is not None and self._history_manager is not None, \
+            "The replay memory must be bound to an agent first."
         assert not self._dataset.is_stateful or dataset.is_stateful, \
             "The replay memory is configured to store the policy state, but the dataset does not provide it."
 
@@ -80,6 +76,8 @@ class PrioritizedReplayMemory(ReplayMemory):
             positions and importance sampling weights.
 
         """
+        assert self._dataset is not None and self._history_manager is not None, \
+            "The replay memory must be bound to an agent first."
         total_priority = self._sampler.total_priority
         idxs, priorities = self._sampler.sample(n_samples)
 

@@ -1,6 +1,5 @@
 from mushroom_rl.core import DatasetInfo, MushroomObject
 from mushroom_rl.core.circular_dataset import CircularDataset
-from mushroom_rl.core.history_manager import HistoryManager
 
 
 class ReplayMemory(MushroomObject):
@@ -9,54 +8,67 @@ class ReplayMemory(MushroomObject):
     "Human-Level Control Through Deep Reinforcement Learning" by Mnih V. et al..
 
     """
-    def __init__(self, mdp_info, agent_info, initial_size, max_size, history_manager=None, n_steps_return=1,
-                 store_policy_state=False):
+    def __init__(self, initial_size, max_size, store_policy_state=False):
         """
         Constructor.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
-            agent_info (AgentInfo): information about the agent;
             initial_size (int): initial size of the replay buffer;
             max_size (int): maximum size of the replay buffer;
-            history_manager (HistoryManager, None): the manager used by the agent to assemble the stacked observation,
-                reused offline so that the stacked observation matches the one built online;
-            n_steps_return (int, 1): number of steps used for the n-step return;
             store_policy_state (bool, False): whether the policy internal state is stored in the replay memory and
                 returned by :meth:`get`. When ``False``, no policy-state buffer is allocated and the policy state of
                 the added datasets is dropped; a stateless algorithm should leave it ``False`` even if its policy is
                 stateful.
 
         """
-        assert agent_info.backend_name in ["numpy", "torch"], \
-            f"{agent_info.backend_name} backend currently not supported in the replay memory class."
-        assert initial_size >= n_steps_return, \
-            f"The initial size {initial_size} is smaller than the {n_steps_return} steps of the n-step return."
-        assert not store_policy_state or agent_info.policy_state_shape is not None, \
-            "The policy state cannot be stored, as the policy is stateless."
-
         self._initial_size = initial_size
         self._max_size = max_size
-        self._history_manager = history_manager if history_manager is not None \
-            else HistoryManager.default_streams(mdp_info, agent_info)
-        self._n_steps_return = n_steps_return
         self._store_policy_state = store_policy_state
-        self._mdp_info = mdp_info
-        self._agent_info = agent_info
 
+        self._mdp_info = None
+        self._agent_info = None
+        self._history_manager = None
+        self._n_steps_return = None
         self._dataset = None
-        self.reset()
 
         self._add_save_attr(
             _initial_size='primitive',
             _max_size='primitive',
-            _history_manager='mushroom',
-            _n_steps_return='primitive',
             _store_policy_state='primitive',
-            _mdp_info='mushroom',
-            _agent_info='mushroom',
+            _mdp_info='none',
+            _agent_info='none',
+            _history_manager='none',
+            _n_steps_return='none',
             _dataset='mushroom!',
         )
+
+    def bind(self, mdp_info, agent_info, history_manager, n_steps_return=1):
+        """
+        Connect the replay memory to the agent that owns it, allocating the buffer if none is stored.
+
+        Args:
+            mdp_info (MDPInfo): information about the MDP;
+            agent_info (AgentInfo): information about the agent;
+            history_manager (HistoryManager): the history manager of the agent;
+            n_steps_return (int, 1): number of steps used for the n-step return.
+
+        """
+        assert self._history_manager is None, "The replay memory is already bound to an agent."
+        assert agent_info.backend_name in ["numpy", "torch"], \
+            f"{agent_info.backend_name} backend currently not supported in the replay memory class."
+        assert self._initial_size > mdp_info.n_envs * (n_steps_return - 1), \
+            f"The initial size {self._initial_size} leaves no complete {n_steps_return}-step return across " \
+            f"{mdp_info.n_envs} environments."
+        assert not self._store_policy_state or agent_info.policy_state_shape is not None, \
+            "The policy state cannot be stored, as the policy is stateless."
+
+        self._mdp_info = mdp_info
+        self._agent_info = agent_info
+        self._history_manager = history_manager
+        self._n_steps_return = n_steps_return
+
+        if self._dataset is None:
+            self.reset()
 
     def add(self, dataset):
         """
@@ -66,6 +78,8 @@ class ReplayMemory(MushroomObject):
             dataset (Dataset): dataset class elements to add to the replay memory.
 
         """
+        assert self._dataset is not None and self._history_manager is not None, \
+            "The replay memory must be bound to an agent first."
         assert not self._dataset.is_stateful or dataset.is_stateful, \
             "The replay memory is configured to store the policy state, but the dataset does not provide it."
 
@@ -82,6 +96,8 @@ class ReplayMemory(MushroomObject):
             The :class:`~mushroom_rl.core.batch.Batch` of the sampled transitions.
 
         """
+        assert self._dataset is not None and self._history_manager is not None, \
+            "The replay memory must be bound to an agent first."
         idxs = self._sample_idxs(n_samples)
         return self._assemble_batch(idxs)
 
@@ -217,7 +233,3 @@ class ReplayMemory(MushroomObject):
             elif ds.full:
                 mask = mask | ((anchor_idxs - ds.write_head) % self._max_size < self._history_manager.max_reach)
         return mask
-
-    def _post_load(self, device):
-        if self._dataset is None:
-            self.reset()

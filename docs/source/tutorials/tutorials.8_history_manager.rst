@@ -107,10 +107,10 @@ of zero-padding. Feeding it the same dataset's ``state``, ``action`` and parsed 
 .. literalinclude:: code/history_manager.py
    :lines: 43-52
 
-The offline ``obs_history`` and ``action_history`` windows match the online ones step for step. The agent injects
-the manager into the replay memory (via :attr:`~mushroom_rl.core.Agent.history_manager`), and the memory rebuilds
-the stacked context for the sampled transitions with the same rule used to collect them, without ever storing the
-redundant stacked windows.
+The offline ``obs_history`` and ``action_history`` windows match the online ones step for step. The agent passes
+its manager to the replay memory when binding it (:meth:`~mushroom_rl.rl_utils.replay_memory.ReplayMemory.bind`),
+and the memory rebuilds the stacked context for the sampled transitions with the same rule used to collect them,
+without ever storing the redundant stacked windows.
 
 Parsing a dataset
 ------------------
@@ -156,7 +156,7 @@ With ``gamma`` 0.9 and ``n_steps_return`` 2, the reward of a transition becomes 
 endpoint is ``t + 1``. Only the transitions whose n-step return is well-defined are returned: the last transition of
 the dataset has no further step to look ahead to, so it is dropped.
 :class:`~mushroom_rl.rl_utils.replay_memory.ReplayMemory` performs this same parse at the
-sampled positions when it is built with ``n_steps_return`` greater than 1, so that n-step DQN-style targets and
+sampled positions when it is bound with ``n_steps_return`` greater than 1, so that n-step DQN-style targets and
 history stacking compose transparently.
 
 Sequence vs. window

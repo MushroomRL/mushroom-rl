@@ -16,7 +16,7 @@ from mushroom_rl.algorithms.value import DQN, DoubleDQN, AveragedDQN, \
 from mushroom_rl.environments import CartPole
 from mushroom_rl.policy import EpsGreedy
 from mushroom_rl.rl_utils.parameters import Parameter, LinearParameter
-from mushroom_rl.rl_utils.replay_memory import PrioritizedReplayMemory
+from mushroom_rl.rl_utils.replay_memory import PrioritizedReplayMemory, ReplayMemory
 from mushroom_rl.approximators.parametric.networks import QNetwork
 from mushroom_rl.utils import TorchUtils
 
@@ -93,8 +93,7 @@ def learn(alg, alg_params, logger=None, n_models=None, randomness=None, mdp=None
 
 @pytest.mark.parametrize('device', devices())
 def test_dqn(device, tmpdir):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=500, target_update_frequency=50)
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 500), target_update_frequency=50)
     agent = learn(DQN, params)
     approximator = agent.approximator
 
@@ -119,8 +118,8 @@ def test_dqn_vectorized(device, tmpdir):
     approximator_params = dict(network=QNetwork, optimizer={'class': optim.Adam, 'params': {'lr': .001}},
                                loss=F.smooth_l1_loss, input_shape=(2,), output_shape=(3,), n_actions=3, n_features=2,
                                n_layers=0)
-    agent = DQN(mdp.info, pi, approximator_params=approximator_params, batch_size=16, initial_replay_size=32,
-                max_replay_size=200, target_update_frequency=10)
+    agent = DQN(mdp.info, pi, approximator_params=approximator_params, batch_size=16,
+                replay_memory=ReplayMemory(32, 200), target_update_frequency=10)
     core = Core(agent, mdp)
 
     core.learn(n_steps=160, n_steps_per_fit=8)
@@ -139,8 +138,7 @@ def test_dqn_vectorized(device, tmpdir):
 def test_dqn_logger(device, tmpdir):
     logger = Logger(f'dqn_logger_{device}', results_dir=tmpdir, use_timestamp=True, force_numpy=True)
 
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=500, target_update_frequency=50)
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 500), target_update_frequency=50)
     learn(DQN, params, logger)
 
     loss_file = np.load(logger.path / 'training' / 'critic_loss.npy')
@@ -155,10 +153,10 @@ def test_dqn_logger(device, tmpdir):
 @pytest.mark.parametrize('device', devices())
 def test_options(device):
     TorchUtils.set_default_device('cpu')
-    params = dict(batch_size=50, initial_replay_size=100, max_replay_size=500, target_update_frequency=50,
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 500), target_update_frequency=50,
                   clip_reward=True, fit_params=dict(n_epochs=2), device=device)
-    replay_memory = {"class": PrioritizedReplayMemory,
-                     "params": dict(alpha=.6, beta=LinearParameter(.4, threshold_value=1, n=500 // 5))}
+    beta = LinearParameter(.4, threshold_value=1, n=500 // 5)
+    replay_memory = PrioritizedReplayMemory(100, 500, alpha=.6, beta=beta)
 
     w = learn(DQN, params, mdp=ScaledCartPole()).approximator.get_weights()
     w_prioritized = learn(DQN, dict(params, replay_memory=replay_memory, predict_params=dict(prediction='min')),
@@ -170,11 +168,9 @@ def test_options(device):
 
 @pytest.mark.parametrize('device', devices())
 def test_prioritized_dqn(device, tmpdir):
-    replay_memory = {"class": PrioritizedReplayMemory,
-                     "params": dict(alpha=.6, beta=LinearParameter(.4, threshold_value=1, n=500 // 5))}
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=500, target_update_frequency=50,
-                  replay_memory=replay_memory)
+    beta = LinearParameter(.4, threshold_value=1, n=500 // 5)
+    replay_memory = PrioritizedReplayMemory(100, 500, alpha=.6, beta=beta)
+    params = dict(batch_size=50, target_update_frequency=50, replay_memory=replay_memory)
     agent = learn(DQN, params)
     approximator = agent.approximator
 
@@ -187,8 +183,7 @@ def test_prioritized_dqn(device, tmpdir):
 
 @pytest.mark.parametrize('device', devices())
 def test_double_dqn(device, tmpdir):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=500, target_update_frequency=50)
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 500), target_update_frequency=50)
     agent = learn(DoubleDQN, params)
     approximator = agent.approximator
 
@@ -201,8 +196,7 @@ def test_double_dqn(device, tmpdir):
 
 @pytest.mark.parametrize('device', devices())
 def test_averaged_dqn(device, tmpdir):
-    params = dict(batch_size=50, n_approximators=5, initial_replay_size=100,
-                  max_replay_size=5000, target_update_frequency=50)
+    params = dict(batch_size=50, n_approximators=5, replay_memory=ReplayMemory(100, 5000), target_update_frequency=50)
     agent = learn(AveragedDQN, params)
     approximator = agent.approximator
 
@@ -215,8 +209,7 @@ def test_averaged_dqn(device, tmpdir):
 
 @pytest.mark.parametrize('device', devices())
 def test_maxmin_dqn(device, tmpdir):
-    params = dict(batch_size=50, n_approximators=5, initial_replay_size=100,
-                  max_replay_size=5000, target_update_frequency=50)
+    params = dict(batch_size=50, n_approximators=5, replay_memory=ReplayMemory(100, 5000), target_update_frequency=50)
     agent = learn(MaxminDQN, params)
     approximator = agent.approximator
 
@@ -229,8 +222,7 @@ def test_maxmin_dqn(device, tmpdir):
 
 @pytest.mark.parametrize('device', devices())
 def test_dueling_dqn(device, tmpdir):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=5000, target_update_frequency=50)
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 5000), target_update_frequency=50)
     agent = learn(DuelingDQN, params)
     approximator = agent.approximator
 
@@ -243,8 +235,7 @@ def test_dueling_dqn(device, tmpdir):
 
 @pytest.mark.parametrize('device', devices())
 def test_dueling_dqn_max_advantage(device):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=5000, target_update_frequency=50,
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 5000), target_update_frequency=50,
                   avg_advantage=False)
     approximator = learn(DuelingDQN, params).approximator
 
@@ -255,8 +246,7 @@ def test_dueling_dqn_max_advantage(device):
 
 @pytest.mark.parametrize('device', devices())
 def test_categorical_dqn(device, tmpdir):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=5000, target_update_frequency=50)
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 5000), target_update_frequency=50)
     agent = learn(CategoricalDQN, params)
     approximator = agent.approximator
 
@@ -269,8 +259,7 @@ def test_categorical_dqn(device, tmpdir):
 
 @pytest.mark.parametrize('device', devices())
 def test_categorical_dqn_ensemble(device):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=5000, target_update_frequency=50)
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 5000), target_update_frequency=50)
     approximator = learn(CategoricalDQN, params, n_models=2).approximator
 
     w = approximator.get_weights()
@@ -280,11 +269,9 @@ def test_categorical_dqn_ensemble(device):
 
 @pytest.mark.parametrize('device', devices())
 def test_categorical_dqn_prioritized(device):
-    replay_memory = {"class": PrioritizedReplayMemory,
-                     "params": dict(alpha=.6, beta=LinearParameter(.4, threshold_value=1, n=500 // 5))}
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=500, target_update_frequency=50,
-                  replay_memory=replay_memory)
+    beta = LinearParameter(.4, threshold_value=1, n=500 // 5)
+    replay_memory = PrioritizedReplayMemory(100, 500, alpha=.6, beta=beta)
+    params = dict(batch_size=50, target_update_frequency=50, replay_memory=replay_memory)
     agent = learn(CategoricalDQN, params)
 
     w = agent.approximator.get_weights()
@@ -297,8 +284,7 @@ def test_categorical_dqn_prioritized(device):
 
 @pytest.mark.parametrize('device', devices())
 def test_quantile_dqn(device, tmpdir):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=5000, target_update_frequency=50)
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 5000), target_update_frequency=50)
     agent = learn(QuantileDQN, params)
     approximator = agent.approximator
 
@@ -311,11 +297,9 @@ def test_quantile_dqn(device, tmpdir):
 
 @pytest.mark.parametrize('device', devices())
 def test_quantile_dqn_prioritized(device):
-    replay_memory = {"class": PrioritizedReplayMemory,
-                     "params": dict(alpha=.6, beta=LinearParameter(.4, threshold_value=1, n=500 // 5))}
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=500, target_update_frequency=50,
-                  replay_memory=replay_memory)
+    beta = LinearParameter(.4, threshold_value=1, n=500 // 5)
+    replay_memory = PrioritizedReplayMemory(100, 500, alpha=.6, beta=beta)
+    params = dict(batch_size=50, target_update_frequency=50, replay_memory=replay_memory)
     agent = learn(QuantileDQN, params)
 
     w = agent.approximator.get_weights()
@@ -328,8 +312,7 @@ def test_quantile_dqn_prioritized(device):
 
 @pytest.mark.parametrize('device', devices())
 def test_noisy_dqn(device, tmpdir):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=5000, target_update_frequency=50)
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 5000), target_update_frequency=50)
     agent = learn(NoisyDQN, params)
     approximator = agent.approximator
 
@@ -342,8 +325,7 @@ def test_noisy_dqn(device, tmpdir):
 
 @pytest.mark.parametrize('device', devices())
 def test_noisy_dqn_ensemble(device):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=5000, target_update_frequency=50)
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 5000), target_update_frequency=50)
     approximator = learn(NoisyDQN, params, n_models=2).approximator
 
     w = approximator.get_weights()
@@ -352,8 +334,7 @@ def test_noisy_dqn_ensemble(device):
 
 
 def test_ensemble_randomness_error():
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=5000, target_update_frequency=50)
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 5000), target_update_frequency=50)
 
     with pytest.raises(RuntimeError):
         learn(NoisyDQN, params, n_models=2, randomness='error')
@@ -361,9 +342,9 @@ def test_ensemble_randomness_error():
 
 @pytest.mark.parametrize('device', devices())
 def test_rainbow(device, tmpdir):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=500, target_update_frequency=50, n_steps_return=3,
-                  alpha_coeff=.6, beta=LinearParameter(.4, threshold_value=1, n=500 // 5))
+    beta = LinearParameter(.4, threshold_value=1, n=500 // 5)
+    params = dict(batch_size=50, target_update_frequency=50, n_steps_return=3,
+                  replay_memory=PrioritizedReplayMemory(100, 500, alpha=.6, beta=beta))
     agent = learn(Rainbow, params)
 
     w = agent.approximator.get_weights()
@@ -372,14 +353,26 @@ def test_rainbow(device, tmpdir):
 
     tu.assert_save_load(agent, tmpdir / 'agent.msh', full_save=True)
 
+    with pytest.raises(AssertionError):
+        learn(Rainbow, dict(batch_size=50, target_update_frequency=50, replay_memory=ReplayMemory(100, 500)))
+
 
 @pytest.mark.parametrize('device', devices())
 def test_rainbow_ensemble(device):
-    params = dict(batch_size=50, initial_replay_size=100,
-                  max_replay_size=500, target_update_frequency=50, n_steps_return=3,
-                  alpha_coeff=.6, beta=LinearParameter(.4, threshold_value=1, n=500 // 5))
+    beta = LinearParameter(.4, threshold_value=1, n=500 // 5)
+    params = dict(batch_size=50, target_update_frequency=50, n_steps_return=3,
+                  replay_memory=PrioritizedReplayMemory(100, 500, alpha=.6, beta=beta))
     approximator = learn(Rainbow, params, n_models=2).approximator
 
     w = approximator.get_weights()
 
     tu.assert_recorded(w, 'test_rainbow_ensemble', device)
+
+
+@pytest.mark.parametrize('alg', [DQN, CategoricalDQN, QuantileDQN])
+@pytest.mark.parametrize('device', devices())
+def test_n_steps_return(alg, device):
+    params = dict(batch_size=50, replay_memory=ReplayMemory(100, 500), target_update_frequency=50, n_steps_return=3)
+    w = learn(alg, params).approximator.get_weights()
+
+    tu.assert_recorded(w, f'test_n_steps_return_{alg.__name__}', device)

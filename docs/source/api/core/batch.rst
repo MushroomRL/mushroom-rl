@@ -70,7 +70,7 @@ n-step batches
 --------------
 
 In a batch of n-step transitions, returned by
-:meth:`~mushroom_rl.core.history_manager.HistoryManager.parse_nstep_history` and by a replay memory built with
+:meth:`~mushroom_rl.core.history_manager.HistoryManager.parse_nstep_history` and by a replay memory bound with
 ``n_steps_return`` greater than 1, every row spans the ``n`` steps of the return. ``state``, ``action``,
 ``action_history`` and ``policy_state`` are those of its first step, ``reward`` is the discounted return, and
 ``next_state``, ``critic_next_state``, ``next_action_history``, ``next_policy_state``, ``absorbing`` and ``last`` are

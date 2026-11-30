@@ -95,7 +95,7 @@ class QuantileDQN(AbstractDQN):
                                                       **self._predict_params)
         quant_next *= (~absorbing).unsqueeze(1)
 
-        return reward.unsqueeze(1) + self.mdp_info.gamma * quant_next
+        return reward.unsqueeze(1) + self.mdp_info.gamma ** self._n_steps_return * quant_next
 
     def _compute_priority(self, state, action, target):
         pred = self.approximator.predict(state, action, get_quantiles=True, **self._predict_params)
