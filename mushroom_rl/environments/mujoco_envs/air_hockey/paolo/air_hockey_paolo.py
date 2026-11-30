@@ -17,6 +17,7 @@ class AbsorbType(Enum):
 
 @register_env
 class AirHockeyPaolo(VelocityControl, AirHockeySingle):
+    filter_ratio = 0.274
 
     def __init__(self, gamma=0.99, horizon=300, env_noise=False, obs_noise=False, timestep=1 / 1000.,
                  n_intermediate_steps=20, **viewer_params):
@@ -168,6 +169,12 @@ class AirHockeyPaolo(VelocityControl, AirHockeySingle):
 
         super().setup(obs)
 
+        qvel_1 = self._data.joint("planar_robot_1/joint_1").qvel[0]
+        qvel_2 = self._data.joint("planar_robot_1/joint_2").qvel[0]
+        qvel_3 = self._data.joint("planar_robot_1/joint_3").qvel[0]
+
+        self.q_vel_prev = np.array([qvel_1, qvel_2, qvel_3])
+
         self.absorb_type = AbsorbType.NONE
         self.ee_puck_dist = np.inf
         self.dist_to_goal = np.inf
@@ -182,6 +189,16 @@ class AirHockeyPaolo(VelocityControl, AirHockeySingle):
         ee_puck_vel = ee_vel[3:5] - puck_vel[:2]
 
         return np.concatenate([new_obs, ee_puck_pos, ee_puck_vel])
+
+    def _create_observation(self, state):
+        obs = super()._create_observation(state)
+        q, dq = self.get_joints(obs)
+        dq_filtered = self.filter_ratio * dq + (1 - self.filter_ratio) * self.q_vel_prev
+        self.q_vel_prev = dq_filtered
+        for i in range(3):
+            self.obs_helper.get_from_obs(obs, "robot_1/joint_" + str(i + 1) + "_vel")[:] = dq_filtered[i]
+        return obs
+
 
     def _modify_mdp_info(self, mdp_info):
         mdp_info = super()._modify_mdp_info(mdp_info)
