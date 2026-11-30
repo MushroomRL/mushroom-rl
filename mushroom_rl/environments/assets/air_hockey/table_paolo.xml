@@ -13,7 +13,8 @@
     <default>
         <geom condim="4" solref="0.02 0.3"/>
         <default class="rim">
-            <geom type="box" material="grey" friction="0.12931021481683416 0.0 0.0"/>
+            <geom type="box" material="grey" condim="6" friction="10000 0.0 0.0" priority="1"
+                  solref="-2000000 -250" solimp="0.99 0.999 0.001 0.5 2"/>
         </default>
     </default>
 
