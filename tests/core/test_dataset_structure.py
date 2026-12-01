@@ -136,7 +136,7 @@ def test_leftover_row():
     dataset = VectorizedDataset(make_grid_info(2), n_steps=12)
     fill_grid(dataset, active_steps=[3, 3], episode_ends=set())
 
-    dataset.flatten(5)
+    dataset.consume(5)
     n_carry = dataset.clear(keep_leftovers=True)
     fill_grid(dataset, active_steps=[1, 1], episode_ends=set())
     rest = dataset.flatten()
@@ -194,11 +194,9 @@ def test_consume_too_few_steps():
 
     with pytest.raises(AssertionError):
         dataset.consume(1)
-    with pytest.raises(AssertionError):
-        dataset.flatten(1)
 
     assert np.array_equal(dataset.mask, np.ones((2, 2), dtype=bool))
-    assert np.array_equal(dataset.flatten(2).reward, np.array([0., 1.]))
+    assert np.array_equal(dataset.consume(2).flatten().reward, np.array([0., 1.]))
 
 
 def test_join_empty():
@@ -206,7 +204,7 @@ def test_join_empty():
     second = make_block([False, True], 3, continuing=True)
     vectorized = VectorizedDataset(make_grid_info(2), n_steps=12)
     fill_grid(vectorized, active_steps=[2, 2], episode_ends=set())
-    first_flat, second_flat = vectorized.flatten(2), vectorized.flatten()
+    first_flat, second_flat = vectorized.consume(2).flatten(), vectorized.flatten()
     empty_flat = VectorizedDataset(make_grid_info(2), n_steps=12).flatten()
 
     with_empty_slice = (first + first[0:0]) + second
@@ -265,7 +263,7 @@ def test_flat_blocks_continuing():
     dataset = VectorizedDataset(make_grid_info(2), n_steps=12)
     fill_grid(dataset, active_steps=[3, 3], episode_ends={(1, 0)})
 
-    first = dataset.flatten(4)
+    first = dataset.consume(4).flatten()
     dataset.clear(keep_leftovers=True)
     second = dataset.flatten()
     joined = first + second

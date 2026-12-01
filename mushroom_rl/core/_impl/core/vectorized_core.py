@@ -61,7 +61,7 @@ class VectorizedCore(Core):
         self._end(record)
 
         if self._core_logic.n_steps_per_fit is None and self._core_logic.n_episodes_per_fit is None:
-            return dataset.consume()
+            return dataset
         else:
             return None
 

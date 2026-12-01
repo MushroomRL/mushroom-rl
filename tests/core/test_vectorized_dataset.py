@@ -92,6 +92,12 @@ def test_flatten():
     assert sliced.n_steps == int(sliced.mask.sum()) == 1
     assert extended.n_steps == int(extended.mask.sum()) == 6 and len(extended) == 3
 
+    hand_built = VectorizedDataset(make_info(), n_steps=10)
+    append_steps(hand_built, 3)
+
+    assert np.array_equal(hand_built.compute_J(skip_incomplete=False), np.array([3., 3.]))
+    assert len(hand_built[0:2].flatten().get_init_states()) == len(hand_built.flatten().get_init_states()) == 2
+
     flat = dataset.flatten()
 
     assert len(flat) == 6
@@ -219,21 +225,33 @@ def test_join_empty():
         assert np.array_equal(joined.parse().last, flat.parse().last)
 
 
-def test_join_consumed():
+def test_join():
     first = VectorizedDataset(make_info(), n_steps=10)
     second = VectorizedDataset(make_info(), n_steps=10)
     append_steps(first, 2)
     append_steps(second, 2)
+    unconsumed = first + second
+    appended = first.copy()
+    appended.append_batch(second)
     consumed = first.consume()
 
-    with pytest.raises(AssertionError):
-        first + second
-    with pytest.raises(AssertionError):
-        consumed + second
-    with pytest.raises(AssertionError):
-        consumed.copy().append_batch(second)
-    with pytest.raises(AssertionError):
-        consumed.consume()
+    assert len(unconsumed) == len(appended) == 4 and unconsumed.n_steps == appended.n_steps == 8
+    assert len(unconsumed.get_init_states()) == len(appended.flatten().get_init_states()) == 4
+    assert consumed.copy().consume().n_steps == 4
+    assert VectorizedDataset(make_info(), n_steps=10).consume().n_steps == 0
+
+    list_first = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
+    list_second = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
+    append_stateful_steps(list_first, 2)
+    append_stateful_steps(list_second, 2)
+
+    assert len((list_first + list_second).get_init_states()) == 4
+
+    drained = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
+    append_stateful_steps(drained, 2)
+    drained.consume()
+
+    assert len(drained.compute_J()) == 0 and len(drained.get_init_states()) == 0 and len(drained.flatten()) == 0
 
     extended = consumed.copy()
     extended.append_batch(VectorizedDataset(make_info(), n_steps=10))
@@ -245,7 +263,7 @@ def test_join_consumed():
     assert len(extended) == 2
     assert len(filled) == 2 and np.array_equal(filled.state, consumed.state)
     assert len(consumed + empty) == 2 and len(empty + consumed) == 2
-    assert len(joined) == 4 and len(joined.flatten()) == 8
+    assert len(joined) == 4 and len(joined.flatten()) == 8 and len(joined.get_init_states()) == 4
 
     third = VectorizedDataset(make_info(), n_steps=10)
     append_steps(third, 2)
@@ -255,6 +273,8 @@ def test_join_consumed():
     assert sliced.n_steps == int(sliced.mask.sum()) == 8
 
     narrow = VectorizedDataset(make_info(), n_episodes=1)
+    with pytest.raises(AssertionError, match='does not store'):
+        append_steps(narrow, 1)
     append_steps(narrow, 2, n_envs=1)
     narrow = narrow.consume()
     target = consumed.copy()
@@ -377,6 +397,7 @@ def test_to_backend(backend, device, tmpdir):
     converted.save(tmpdir / 'converted.msh')
     loaded = VectorizedDataset.load(tmpdir / 'converted.msh')
 
-    assert isinstance(loaded._tail_open, torch.Tensor)
-    assert len(converted.flatten()) == len(loaded.flatten()) == 6
-    assert source.n_steps == int(source.mask.sum()) == 6 and not source._tail_open.any()
+    assert isinstance(loaded._head, torch.Tensor)
+    assert len(converted.consume().flatten()) == len(loaded.flatten()) == 6
+    assert source.n_steps == int(source.mask.sum()) == 6
+    assert np.array_equal(source._head, VectorizedDataset(make_info(), n_steps=10)._head)

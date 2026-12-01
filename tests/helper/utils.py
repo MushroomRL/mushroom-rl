@@ -221,7 +221,7 @@ class TestUtils:
             res &= cls._eq_value(getattr(this, column), getattr(that, column))
         if hasattr(this, 'mask'):
             res &= cls._eq_value(this.mask, that.mask)
-            res &= cls._eq_value(this._tail_open, that._tail_open) and this._consumed == that._consumed
+            res &= cls._eq_value(this._head, that._head)
 
         res &= cls._eq_value(this.info, that.info)
         res &= cls._eq_value(this.episode_info, that.episode_info)

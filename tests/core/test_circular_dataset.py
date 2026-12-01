@@ -47,7 +47,7 @@ def make_linked_buffer():
             step = (values[:, None], np.zeros((2, 1)), 100. * np.arange(2) + t, values[:, None] + 0.5,
                     np.zeros(2, dtype=bool), np.zeros(2, dtype=bool))
             grid.append_vectorized(step, [{}] * 2, np.ones(2, dtype=bool))
-        blocks.append(grid.flatten())
+        blocks.append(grid.consume().flatten())
         grid.clear(keep_leftovers=True)
     buffer = CircularDataset(blocks[0]._dataset_info, 6)
     for block in blocks:

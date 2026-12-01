@@ -90,7 +90,7 @@ def fill_grid(grid, steps, policy_state_shape=None):
 def vectorized_blocks(first_steps, second_steps, policy_state_shape=None):
     grid = make_grid(2, policy_state_shape)
     fill_grid(grid, first_steps, policy_state_shape)
-    first = grid.flatten()
+    first = grid.consume().flatten()
     grid.clear(keep_leftovers=True)
     fill_grid(grid, second_steps, policy_state_shape)
     return first, grid.flatten()
@@ -1228,7 +1228,7 @@ def test_links():
     grid = make_grid(2, policy_state_shape)
     for steps in ([0, 1], [2], [3]):
         fill_grid(grid, steps, policy_state_shape)
-        rm.add(grid.flatten())
+        rm.add(grid.consume().flatten())
         grid.clear(keep_leftovers=True)
 
     np.random.seed(1)

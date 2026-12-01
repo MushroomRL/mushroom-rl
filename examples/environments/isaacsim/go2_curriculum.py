@@ -147,7 +147,7 @@ def tracking_errors(mdp, dataset):
 
     Args:
         mdp (Go2Isaac): The environment the dataset was collected on.
-        dataset (Dataset): The dataset to measure.
+        dataset (VectorizedDataset): The dataset to measure.
 
     """
     state = dataset.state[dataset.mask]
