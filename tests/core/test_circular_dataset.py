@@ -470,7 +470,7 @@ def test_vectorized():
         buffer.append_replay_batch(make_grid(1, n_envs=3))
     for call in (lambda: buffer + buffer, lambda: buffer.__iadd__(buffer), lambda: buffer.append(None, None),
                  lambda: buffer.parse(), lambda: buffer.to_backend('torch'), lambda: buffer.get_view(slice(0, 2)),
-                 lambda: buffer.flatten(), lambda: buffer.n_episodes):
+                 lambda: buffer.flatten(), lambda: buffer.n_episodes, lambda: buffer.n_absorbing_episodes):
         with pytest.raises(NotImplementedError):
             call()
 

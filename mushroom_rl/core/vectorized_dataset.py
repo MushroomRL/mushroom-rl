@@ -455,6 +455,10 @@ class VectorizedDataset(Dataset):
         return ((self._last_array() > 0) & (self.mask > 0)).sum()
 
     @property
+    def n_absorbing_episodes(self):
+        return ((self._absorbing_array() > 0) & (self.mask > 0)).sum()
+
+    @property
     def episodes_length(self):
         layout, last = self._flat_episodes()
         return self._episodes_length(layout.segment_ends(last), last)
@@ -529,6 +533,12 @@ class VectorizedDataset(Dataset):
             return self._dataset_info.env_backend.zeros(0, self._data.n_envs, dtype=bool,
                                                         device=self._dataset_info.env_device)
         return super()._last_array()
+
+    def _absorbing_array(self):
+        if len(self) == 0:
+            return self._dataset_info.env_backend.zeros(0, self._data.n_envs, dtype=bool,
+                                                        device=self._dataset_info.env_device)
+        return super()._absorbing_array()
 
     def _allocate_mask(self, mask):
         rows = Container.from_array([mask], device=self._dataset_info.env_device,

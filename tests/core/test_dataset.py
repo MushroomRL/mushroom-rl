@@ -35,6 +35,7 @@ def test_dataset():
     dataset = generate_dataset(mdp, 10)
 
     assert dataset.n_episodes == 10
+    assert dataset.n_absorbing_episodes == 10
 
     J = dataset.compute_J(mdp.info.gamma)
     J_test = np.load('tests/core/data/test_dataset.npy')
@@ -99,6 +100,9 @@ def test_from_array_backends():
     assert new_numpy_dataset.n_episodes == dataset.n_episodes
     assert new_list_dataset.n_episodes == dataset.n_episodes
     assert new_torch_dataset.n_episodes == dataset.n_episodes
+    assert new_numpy_dataset.n_absorbing_episodes == dataset.n_absorbing_episodes
+    assert new_list_dataset.n_absorbing_episodes == dataset.n_absorbing_episodes
+    assert new_torch_dataset.n_absorbing_episodes == dataset.n_absorbing_episodes
 
     for array_1, array_2 in zip(parsed, new_numpy_dataset.parse()):
         assert np.array_equal(array_1, array_2)
@@ -194,6 +198,7 @@ def test_compute_j_incomplete():
     assert np.array_equal(dataset.compute_J(skip_incomplete=False), np.array([3.0, 3.0]))
     assert np.array_equal(dataset.undiscounted_return, np.array([3.0]))
     assert dataset.n_episodes == 1
+    assert dataset.n_absorbing_episodes == 0
     assert np.array_equal(dataset.episodes_length, np.array([3]))
     assert dataset.compute_metrics() == dict(min_J=3.0, max_J=3.0, mean_J=3.0, median_J=3.0, n_episodes=1)
 

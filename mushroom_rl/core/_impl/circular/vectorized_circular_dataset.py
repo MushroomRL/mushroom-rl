@@ -215,6 +215,15 @@ class VectorizedCircularDataset(CircularDataset):
         raise NotImplementedError("A vectorized circular dataset does not count its episodes.")
 
     @property
+    def n_absorbing_episodes(self):
+        """
+        Raises:
+            NotImplementedError: always.
+
+        """
+        raise NotImplementedError("A vectorized circular dataset does not count its episodes.")
+
+    @property
     def stride(self):
         """
         Returns:

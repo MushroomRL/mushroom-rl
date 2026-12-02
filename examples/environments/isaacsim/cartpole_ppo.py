@@ -66,7 +66,7 @@ def experiment(alg, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, alg_par
     J = dataset.discounted_return.mean().item()
     R = dataset.undiscounted_return.mean().item()
     E = agent.policy.entropy().item()
-    A = (dataset.absorbing & dataset.mask).sum().item()
+    A = dataset.n_absorbing_episodes.item()
 
     logger.log_evaluation(0, J=J, R=R, entropy=E, absorbing=A)
 
@@ -77,7 +77,7 @@ def experiment(alg, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, alg_par
         J = dataset.discounted_return.mean().item()
         R = dataset.undiscounted_return.mean().item()
         E = agent.policy.entropy().item()
-        A = (dataset.absorbing & dataset.mask).sum().item()
+        A = dataset.n_absorbing_episodes.item()
 
         logger.log_evaluation(it + 1, J=J, R=R, entropy=E, absorbing=A)
 

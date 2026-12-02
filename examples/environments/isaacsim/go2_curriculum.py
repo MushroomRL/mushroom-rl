@@ -137,7 +137,7 @@ def episode_metrics(dataset):
     """
     n_episodes = int(dataset.n_episodes)
 
-    return dataset.n_steps / n_episodes, (dataset.absorbing & dataset.mask).sum().item() / n_episodes
+    return dataset.n_steps / n_episodes, dataset.n_absorbing_episodes.item() / n_episodes
 
 
 def tracking_errors(mdp, dataset):

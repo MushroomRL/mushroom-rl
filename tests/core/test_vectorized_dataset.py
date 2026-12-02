@@ -179,6 +179,7 @@ def test_clear_leftovers():
     assert dataset.clear() == 0
     assert len(dataset) == 0
     assert dataset.n_steps == 0
+    assert dataset.n_absorbing_episodes == 0
 
     append_steps(dataset, 3)
     dataset.consume(3)
@@ -418,6 +419,7 @@ def test_statistics(backend, device, budget, n_fits):
 
         assert grid.n_steps == flat.n_steps == int(to_numpy(grid.mask).sum())
         assert to_numpy(grid.n_episodes) == to_numpy(flat.n_episodes)
+        assert to_numpy(grid.n_absorbing_episodes) == to_numpy(flat.n_absorbing_episodes)
         for name in ('episodes_length', 'undiscounted_return', 'discounted_return', 'get_init_states'):
             grid_value, flat_value = getattr(grid, name), getattr(flat, name)
             grid_value, flat_value = (grid_value(), flat_value()) if callable(grid_value) else (grid_value, flat_value)

@@ -644,6 +644,10 @@ class Dataset(MushroomObject):
         return self._data.n_episodes(self._Field.LAST)
 
     @property
+    def n_absorbing_episodes(self):
+        return self._data.n_episodes(self._Field.ABSORBING)
+
+    @property
     def n_steps(self):
         """
         Returns:
@@ -731,6 +735,9 @@ class Dataset(MushroomObject):
 
     def _last_array(self):
         return self._dataset_info.env_backend.as_array(self.last, device=self._dataset_info.env_device)
+
+    def _absorbing_array(self):
+        return self._dataset_info.env_backend.as_array(self.absorbing, device=self._dataset_info.env_device)
 
     def _boundary_dtype(self):
         return self._dataset_info.env_backend.to_backend_dtype(np.int8)
