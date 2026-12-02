@@ -148,31 +148,13 @@ class StreamLayout(EpisodeLayout):
             after_last[0] = self._head == self.Boundary.FRESH
         return after_last
 
-    def continues(self, last):
+    def breaks(self):
         """
-        Find the rows that continue the episode of the previous row.
-
-        Args:
-            last: the ``last`` flags of the rows.
-
         Returns:
-            For every row but the first, whether it continues the episode of the previous row.
+            ``None``, as every row follows the previous one.
 
         """
-        return ~(last[:-1] > 0)
-
-    def has_inner_break(self, last):
-        """
-        Check whether an open episode is followed by a row that does not continue it.
-
-        Args:
-            last: the ``last`` flags of the rows.
-
-        Returns:
-            Whether a row after the first breaks from a previous row whose episode is open.
-
-        """
-        return False
+        return None
 
     def coded(self):
         """

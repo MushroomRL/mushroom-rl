@@ -83,7 +83,6 @@ class DDPG(OffPolicyDeepAC):
         self._add_logger_attr('_critic_approximator', group='critic')
 
     def fit(self, dataset):
-        dataset = dataset.flatten()
         self._history_manager.update_preprocessors(dataset)
         self._replay_memory.add(dataset)
         if self._replay_memory.initialized:

@@ -368,19 +368,3 @@ class EpisodeLayout(MushroomBackendObject):
         if modulo is not None:
             positions = positions % modulo
         return positions, valid
-
-    @staticmethod
-    def _linked_walk(anchors, n_hops, step):
-        # a walk following stored links: ``step(pos)`` gives the next position and whether the step is possible
-        backend = ArrayBackend.get_array_backend_from(anchors)
-        pos = anchors
-        active = backend.ones(len(anchors), dtype=bool, device=backend.get_device(anchors))
-        positions = [pos]
-        valid = [active]
-        for _ in range(n_hops):
-            target, exists = step(pos)
-            active = active & exists
-            pos = backend.where(active, target, pos)
-            positions.append(pos)
-            valid.append(active)
-        return backend.stack(positions, 1), backend.stack(valid, 1)

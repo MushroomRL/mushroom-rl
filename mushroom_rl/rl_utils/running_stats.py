@@ -23,15 +23,23 @@ class RunningStatistics(MushroomBackendObject):
 
         self._add_save_attr(_shape='primitive')
 
-    def update_stats(self, value):
+    def update_stats(self, value, mask=None, n_samples=None):
         """
         Update the statistics with the current data value.
 
         Args:
-            value (Array): a single sample, or a batch of samples along the first axis.
+            value (Array): a single sample, or a batch of samples along the first axis;
+            mask (Array, None): which samples of the batch update the statistics, all by default;
+            n_samples (int, None): the number of samples selected by ``mask``.
+
+        Raises:
+            NotImplementedError: if a mask is given to statistics that do not support it.
 
         """
-        self._update(self._as_batch(value))
+        if mask is None:
+            self._update(self._as_batch(value))
+        elif n_samples > 0:
+            self._update_masked(self._as_batch(value), mask, n_samples)
 
     @property
     def mean(self):
@@ -51,6 +59,18 @@ class RunningStatistics(MushroomBackendObject):
 
         """
         raise NotImplementedError
+
+    def _update_masked(self, batch, mask, n_samples):
+        """
+        Update the statistics with the selected samples of a batch.
+
+        Args:
+            batch (Array): the samples, along the first axis;
+            mask (Array): which samples update the statistics;
+            n_samples (int): the number of selected samples.
+
+        """
+        raise NotImplementedError("These statistics cannot be updated with a mask.")
 
     def _as_batch(self, value):
         """
@@ -131,9 +151,15 @@ class RunningStandardization(RunningStatistics):
         return self._backend.sqrt(self._s / self._n)
 
     def _update(self, batch):
-        batch_size = len(batch)
         batch_mean = batch.mean(0)
-        batch_m2 = ((batch - batch_mean) ** 2).sum(0)
+        self._merge(len(batch), batch_mean, ((batch - batch_mean) ** 2).sum(0))
+
+    def _update_masked(self, batch, mask, n_samples):
+        weights = mask.reshape((len(mask),) + (1,) * len(self._shape))
+        batch_mean = (batch * weights).sum(0) / n_samples
+        self._merge(n_samples, batch_mean, (((batch - batch_mean) ** 2) * weights).sum(0))
+
+    def _merge(self, batch_size, batch_mean, batch_m2):
         n_old = self._n
         self._n += batch_size
         alpha = max(batch_size / self._n, self._alpha)

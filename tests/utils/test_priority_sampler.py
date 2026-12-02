@@ -26,6 +26,7 @@ def test_update(impl, backend, device, tmpdir):
 
     assert np.isclose(to_numpy(sampler.total_priority), 6.0)
     assert np.isclose(to_numpy(sampler.max_priority), 2.0)
+    assert np.allclose(to_numpy(sampler.priorities(array([1, 4]))), [2.0, 0.5])
 
     sampler.save(tmpdir / 'sampler.msh')
     loaded = PrioritySampler.load(tmpdir / 'sampler.msh', device=device)
@@ -135,6 +136,7 @@ def test_dispatch(monkeypatch):
         lambda: PrioritySampler.get(None, None),
         lambda: PrioritySampler.sample(None, 1),
         lambda: PrioritySampler.update(None, None, None),
+        lambda: PrioritySampler.priorities(None, None),
         lambda: PrioritySampler.set_mask(None, None, None),
         lambda: PrioritySampler.max_priority.fget(None),
         lambda: PrioritySampler.total_priority.fget(None),

@@ -162,58 +162,46 @@ class ReplayMemory(MushroomObject):
 
         """
         backend = self._dataset.backend
-        size = len(self._dataset)
-        if self._history_manager.max_reach == 0 and self._n_steps_return == 1:
-            return backend.randint(0, size, (n_samples,), device=self._agent_info.device)
-        idxs = backend.arange(0, size, device=self._agent_info.device)
+        if self._n_steps_return == 1:
+            idxs = self._dataset.sample(n_samples, device=self._agent_info.device,
+                                        n_hops=self._history_manager.max_reach)
+            if idxs is not None:
+                return idxs
+        idxs = backend.arange(0, self._dataset.size, device=self._agent_info.device)
         valid = idxs[~self._compute_mask(idxs)]
         return valid[backend.randint(0, len(valid), (n_samples,), device=self._agent_info.device)]
 
-    def _affected_window(self, start, n_written, relinked, orphans):
+    def _affected_window(self, start, n_written):
         """
         Find the buffer positions whose sampling mask can change after a batch was written from ``start``: the newly
-        written anchors, their forward n-step window (the ``n-1`` anchors ending in the new batch), the backward
-        history reserve that trails the moved write head, for every open episode end the batch continued away
-        from the write head the ``n-1`` anchors ending there and, for every stored step whose previous step was
-        overwritten, that step and the steps whose history window reaches it. Every other entry keeps its mask.
+        written positions, their forward n-step window (the ``n-1`` steps ending in the new batch) and the backward
+        history reserve that trails the moved write head. Every other entry keeps its mask.
 
         Args:
-            start (int): the write head before the batch was written;
-            n_written (int): the number of rows of the batch;
-            relinked (Array): the buffer positions of the open episode ends the batch continued;
-            orphans: the buffer positions of the stored steps whose previous step was overwritten.
+            start (int): the first position written;
+            n_written (int): the number of positions written.
 
         Returns:
             The affected buffer positions, or ``None`` when no masking is in use.
 
         """
-        if self._history_manager.max_reach == 0 and self._n_steps_return == 1:
+        ds = self._dataset
+        if self._history_manager.max_reach == 0 and self._n_steps_return == 1 and ds.stride == 1:
             return None
 
-        backend = self._dataset.backend
-        size = len(self._dataset)
-        full = self._dataset.full
-        history_reserve = self._history_manager.max_reach if full else 0
-        window_length = n_written + (self._n_steps_return - 1) + history_reserve
-        first = start - (self._n_steps_return - 1)
-        if full:
-            window = (first + backend.arange(0, window_length, device=self._agent_info.device)) % self._max_size
-        else:
-            window = backend.arange(max(first, 0), min(first + window_length, size), device=self._agent_info.device)
-        if len(relinked) > 0 and self._dataset.links is not None:
-            ends = backend.as_array(relinked, device=self._agent_info.device)
-            reached = self._dataset.walk_back(ends, self._n_steps_return - 1)[0]
-            window = backend.concatenate([window, reached.T.reshape(-1)])
-        if len(orphans) > 0 and self._history_manager.max_reach > 0:
-            reached = self._dataset.walk_forward(orphans, self._history_manager.max_reach - 1)[0]
-            window = backend.concatenate([window, reached.T.reshape(-1)])
-        return window
+        backend = ds.backend
+        history_reserve = self._history_manager.max_reach * ds.stride if ds.full else 0
+        window_length = n_written + (self._n_steps_return - 1) * ds.stride + history_reserve
+        first = start - (self._n_steps_return - 1) * ds.stride
+        if ds.full:
+            return (first + backend.arange(0, window_length, device=self._agent_info.device)) % ds.max_size
+        return backend.arange(max(first, 0), min(first + window_length, ds.size), device=self._agent_info.device)
 
     def _compute_mask(self, anchor_idxs):
         """
-        Compute the sampling mask for a batch of anchors: True where the anchor cannot be sampled because its n-step
-        window would cross a truncation or the write head, or because its backward history window would cross the write
-        head of a full buffer or reach an overwritten step.
+        Compute the sampling mask for a batch of anchors: True where the anchor holds no step, where its n-step window
+        would cross a truncation or the write head, or where its backward history window would cross the write head of
+        a full buffer.
 
         Args:
             anchor_idxs: buffer positions of the anchors to evaluate.
@@ -229,9 +217,6 @@ class ReplayMemory(MushroomObject):
             valid = self._history_manager.nstep_valid(ds.absorbing, ds.last, anchor_idxs, self._n_steps_return,
                                                       dataset=ds)
             mask = mask | ~valid
-        if self._history_manager.max_reach > 0:
-            if ds.links is not None:
-                mask = mask | ds.history_cut(anchor_idxs, self._history_manager.max_reach)
-            elif ds.full:
-                mask = mask | ((anchor_idxs - ds.write_head) % self._max_size < self._history_manager.max_reach)
-        return mask
+        if self._history_manager.max_reach > 0 and ds.full:
+            mask = mask | ((anchor_idxs - ds.write_head) % ds.max_size < self._history_manager.max_reach * ds.stride)
+        return mask | ~ds.stored(anchor_idxs)

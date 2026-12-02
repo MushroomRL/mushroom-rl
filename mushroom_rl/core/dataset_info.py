@@ -136,7 +136,7 @@ class DatasetInfo(MushroomObject):
         policy_state_shape = agent_info.policy_state_shape if store_policy_state else None
 
         return DatasetInfo(backend_name, backend_name, device, device, horizon, gamma, state_shape, state_dtype,
-                           action_shape, action_dtype, policy_state_shape)
+                           action_shape, action_dtype, policy_state_shape, n_envs=mdp_info.n_envs)
 
     @property
     def env_backend(self):

@@ -233,15 +233,20 @@ class HistoryManager(MushroomBackendObject):
         """
         Update the statistics of every preprocessor from the observations of a dataset, counting each of them once.
         Takes the dataset rather than an array so that the flat observation stream, and never a stacked window, is
-        used for the update.
+        used for the update. Only the active steps of a vectorized dataset are counted.
 
         Args:
             dataset (Dataset): the dataset whose observations update the statistics.
 
         """
         state = self._backend.convert(dataset.state, device=self._device)
+        mask, n_samples = None, None
+        if hasattr(dataset, 'mask'):
+            state = state.reshape((-1,) + tuple(state.shape[2:]))
+            mask = self._backend.convert(dataset.mask, device=self._device).reshape(-1)
+            n_samples = dataset.n_steps
         for i, p in enumerate(self._preprocessors, 1):
-            p.update(state)
+            p.update(state, mask, n_samples)
             if i < len(self._preprocessors):
                 state = p(state)
 

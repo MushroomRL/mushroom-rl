@@ -9,38 +9,15 @@ class CodedLayout(EpisodeLayout):
     Class for the row structure of a dataset storing the boundary code of every row.
 
     """
-    def __init__(self, backend, shape=(), device=None, n_envs=None):
-        """
-        Constructor. Builds an empty layout.
-
-        Args:
-            backend (str): the array backend;
-            shape (tuple, ()): the shape of the boundary column, capacity included;
-            device (str, None): the device;
-            n_envs (int, None): the number of parallel environments of each row, or ``None``.
-
-        """
-        super().__init__(backend, shape, device, n_envs)
-        self._boundary = Container.create(backend, [shape], [self.dtype], device, n_envs)
-
-        self._add_save_attr(
-            _boundary='mushroom'
-        )
-
     def __len__(self):
         return len(self._boundary)
 
-    def append(self, value=None):
+    def append(self):
         """
-        Append one row.
-
-        Args:
-            value (None): its boundary code; by default the first-row code on an empty layout and ``NONE`` otherwise.
+        Append one row: the first-row code on an empty layout and ``NONE`` otherwise.
 
         """
-        if value is None:
-            value = self._first if len(self) == 0 else int(self.Boundary.NONE)
-        self._boundary.append(value)
+        self._boundary.append(self._first if len(self) == 0 else int(self.Boundary.NONE))
 
     def append_rows(self, other):
         """
@@ -57,19 +34,6 @@ class CodedLayout(EpisodeLayout):
             self._boundary.append_batch(other._rows())
         return self
 
-    def join_rows(self, other):
-        """
-        Join the rows of this layout and of another one, without pairing their episodes.
-
-        Returns:
-            A layout with the rows of this layout followed by the rows of ``other``, with their boundary codes.
-
-        """
-        result = CodedLayout.from_container(self._boundary + other._rows(), self.backend_name,
-                                            self._resized(len(self) + len(other)), self._device, self._n_envs)
-        result._n_joins = self._n_joins + other._n_joins
-        return result
-
     def reserve(self, capacity):
         """
         Ensure the layout can hold at least ``capacity`` rows.
@@ -79,16 +43,6 @@ class CodedLayout(EpisodeLayout):
 
         """
         self._boundary.reserve(capacity)
-
-    def compact(self, start):
-        """
-        Keep the rows from ``start`` on, moved to the front.
-
-        Args:
-            start (int): the first row kept.
-
-        """
-        self._boundary.compact(start)
 
     def view(self, index):
         """
@@ -104,14 +58,6 @@ class CodedLayout(EpisodeLayout):
         return CodedLayout.from_container(self._boundary.get_view(index, copy=True),
                                           self.backend_name, self._shape, self._device,
                                           self._n_envs)
-
-    def column(self):
-        """
-        Returns:
-            The stored boundary codes.
-
-        """
-        return self._boundary.column()
 
     def array(self):
         """
@@ -176,33 +122,13 @@ class CodedLayout(EpisodeLayout):
         boundary = self.array()
         return (boundary & int(self.Boundary.FRESH) > 0) | ((boundary & int(self.Boundary.BREAK) == 0) & after_last)
 
-    def continues(self, last):
+    def breaks(self):
         """
-        Find the rows that continue the episode of the previous row.
-
-        Args:
-            last: the ``last`` flags of the rows.
-
         Returns:
-            For every row but the first, whether it continues the episode of the previous row.
+            Whether each row does not follow the previous row.
 
         """
-        return (self.array()[1:] & int(self.Boundary.BREAK) == 0) & ~(last[:-1] > 0)
-
-    def has_inner_break(self, last):
-        """
-        Check whether an open episode is followed by a row that does not continue it.
-
-        Args:
-            last: the ``last`` flags of the rows.
-
-        Returns:
-            Whether a row after the first breaks from a previous row whose episode is open.
-
-        """
-        if len(self) <= 1:
-            return False
-        return bool(((self.array()[1:] > 0) & ~(last[:-1] > 0)).any())
+        return self.array() & int(self.Boundary.BREAK) > 0
 
     def glue(self, last):
         """

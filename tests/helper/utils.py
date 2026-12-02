@@ -4,6 +4,7 @@ import itertools
 
 import mushroom_rl
 from mushroom_rl.core import Agent, MDPInfo, AgentInfo, Dataset
+from mushroom_rl.core._impl.layout import GridLayout, GridRingLayout
 from mushroom_rl.core.spaces import Discrete
 from mushroom_rl.policy.td_policy import TDPolicy
 from mushroom_rl.policy.torch_policy import TorchPolicy
@@ -221,7 +222,7 @@ class TestUtils:
             res &= cls._eq_value(getattr(this, column), getattr(that, column))
         if hasattr(this, 'mask'):
             res &= cls._eq_value(this.mask, that.mask)
-            res &= cls._eq_value(this._head, that._head)
+            res &= cls._eq_value(this._layout.head, that._layout.head)
 
         res &= cls._eq_value(this.info, that.info)
         res &= cls._eq_value(this.episode_info, that.episode_info)
@@ -497,6 +498,19 @@ class TestUtils:
         Compare the row structure of two datasets
         """
         res = type(this) is type(that) and len(this) == len(that)
+        if isinstance(this, GridLayout):
+            res &= cls._eq_value(this.head, that.head) and this.coded == that.coded
+            res &= (this.continues_row, this.open_row, this.has_holes) == \
+                (that.continues_row, that.open_row, that.has_holes)
+            if this.coded:
+                res &= cls._eq_value(this.array(), that.array())
+            return res
+        if isinstance(this, GridRingLayout):
+            res &= (this.max_size, this.write_head, this.full, this.open_row) == \
+                (that.max_size, that.write_head, that.full, that.open_row)
+            res &= cls._eq_value(this.valid, that.valid) and cls._eq_value(this._tail_rows, that._tail_rows)
+            res &= np.array_equal(this._hole_rows, that._hole_rows)
+            return res
         res &= this.first == that.first and this.n_joins == that.n_joins
         res &= cls._eq_value(this.open_heads, that.open_heads) and cls._eq_value(this.open_tails, that.open_tails)
         res &= cls._eq_value(this.pending_heads(), that.pending_heads())
@@ -505,7 +519,6 @@ class TestUtils:
         if hasattr(this, 'write_head'):
             res &= this.max_size == that.max_size and this.write_head == that.write_head and this.full == that.full
             res &= cls._eq_value(this._ring_tails, that._ring_tails)
-            res &= cls._eq_value(this.links, that.links)
         return res
 
     @classmethod

@@ -68,37 +68,6 @@ class RingLayout(StreamLayout):
                                  f"{len(self._ring_tails)} open episodes.")
         return to_close, pairs
 
-    def promote(self, last):
-        """
-        Build the layout of the same buffer storing the step links between the stored steps of every episode.
-
-        Args:
-            last: the ``last`` flags of the buffer.
-
-        Returns:
-            A :class:`LinkedRingLayout` holding the same buffer state.
-
-        """
-        layout = LinkedRingLayout(self.backend_name, self._max_size, self._device)
-        layout._n_rows, layout._head = self._n_rows, self._head
-        layout._write_head, layout._full, layout._ring_tails = self._write_head, self._full, self._ring_tails
-        layout._prev_links, layout._next_links = layout._contiguous_links(last)
-        return self._copy_state(layout)
-
-    def orphans(self, positions):
-        """
-        Find the stored steps whose previous step is about to be overwritten.
-
-        Args:
-            positions (Array): the buffer position of every row about to be written.
-
-        Returns:
-            The positions of the stored steps whose previous step is about to be overwritten, none while the stored
-            episodes occupy consecutive positions.
-
-        """
-        return self._backend.zeros(0, dtype=int, device=self._device)
-
     def advance(self, n):
         """
         Move the write head forward.
@@ -109,24 +78,6 @@ class RingLayout(StreamLayout):
         """
         self._full = self._full or self._write_head + n >= self._max_size
         self._write_head = (self._write_head + n) % self._max_size
-
-    def link(self, positions, continues, pairs, start):
-        """
-        Store the step links of the rows just written; there are none to store while the stored episodes occupy
-        consecutive positions.
-
-        Args:
-            positions (Array): the buffer position of every written row;
-            continues (Array): for every written row but the first, whether it continues the episode of the previous
-                one;
-            pairs (tuple): the ``(tails, heads)`` arrays of the continued open episodes, as returned by :meth:`pair`;
-            start (int): the write head before the write.
-
-        Returns:
-            The positions of the open episode ends linked to their continuation.
-
-        """
-        return self._backend.zeros(0, dtype=int, device=self._device)
 
     def set_tails(self, tails, positions):
         """
@@ -303,15 +254,6 @@ class RingLayout(StreamLayout):
         return self._max_size if self._full else self._write_head
 
     @property
-    def links(self):
-        """
-        The ``(prev, next)`` step links of the buffer, ``None`` while every stored episode occupies consecutive
-        positions.
-
-        """
-        return None
-
-    @property
     def ring_tails(self):
         """
         Returns:
@@ -343,6 +285,3 @@ class RingLayout(StreamLayout):
 
     def _age(self, rows):
         return (rows - self._write_head) % self._max_size if self._full else rows
-
-
-from .linked_ring_layout import LinkedRingLayout  # noqa: E402

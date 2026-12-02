@@ -80,7 +80,7 @@ class SequenceReplayMemory(ReplayMemory):
                                 device='cpu' if self._agent_info.backend_name == 'torch' else None)
 
         stored = backend.arange(0, size, device=self._agent_info.device)
-        cut = ds.history_cut(stored, self._history_manager.max_reach)
+        cut = ds.history_cut(stored, self._history_manager.max_reach) | ~ds.stored(stored)
         candidates = stored[~cut]
         anchors = candidates[backend.randint(0, len(candidates), (n_samples,), device=self._agent_info.device)]
 

@@ -6,7 +6,7 @@ from helper.arrays import to_numpy
 from helper.cases import backend_devices
 from helper.dummies import DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import Core, MDPInfo, VectorizedEnvironment
+from mushroom_rl.core import Core, Dataset, MDPInfo, VectorizedEnvironment
 from mushroom_rl.core.dataset_info import DatasetInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
@@ -75,8 +75,9 @@ def test_flatten():
 
     view = dataset.get_view(slice(0, 2))
 
-    assert view.consume(3).n_steps == 3
-    assert view.n_steps == 1
+    with pytest.raises(AssertionError, match='consumed'):
+        view.consume(3)
+    assert view.n_steps == 4
     assert dataset.get_view(slice(0, 2)).n_steps == 4
     assert dataset.n_steps == 6
 
@@ -112,6 +113,47 @@ def test_flatten():
                        action_dtype=np.float64, policy_state_shape=None, n_envs=2)
 
     assert VectorizedDataset(info, n_steps=10).capacity is None
+
+
+def make_episodes():
+    dataset = VectorizedDataset(make_info(), n_steps=10)
+    mask = np.array([True, True])
+    for t in range(5):
+        state = np.full((2, 2), float(t))
+        last = np.full(2, t in (1, 4))
+        step = (state, np.zeros((2, 1)), np.full(2, t + 1.), state + 1, np.zeros(2, dtype=bool), last,
+                torch.zeros(2, 1), torch.zeros(2, 1))
+        dataset.append_vectorized(step, [{}, {}], mask)
+    return dataset.consume()
+
+
+def test_array_view():
+    consumed = make_episodes()
+    view = consumed[np.array([0, 3])]
+    flat_view = consumed.flatten()[np.array([0, 3])]
+
+    assert np.array_equal(view.compute_J(skip_incomplete=False), np.array([1., 4., 1., 4.]))
+    assert np.array_equal(flat_view.compute_J(skip_incomplete=False), np.array([1., 4.]))
+    assert len(view.get_init_states()) == 2 and len(flat_view.get_init_states()) == 1
+    assert np.array_equal(consumed[::3].compute_J(skip_incomplete=False), view.compute_J(skip_incomplete=False))
+
+
+def test_grid_methods():
+    consumed = make_episodes()
+    first_two = consumed.select_first_episodes(2)
+    first_three = consumed.select_first_episodes(3)
+    back = consumed.walk_back(np.array([8]), 3)
+    forward = consumed.walk_forward(np.array([0]), 2)
+    samples = consumed.select_random_samples(7)
+
+    assert first_two.n_steps == 5 and np.array_equal(first_two.compute_J(), np.array([3., 12.]))
+    assert first_three.n_steps == 7 and np.array_equal(first_three.compute_J(), np.array([3., 12., 3.]))
+    assert np.array_equal(first_three.compute_J(), consumed.flatten().select_first_episodes(3).compute_J())
+    assert np.array_equal(back[0], np.array([[8, 6, 4, 4]])) and np.array_equal(back[1], [[True, True, True, False]])
+    assert np.array_equal(forward[0], np.array([[0, 2, 2]])) and np.array_equal(forward[1], [[True, True, False]])
+    assert type(samples) is Dataset and len(samples) == 7
+    with pytest.raises(IndexError):
+        consumed.select_first_episodes(5)
 
 
 def test_clear_leftovers():
@@ -236,8 +278,10 @@ def test_join():
     consumed = first.consume()
 
     assert len(unconsumed) == len(appended) == 4 and unconsumed.n_steps == appended.n_steps == 8
-    assert len(unconsumed.get_init_states()) == len(appended.flatten().get_init_states()) == 4
-    assert consumed.copy().consume().n_steps == 4
+    assert len(unconsumed.get_init_states()) == len(appended.flatten().get_init_states()) == 2
+    assert consumed.copy().n_steps == 4
+    with pytest.raises(AssertionError, match='consumed'):
+        consumed.copy().consume()
     assert VectorizedDataset(make_info(), n_steps=10).consume().n_steps == 0
 
     list_first = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
@@ -245,7 +289,7 @@ def test_join():
     append_stateful_steps(list_first, 2)
     append_stateful_steps(list_second, 2)
 
-    assert len((list_first + list_second).get_init_states()) == 4
+    assert len((list_first + list_second).get_init_states()) == 2
 
     drained = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
     append_stateful_steps(drained, 2)
@@ -263,7 +307,7 @@ def test_join():
     assert len(extended) == 2
     assert len(filled) == 2 and np.array_equal(filled.state, consumed.state)
     assert len(consumed + empty) == 2 and len(empty + consumed) == 2
-    assert len(joined) == 4 and len(joined.flatten()) == 8 and len(joined.get_init_states()) == 4
+    assert len(joined) == 4 and len(joined.flatten()) == 8 and len(joined.get_init_states()) == 2
 
     third = VectorizedDataset(make_info(), n_steps=10)
     append_steps(third, 2)
@@ -293,6 +337,58 @@ def test_join():
         consumed.append(None, None)
 
 
+def test_joined_grid():
+    joined = VectorizedDataset(make_info(), n_steps=20)
+    second = VectorizedDataset(make_info(), n_steps=10)
+    append_steps(joined, 2)
+    append_steps(second, 2)
+    joined.append_batch(second)
+    append_steps(joined, 1)
+
+    assert not joined._layout.coded and len(joined) == 5 and joined.n_steps == 10
+    assert len(joined.flatten().get_init_states()) == 2
+    assert np.array_equal(joined.walk_back(np.array([7]), 3)[0], [[7, 5, 3, 1]])
+
+    coded = joined.get_view(np.array([0, 2, 3]), copy=True)
+    back = coded.walk_back(np.array([5]), 3)
+    forward = coded.walk_forward(np.array([1]), 3)
+
+    assert coded._layout.coded and len(coded.flatten().get_init_states()) == 2
+    assert np.array_equal(back[0], [[5, 3, 3, 3]]) and np.array_equal(back[1], [[True, True, False, False]])
+    assert np.array_equal(forward[0], [[1, 1, 1, 1]]) and np.array_equal(forward[1], [[True, False, False, False]])
+    assert len(coded[1:3].get_init_states()) == 2 and len(coded[np.array([2])].get_init_states()) == 2
+    assert len(VectorizedDataset(make_info(), n_steps=10)[np.array([], dtype=int)]) == 0
+    assert_converted(coded, 'torch', 'cpu')
+
+    coded.reserve(20)
+    coded.append_batch(second)
+    append_steps(coded, 1)
+    mixed = second + coded
+
+    assert len(coded) == 6 and coded._layout.coded and len(coded.flatten().get_init_states()) == 2
+    assert len(mixed) == 8 and mixed._layout.coded and len(mixed.flatten().get_init_states()) == 2
+    with pytest.raises(AssertionError, match='consumed'):
+        coded.consume(2)
+    with pytest.raises(AssertionError, match='leftovers'):
+        coded.clear(keep_leftovers=True)
+
+    coded.clear()
+    assert_converted(coded, 'torch', 'cpu')
+
+    piece = joined.consume(4)
+    append_steps(piece, 1)
+    piece.append_batch(second)
+
+    assert len(joined) == 5 and joined.n_steps == 6 and len(piece) == 8 and piece.n_steps == 10
+
+    list_joined = VectorizedDataset(make_infinite_horizon_info(), n_steps=20)
+    append_stateful_steps(list_joined, 3)
+    list_coded = list_joined.get_view(np.array([0, 2]), copy=True)
+    append_stateful_steps(list_coded, 1)
+
+    assert list_coded._layout.coded and len(list_coded.flatten().get_init_states()) == 2
+
+
 def test_load_and_append(tmpdir):
     dataset = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
     append_stateful_steps(dataset, 3)
@@ -306,6 +402,7 @@ def test_load_and_append(tmpdir):
     assert loaded._data.n_envs == 2
     assert np.array_equal(np.asarray(flat.state)[:, 0], np.array([0., 1., 2., 0., 10., 11., 12., 10.]))
     assert np.array_equal(flat.parse_policy_state()[0][:, 0], np.array([0., 1., 2., 0., 10., 11., 12., 10.]))
+    assert loaded.consume().n_steps == 8
 
 
 @pytest.mark.parametrize('backend, device', backend_devices())
@@ -397,7 +494,9 @@ def test_to_backend(backend, device, tmpdir):
     converted.save(tmpdir / 'converted.msh')
     loaded = VectorizedDataset.load(tmpdir / 'converted.msh')
 
-    assert isinstance(loaded._head, torch.Tensor)
-    assert len(converted.consume().flatten()) == len(loaded.flatten()) == 6
+    assert isinstance(loaded._layout.head, torch.Tensor)
+    assert len(converted.flatten()) == len(loaded.flatten()) == 6
+    with pytest.raises(AssertionError, match='consumed'):
+        converted.consume()
     assert source.n_steps == int(source.mask.sum()) == 6
-    assert np.array_equal(source._head, VectorizedDataset(make_info(), n_steps=10)._head)
+    assert np.array_equal(source._layout.head, VectorizedDataset(make_info(), n_steps=10)._layout.head)

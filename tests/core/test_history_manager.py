@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from helper.cases import needs_cuda
-from helper.dummies import CountingEnv, CountingVecEnv
+from helper.dummies import CountingEnv, CountingVecEnv, DummyAgent, ZeroPolicy
 
 from mushroom_rl.core import Core, MDPInfo, AgentInfo, Dataset, Agent
 from mushroom_rl.core.circular_dataset import CircularDataset
@@ -977,6 +977,23 @@ def test_preprocessor_device():
 
     assert state.device.type == 'cuda'
     assert hm.preprocessors[0]._obs_runstand.mean.device.type == 'cuda'
+
+
+def test_preprocessor_grid():
+    env = CountingVecEnv(n_envs=3, horizon=2)
+    agent = DummyAgent(env.info, ZeroPolicy())
+    grid_hm = HistoryManager.default_streams(env.info, agent.info)
+    grid_hm.add_preprocessor(StandardizationPreprocessor(env.info))
+    flat_hm = HistoryManager.default_streams(env.info, agent.info)
+    flat_hm.add_preprocessor(StandardizationPreprocessor(env.info))
+    grid = Core(agent, env).evaluate(n_steps=7, quiet=True)
+
+    grid_hm.update_preprocessors(grid)
+    flat_hm.update_preprocessors(grid.flatten())
+
+    assert grid.n_steps == 7 and not bool(np.asarray(grid.mask).all())
+    assert np.allclose(grid_hm.preprocessors[0]._obs_runstand.mean, flat_hm.preprocessors[0]._obs_runstand.mean)
+    assert np.allclose(grid_hm.preprocessors[0]._obs_runstand.std, flat_hm.preprocessors[0]._obs_runstand.std)
 
 
 def test_fit_blocks():

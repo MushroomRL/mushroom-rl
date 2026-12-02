@@ -56,13 +56,14 @@ class PrioritizedReplayMemory(ReplayMemory):
             "The replay memory is configured to store the policy state, but the dataset does not provide it."
 
         if len(dataset) > 0:
+            max_priority = self.max_priority
+            positions, written, start = self._dataset.append_replay_batch(dataset)
             if p is None:
-                p = self.max_priority * self._dataset.backend.ones(len(dataset), device=self._agent_info.device)
-
-            start = self._dataset.write_head
-            positions, relinked, orphans = self._dataset.append_replay_batch(dataset)
+                p = max_priority * self._dataset.backend.ones(len(positions), device=self._agent_info.device)
+            if written is not None:
+                p = self._dataset.backend.where(written, p, self._sampler.priorities(positions))
             self._sampler.update(positions, p)
-            self._sync_sampler_mask(self._affected_window(start, len(positions), relinked, orphans))
+            self._sync_sampler_mask(self._affected_window(start, len(positions)))
 
     def get(self, n_samples):
         """

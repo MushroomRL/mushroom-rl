@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from mushroom_rl.core import MDPInfo, AgentInfo, Dataset
-from mushroom_rl.core.circular_dataset import CircularDataset
+from mushroom_rl.core.circular_dataset import CircularDataset, SequentialCircularDataset, VectorizedCircularDataset
 from mushroom_rl.core.dataset_info import DatasetInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.core.spaces import Box
@@ -32,10 +32,7 @@ def make_step(value, last):
     return np.array([float(value)]), np.zeros(1), float(value), np.array([value + 0.5]), False, last
 
 
-def make_linked_buffer():
-    # two environments stepped four times, written in two blocks of two steps each: env 0 stores 0..3 with reward
-    # t, env 1 stores 10..13 with reward 100 + t; the buffer holds [12, 13, 10, 11, 2, 3], env 0's first block
-    # overwritten, both episodes open
+def make_flattened_buffer():
     info = DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
                        horizon=100, gamma=0.5, state_shape=(1,), state_dtype=np.float64,
                        action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=2)
@@ -82,9 +79,9 @@ def test_append_empty():
     buffer = CircularDataset(make_block([0], [False])._dataset_info, 4)
     buffer.append_replay_batch(make_block([0, 1], [False, False]))
 
-    positions, relinked, orphans = buffer.append_replay_batch(make_block([], []))
+    positions, written, start = buffer.append_replay_batch(make_block([], []))
 
-    assert len(positions) == 0 and len(relinked) == 0 and len(orphans) == 0
+    assert len(positions) == 0 and written is None and start == 2
     assert buffer.write_head == 2 and np.array_equal(buffer.last, np.array([False, False]))
 
     buffer.append_replay_batch(make_block([2], [True], continuing=True))
@@ -98,7 +95,7 @@ def test_add():
 
     result = buffer + block
 
-    assert type(result) is CircularDataset and result.max_size == 5
+    assert isinstance(result, SequentialCircularDataset) and result.max_size == 5
     assert np.array_equal(result.state[:, 0], np.array([22., 23., 30., 31., 21.]))
     assert np.array_equal(buffer.state[:, 0], np.array([22., 23., 12., 20., 21.]))
 
@@ -171,6 +168,18 @@ def test_unsupported():
     with pytest.raises(NotImplementedError):
         buffer.reserve(10)
 
+    calls = [
+        lambda: CircularDataset.append_replay_batch(None, None),
+        lambda: CircularDataset.sample(None, 1),
+        lambda: CircularDataset.stored(None, None),
+        lambda: CircularDataset.stride.fget(None),
+        lambda: CircularDataset._time_ordered(None),
+    ]
+
+    for call in calls:
+        with pytest.raises(NotImplementedError):
+            call()
+
 
 def test_append():
     buffer = CircularDataset(make_block([0], [False])._dataset_info, 3)
@@ -181,7 +190,6 @@ def test_append():
     assert np.array_equal(buffer.state[:, 0], np.array([4., 5., 3.]))
     assert np.array_equal(buffer.last, np.array([False, False, True]))
     assert buffer.write_head == 2 and buffer.full
-    assert buffer.links is None
     assert np.array_equal(buffer.compute_J(skip_incomplete=False), np.array([3., 9.]))
     assert np.array_equal(buffer.get_init_states()[:, 0], np.array([4.]))
 
@@ -222,7 +230,7 @@ def test_append_replay_batch_policy_state():
 
 
 def test_append_linked_raises():
-    buffer = make_linked_buffer()
+    buffer = make_flattened_buffer()
 
     with pytest.raises(ValueError):
         buffer.append(make_step(4, False), {})
@@ -242,13 +250,11 @@ def test_clear():
     assert np.array_equal(buffer.episodes_length, np.array([3]))
     assert np.array_equal(buffer.get_init_states()[:, 0], np.array([10.]))
 
-    buffer = make_linked_buffer()
+    buffer = make_flattened_buffer()
 
     buffer.clear()
 
     assert len(buffer) == 0 and buffer.write_head == 0 and not buffer.full
-    assert np.array_equal(buffer.links[0], np.zeros(6, dtype=int))
-    assert np.array_equal(buffer.links[1], np.zeros(6, dtype=int))
 
 
 def test_views():
@@ -285,30 +291,32 @@ def test_episodes():
         buffer.select_first_episodes(3)
 
 
-def test_episodes_linked():
-    buffer = make_linked_buffer()
+def test_episodes_flattened():
+    buffer = make_flattened_buffer()
 
     assert np.array_equal(buffer.state[:, 0], np.array([12., 13., 10., 11., 2., 3.]))
-    assert np.array_equal(buffer.compute_J(skip_incomplete=False), np.array([406., 5.]))
-    assert len(buffer.compute_J()) == 0 and len(buffer.episodes_length) == 0
-    assert np.array_equal(buffer.get_init_states()[:, 0], np.array([10.]))
+    assert np.array_equal(buffer.last, np.array([False, False, False, True, False, True]))
+    assert np.array_equal(buffer.compute_J(skip_incomplete=False), np.array([201., 5., 205.]))
+    assert np.array_equal(buffer.compute_J(), np.array([201., 5.]))
+    assert np.array_equal(buffer.episodes_length, np.array([2, 2]))
+    assert np.array_equal(buffer.get_init_states()[:, 0], np.array([2., 12.]))
     assert np.array_equal(buffer[0:6].compute_J(skip_incomplete=False), np.array([205., 201., 5.]))
 
 
 def test_parse():
     wrapped = make_wrapped_buffer().parse()
-    linked = make_linked_buffer().parse()
+    flattened = make_flattened_buffer().parse()
 
     assert np.array_equal(wrapped.state[:, 0], np.array([12., 20., 21., 22., 23.]))
     assert np.array_equal(wrapped.reward, np.array([1., 2., 2., 2., 2.]))
     assert np.array_equal(wrapped.last, np.array([True, False, False, False, True]))
-    assert np.array_equal(linked.state[:, 0], np.array([10., 11., 12., 13., 2., 3.]))
-    assert np.array_equal(linked.last, np.array([False, False, False, True, False, True]))
+    assert np.array_equal(flattened.state[:, 0], np.array([10., 11., 2., 3., 12., 13.]))
+    assert np.array_equal(flattened.last, np.array([False, True, False, True, False, True]))
 
 
 def test_last_or_boundary():
     wrapped = make_wrapped_buffer()
-    linked = make_linked_buffer()
+    linked = make_flattened_buffer()
 
     assert np.array_equal(wrapped.last_or_boundary, np.array([False, True, True, False, True]))
     assert np.array_equal(linked.last_or_boundary, np.array([False, True, False, True, False, True]))
@@ -341,7 +349,7 @@ def test_to_backend():
     converted = buffer.to_backend('torch')
 
     assert buffer.to_backend('numpy') is buffer
-    assert type(converted) is CircularDataset and converted.max_size == 5
+    assert isinstance(converted, SequentialCircularDataset) and converted.max_size == 5
     assert converted.write_head == 2 and converted.full
     assert torch.equal(converted.state[:, 0], torch.tensor([22., 23., 12., 20., 21.], dtype=converted.state.dtype))
     assert torch.equal(converted.episodes_length, torch.tensor([1, 4]))
@@ -350,42 +358,38 @@ def test_to_backend():
 
     assert torch.equal(converted.state[:, 0], torch.tensor([22., 23., 30., 31., 21.], dtype=converted.state.dtype))
 
-    buffer = make_linked_buffer()
+    buffer = make_flattened_buffer()
     buffer._dataset_info.agent_backend_name = 'torch'
-    links = [link.copy() for link in buffer.links]
+    state, last = buffer.state.copy(), buffer.last.copy()
 
     converted = buffer.to_backend('numpy')
     converted.append_replay_batch(make_block([30, 31], [False, True]))
 
     assert converted is not buffer
-    assert all(np.array_equal(link, original) for link, original in zip(buffer.links, links))
+    assert np.array_equal(buffer.state, state) and np.array_equal(buffer.last, last)
 
-    buffer = make_linked_buffer()
+    converted = make_flattened_buffer().to_backend('torch')
 
-    converted = buffer.to_backend('torch')
-
-    assert torch.equal(converted.links[0], torch.tensor([3, 1, 0, 1, 6, 1]))
     assert torch.equal(converted.compute_J(skip_incomplete=False),
-                       torch.tensor([406., 5.], dtype=converted.reward.dtype))
+                       torch.tensor([201., 5., 205.], dtype=converted.reward.dtype))
 
 
 @pytest.mark.parametrize('backend', ['numpy', 'torch'])
-def test_save_load_links(tmpdir, backend):
-    buffer = make_linked_buffer().to_backend(backend)
-    path = tmpdir / 'linked_ring.msh'
+def test_save_load(tmpdir, backend):
+    buffer = make_flattened_buffer().to_backend(backend)
+    path = tmpdir / 'flattened_ring.msh'
 
     buffer.save(path)
     loaded = CircularDataset.load(path)
 
     assert loaded.write_head == buffer.write_head and loaded.full == buffer.full
-    for original, restored in zip(buffer.links, loaded.links):
-        assert type(restored) is type(original) and bool((restored == original).all())
+    assert bool((loaded._layout.ring_tails == buffer._layout.ring_tails).all())
     assert bool((loaded.compute_J(skip_incomplete=False) == buffer.compute_J(skip_incomplete=False)).all())
 
     for dataset in (buffer, loaded):
         dataset.append_replay_batch(make_block([30, 31], [False, True]))
-    for original, restored in zip(buffer.links, loaded.links):
-        assert bool((restored == original).all())
+
+    assert bool((loaded.state == buffer.state).all()) and bool((loaded.last == buffer.last).all())
 
 
 def test_from_array():
@@ -396,7 +400,7 @@ def test_from_array():
                                             np.zeros(2, dtype=bool), np.array([False, True]), continuing=True,
                                             max_size=3)
 
-    assert type(buffer) is CircularDataset and buffer.max_size == 5 and buffer.write_head == 3
+    assert isinstance(buffer, SequentialCircularDataset) and buffer.max_size == 5 and buffer.write_head == 3
     assert np.array_equal(buffer.episodes_length, np.array([2]))
     assert np.array_equal(buffer.get_init_states()[:, 0], np.array([0., 2.]))
     assert continuing.max_size == 3 and not continuing.full
@@ -414,6 +418,62 @@ def test_generate():
     buffer = CircularDataset.generate(mdp_info, agent_info, 4)
     buffer.append(make_step(1, True), {})
 
-    assert type(buffer) is CircularDataset and buffer.max_size == 4
+    assert isinstance(buffer, SequentialCircularDataset) and buffer.max_size == 4
     assert len(buffer) == 1 and buffer.write_head == 1 and not buffer.full
     assert np.array_equal(buffer.state[:, 0], np.array([1.]))
+
+
+def make_grid_info(n_envs=2):
+    return DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
+                       horizon=100, gamma=0.5, state_shape=(1,), state_dtype=np.float64,
+                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=n_envs)
+
+
+def make_grid(n_steps, n_envs=2):
+    grid = VectorizedDataset(make_grid_info(n_envs), n_steps=40)
+    append_grid_steps(grid, range(n_steps))
+    return grid.consume()
+
+
+def append_grid_steps(grid, steps):
+    n_envs = grid._data.n_envs
+    for t in steps:
+        values = 10. * np.arange(n_envs) + t
+        step = (values[:, None], np.zeros((n_envs, 1)), np.zeros(n_envs), values[:, None] + .5,
+                np.zeros(n_envs, dtype=bool), np.zeros(n_envs, dtype=bool))
+        grid.append_vectorized(step, [{}] * n_envs, np.ones(n_envs, dtype=bool))
+
+
+def test_vectorized():
+    buffer = CircularDataset(make_grid_info(), 6)
+    cells, written, start = buffer.append_replay_batch(make_grid(0))
+
+    assert isinstance(buffer, VectorizedCircularDataset)
+    assert len(cells) == len(written) == 0 and start == 0 and len(buffer) == 0 and buffer.stride == 2
+
+    grid = VectorizedDataset(make_grid_info(), n_steps=40)
+    for steps in ([0, 1], [2, 3]):
+        append_grid_steps(grid, steps)
+        cells, written, start = buffer.append_replay_batch(grid.consume())
+        grid.clear(keep_leftovers=True)
+    positions, valid = buffer.walk_forward(np.array([2]), 3)
+
+    assert np.array_equal(cells, [4, 5, 0, 1]) and written.all() and start == 4
+    assert buffer.full and buffer.write_head == 2 and len(buffer) == 6
+    assert np.array_equal(buffer.state[:, 0], [3., 13., 1., 11., 2., 12.])
+    assert np.array_equal(positions, [[2, 4, 0, 0]]) and np.array_equal(valid, [[True, True, True, False]])
+    assert buffer.to_backend('numpy') is buffer
+
+    with pytest.raises(ValueError, match='rows'):
+        buffer.append_replay_batch(make_grid(4))
+    with pytest.raises(ValueError, match='environments'):
+        buffer.append_replay_batch(make_grid(1, n_envs=3))
+    for call in (lambda: buffer + buffer, lambda: buffer.__iadd__(buffer), lambda: buffer.append(None, None),
+                 lambda: buffer.parse(), lambda: buffer.to_backend('torch'), lambda: buffer.get_view(slice(0, 2)),
+                 lambda: buffer.flatten(), lambda: buffer.n_episodes):
+        with pytest.raises(NotImplementedError):
+            call()
+
+    buffer.clear()
+
+    assert len(buffer) == 0 and not buffer.full and buffer.write_head == 0 and not buffer.stored(np.arange(6)).any()

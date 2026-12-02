@@ -4,6 +4,7 @@ import torch
 
 from helper.arrays import assert_backend, make_array, to_numpy
 from helper.cases import backend_devices
+from helper.utils import TestUtils
 from mushroom_rl.core import MDPInfo, AgentInfo, Dataset
 from mushroom_rl.core.dataset_info import DatasetInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
@@ -56,8 +57,9 @@ def prioritized_cases():
             if not (impl is SumTree and case.id == 'torch-cuda')]
 
 
-def make_scalar_mdp_info():
-    return MDPInfo(Box(np.full(1, -1000.), np.full(1, 1000.), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.5, 100)
+def make_scalar_mdp_info(n_envs=1):
+    return MDPInfo(Box(np.full(1, -1000.), np.full(1, 1000.), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.5, 100,
+                   n_envs=n_envs)
 
 
 def make_block(states, lasts, absorbings=None, continuing=False):
@@ -94,6 +96,14 @@ def vectorized_blocks(first_steps, second_steps, policy_state_shape=None):
     grid.clear(keep_leftovers=True)
     fill_grid(grid, second_steps, policy_state_shape)
     return first, grid.flatten()
+
+
+def add_fits(rm, fits, n_steps=None, policy_state_shape=None):
+    grid = make_grid(2, policy_state_shape)
+    for steps in fits:
+        fill_grid(grid, steps, policy_state_shape)
+        rm.add(grid.consume(n_steps))
+        grid.clear(keep_leftovers=True)
 
 
 def windows(rm, anchors):
@@ -1101,6 +1111,17 @@ def test_history():
     anchors = s[:, history_length - 1, 0]
     assert not np.any(np.isin(anchors, [3.0, 4.0]))
 
+    idxs = np.arange(max_size)
+    for v in (8., 9.):
+        rm.add(Dataset.from_array(np.array([[v]]), np.zeros((1, 1)), np.zeros(1), np.array([[v + .5]]), np.zeros(1),
+                                  np.zeros(1), backend='numpy', continuing=True))
+        np.random.seed(1)
+        drawn = rm._sample_idxs(50)
+        np.random.seed(1)
+        allowed = idxs[~rm._compute_mask(idxs)]
+
+        assert np.array_equal(drawn, allowed[np.random.randint(0, len(allowed), 50)])
+
 
 def test_blocks():
     history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
@@ -1111,7 +1132,6 @@ def test_blocks():
                       absorbings=[False, False, False, False, True, False, False]))
     rm.add(make_block([10, 11, 12, 13, 14], [False] * 5))
 
-    assert rm._dataset.links is None
     assert np.array_equal(rm._dataset.last, np.array([False, False, False, False, True, False, True,
                                                       False, False, False, False, False]))
     assert np.array_equal(windows(rm, [5, 7])[:, :, 0], np.array([[0., 0., 7.], [0., 0., 10.]]))
@@ -1125,7 +1145,6 @@ def test_blocks():
     rm.add(make_block([1, 2, 3], [False, False, False]))
     rm.add(make_block([4, 5], [False, False], continuing=True))
 
-    assert rm._dataset.links is None
     assert not rm._dataset.last[2]
     assert np.array_equal(windows(rm, [3])[:, :, 0], np.array([[2., 3., 4.]]))
 
@@ -1140,17 +1159,15 @@ def test_blocks():
     assert rm.size == 5 and not rm._dataset.last[2]
     assert np.array_equal(windows(rm, [3])[:, :, 0], np.array([[2., 3., 4.]]))
 
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(initial_size=2, max_size=100)
-    rm.bind(make_scalar_mdp_info(), make_agent_info(), history_manager, 2)
-    first, second = vectorized_blocks([0, 1], [2])
+    mdp_info = make_scalar_mdp_info(n_envs=2)
+    history_manager = HistoryManager.default_streams(mdp_info, make_agent_info(), history_length=3)
+    rm = ReplayMemory(initial_size=3, max_size=100)
+    rm.bind(mdp_info, make_agent_info(), history_manager, 2)
+    add_fits(rm, [[0, 1], [2]])
+    state, action, reward, *_ = rm._assemble_batch(np.array([2, 3]))
 
-    rm.add(first)
-    rm.add(second)
-    state, action, reward, *_ = rm._assemble_batch(np.array([1, 3]))
-
-    assert np.array_equal(rm._dataset.links[0], np.concatenate([[0, 1, 0, 1, 3, 2], np.zeros(94, dtype=int)]))
-    assert np.array_equal(windows(rm, [2, 4, 5])[:, :, 0], np.array([[0., 0., 10.], [0., 1., 2.], [10., 11., 12.]]))
+    assert np.array_equal(rm._dataset.state[:6, 0], np.array([0., 10., 1., 11., 2., 12.]))
+    assert np.array_equal(windows(rm, [1, 4, 5])[:, :, 0], np.array([[0., 0., 10.], [0., 1., 2.], [10., 11., 12.]]))
     assert np.array_equal(rm._compute_mask(np.arange(6)), np.array([False, False, False, False, True, True]))
     assert np.array_equal(reward, np.array([2., 152.]))
     assert np.array_equal(state[:, :, 0], np.array([[0., 0., 1.], [0., 10., 11.]]))
@@ -1168,113 +1185,105 @@ def test_blocks():
     assert np.array_equal(rm._dataset.state[:3, 0], np.array([0., 1., 2.]))
 
 
-def test_links():
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(initial_size=1, max_size=6)
-    rm.bind(make_scalar_mdp_info(), make_agent_info(), history_manager)
-    first, second = vectorized_blocks([0, 1], [2, 3])
+def test_vectorized(tmpdir):
+    mdp_info = make_scalar_mdp_info(n_envs=2)
+    agent_info = make_agent_info()
+    rm = ReplayMemory(initial_size=1, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    grid = make_grid(2)
+    fill_grid(grid, [0, 1])
+    rm.add(grid.consume(3))
+    grid.clear(keep_leftovers=True)
+    np.random.seed(0)
 
-    rm.add(first)
-    rm.add(second)
+    assert rm.size == 4 and np.array_equal(rm._dataset._layout.valid[:4], np.array([True, True, True, False]))
+    assert set(rm._sample_idxs(100).tolist()) == {0, 1}
+
+    fill_grid(grid, [2])
+    rm.add(grid.consume())
+    positions, valid = rm._dataset.walk_back(np.array([5]), 2)
+
+    assert rm.size == 6 and np.array_equal(rm._dataset.state[:6, 0], np.array([0., 10., 1., 11., 2., 12.]))
+    assert np.array_equal(positions, np.array([[5, 3, 1]])) and valid.all()
+    assert set(rm._sample_idxs(200).tolist()) == set(range(6))
+
+    rm = ReplayMemory(initial_size=1, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    grid = make_grid(2)
+    for t, mask in enumerate([[True, True], [True, False]]):
+        step = (np.array([[t], [10. + t]]), np.zeros((2, 1)), np.zeros(2), np.array([[t], [10. + t]]) + .5,
+                np.zeros(2, dtype=bool), np.array([False, False]))
+        grid.append_vectorized(step, [{}] * 2, np.array(mask))
+    rm.add(grid.consume())
+
+    assert rm._dataset.sample(5) is None
+    assert np.array_equal(rm._compute_mask(np.arange(4)), np.array([False, False, False, True]))
+    assert not set(rm._sample_idxs(100).tolist()) & {3}
+
+    fresh = make_grid(2)
+    fill_grid(fresh, [5])
+    rm.add(fresh.consume())
+
+    assert np.array_equal(rm._dataset.last[:6], np.array([False, True, True, False, False, False]))
+
+    history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    rm = ReplayMemory(initial_size=1, max_size=6)
+    rm.bind(mdp_info, agent_info, history_manager)
+    add_fits(rm, [[0, 1], [2, 3]])
 
     assert rm._dataset.full and rm._dataset.write_head == 2
-    assert np.array_equal(windows(rm, [4, 0])[:, :, 0], np.array([[0., 0., 2.], [10., 11., 12.]]))
+    assert np.array_equal(rm._dataset.state[:, 0], np.array([3., 13., 1., 11., 2., 12.]))
+    assert np.array_equal(windows(rm, [0, 1])[:, :, 0], np.array([[1., 2., 3.], [11., 12., 13.]]))
+    assert np.array_equal(rm._compute_mask(np.arange(6)), np.array([False, False, True, True, True, True]))
+    assert np.array_equal(rm._dataset.history_cut(np.arange(6), 2),
+                          np.array([False, False, True, True, True, True]))
+    assert set(rm._sample_idxs(200).tolist()) == {0, 1}
 
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(initial_size=1, max_size=6)
-    rm.bind(make_scalar_mdp_info(), make_agent_info(), history_manager)
-    first, second = vectorized_blocks([0, 1], [2, 3])
-
-    rm.add(first)
-    rm.add(second)
-
-    assert np.array_equal(rm._dataset.state[:, 0], np.array([12., 13., 10., 11., 2., 3.]))
-    assert np.array_equal(rm._compute_mask(np.arange(6)), np.array([False, False, False, False, True, True]))
-    assert np.array_equal(windows(rm, [0, 1, 2, 3])[:, :, 0],
-                          np.array([[10., 11., 12.], [11., 12., 13.], [0., 0., 10.], [0., 10., 11.]]))
-
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    beta = LinearParameter(1.0, threshold_value=0.0, n=100)
-    rm = PrioritizedReplayMemory(initial_size=1, max_size=6, alpha=0.6, beta=beta)
-    rm.bind(make_scalar_mdp_info(), make_agent_info(), history_manager)
-    first, second = vectorized_blocks([0, 1], [2, 3])
-
-    rm.add(first)
-    rm.add(second)
-
-    assert np.array_equal(rm._sampler._masked_priorities != rm._sampler._priorities,
-                          np.array([False, False, False, False, True, True]))
-
-    mdp_info = make_scalar_mdp_info()
-    agent_info = make_agent_info()
-    rm = ReplayMemory(initial_size=2, max_size=10)
+    rm = ReplayMemory(initial_size=3, max_size=20)
     rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info), 2)
-    first, second = vectorized_blocks([0, 1, 2], [3, 4, 5, 6])
+    add_fits(rm, [[0, 1, 2], [3, 4, 5, 6]])
+    _, _, reward, *_ = rm._assemble_batch(np.array([4, 5]))
 
-    rm.add(first)
-    rm.add(second)
-    state, _, reward, *_ = rm._assemble_batch(np.arange(10))
+    assert np.array_equal(reward, np.array([3.5, 153.5]))
 
-    assert np.array_equal(rm._dataset.state[:, 0], np.array([13., 14., 15., 16., 11., 12., 3., 4., 5., 6.]))
-    assert rm._dataset.links[1][2] == 1
-    assert np.array_equal(state[:, 0], np.array([13., 14., 15., 11., 12., 3., 4., 5.]))
-    assert np.array_equal(reward, np.array([155., 156.5, 158., 152., 153.5, 5., 6.5, 8.]))
+    rm = PrioritizedReplayMemory(initial_size=1, max_size=20, alpha=1., beta=1.)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    grid = make_grid(2)
+    fill_grid(grid, [0, 1])
+    rm.add(grid.consume(3))
+    grid.clear(keep_leftovers=True)
+
+    assert np.array_equal(rm._sampler._masked_priorities[:4], np.array([1., 1., 1., 0.]))
+
+    rm.update(np.array([5.]), np.array([2]))
+    fill_grid(grid, [2])
+    rm.add(grid.consume())
+
+    assert np.allclose(rm._sampler._priorities[:6], np.array([1., 1., 5.01, 5.01, 5.01, 5.01]))
 
     policy_state_shape = (1,)
     agent_info = make_agent_info(policy_state_shape)
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), agent_info, history_length=2)
-    rm = SequenceReplayMemory(initial_size=1, max_size=6, truncation_length=2)
-    rm.bind(make_scalar_mdp_info(), agent_info, history_manager)
-    grid = make_grid(2, policy_state_shape)
-    for steps in ([0, 1], [2], [3]):
-        fill_grid(grid, steps, policy_state_shape)
-        rm.add(grid.consume().flatten())
-        grid.clear(keep_leftovers=True)
-
+    rm = SequenceReplayMemory(initial_size=1, max_size=100, truncation_length=3)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    add_fits(rm, [[0, 1], [2]], policy_state_shape=policy_state_shape)
     np.random.seed(1)
     batch = rm.get(40)
-    s, a, r, ss, ab, last = batch
-    lengths = batch.lengths
 
-    sequences = {tuple(tuple(window) for window in s[k, :length, :, 0]) for k, length in enumerate(lengths)}
-    assert np.array_equal(rm._dataset.state[:, 0], np.array([3., 13., 10., 11., 2., 12.]))
-    assert sequences == {((2., 3.),), ((0., 10.),), ((0., 10.), (10., 11.)), ((10., 11.), (11., 12.)),
-                         ((11., 12.), (12., 13.))}
+    sequences = {tuple(batch.state[k, :length, 0]) for k, length in enumerate(batch.lengths)}
+    assert sequences == {(0.,), (0., 1.), (0., 1., 2.), (10.,), (10., 11.), (10., 11., 12.)}
 
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(initial_size=2, max_size=6)
-    rm.bind(make_scalar_mdp_info(), make_agent_info(), history_manager)
+    agent_info = make_agent_info()
+    rm = ReplayMemory(initial_size=1, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    add_fits(rm, [[0, 1], [2]], n_steps=3)
+    rm.save(tmpdir / 'vectorized.msh', full_save=True)
+    loaded = ReplayMemory.load(tmpdir / 'vectorized.msh')
+    loaded.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
 
-    rm.add(make_block([0, 1, 2, 3], [0, 0, 1, 0]))
-    rm.add(make_block([4, 5, 6], [0, 1, 0], continuing=True))
-    positions, valid = rm._dataset.walk_back(np.arange(6), 2)
-
-    assert np.array_equal(rm._dataset.state[:, 0], np.array([6., 1., 2., 3., 4., 5.]))
-    assert np.array_equal(rm._dataset.history_cut(np.arange(6), 2),
-                          np.array([False, True, True, False, False, False]))
-    assert np.array_equal(positions, np.array([[0, 0, 0], [1, 1, 1], [2, 1, 1], [3, 3, 3], [4, 3, 3], [5, 4, 3]]))
-    assert np.array_equal(valid, np.array([[True, False, False], [True, False, False], [True, True, False],
-                                           [True, False, False], [True, True, False], [True, True, True]]))
+    assert TestUtils.eq_replay_memory(rm, loaded)
 
 
 def test_joined_blocks():
-    policy_state_shape = (1,)
-    agent_info = make_agent_info(policy_state_shape)
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), agent_info)
-    rm = SequenceReplayMemory(initial_size=1, max_size=100, truncation_length=3)
-    rm.bind(make_scalar_mdp_info(), agent_info, history_manager)
-    first, second = vectorized_blocks([0, 1], [2], policy_state_shape)
-
-    rm.add(first)
-    rm.add(second)
-    np.random.seed(1)
-    batch = rm.get(40)
-    s, a, r, ss, ab, last = batch
-    lengths = batch.lengths
-
-    sequences = {tuple(s[k, :length, 0]) for k, length in enumerate(lengths)}
-    assert sequences == {(0.,), (0., 1.), (0., 1., 2.), (10.,), (10., 11.), (10., 11., 12.)}
-
     first, second = vectorized_blocks([0, 1], [2, 3])
 
     joined = first + second
