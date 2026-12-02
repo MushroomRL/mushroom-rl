@@ -293,7 +293,7 @@ def experiment(args, seed=None):
         return
 
     alg = select_class(args.algorithm, get_algorithms())
-    args.prioritized = args.prioritized or alg is Rainbow
+    args.prioritized = alg is Rainbow if args.prioritized is None else args.prioritized
 
     TorchUtils.set_default_device('cuda:0' if torch.cuda.is_available() and args.use_cuda else 'cpu')
 
@@ -353,7 +353,8 @@ def parse_args():
     arg_mem = parser.add_argument_group('Replay Memory')
     arg_mem.add_argument("--initial-replay-size", type=int, default=5_000, help='Initial size of the replay memory.')
     arg_mem.add_argument("--max-replay-size", type=int, default=100_000, help='Max size of the replay memory.')
-    arg_mem.add_argument("--prioritized", action='store_true', help='Whether to use prioritized memory or not.')
+    arg_mem.add_argument("--prioritized", action=argparse.BooleanOptionalAction,
+                         help='Whether to use prioritized memory or not, default off (on for Rainbow).')
 
     arg_net = parser.add_argument_group('Deep Q-Network')
     arg_net.add_argument("--optimizer", choices=['adadelta', 'adam', 'rmsprop', 'rmspropcentered'],

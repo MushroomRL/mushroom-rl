@@ -4,7 +4,6 @@ import torch
 
 from mushroom_rl.algorithms.value.dqn.categorical_dqn import AbstractCategoricalDQN
 from mushroom_rl.approximators.parametric.networks import RainbowNetwork
-from mushroom_rl.rl_utils.replay_memory import PrioritizedReplayMemory
 
 
 class Rainbow(AbstractCategoricalDQN):
@@ -25,8 +24,7 @@ class Rainbow(AbstractCategoricalDQN):
             v_max (float): maximum value of value-function;
             n_steps_return (int, 3): the number of steps to consider to compute the n-return;
             sigma_coeff (float, .5): sigma0 coefficient for noise initialization in noisy layers;
-            **params: parameters forwarded to the base DQN constructor; the replay memory must be a
-                :class:`PrioritizedReplayMemory`.
+            **params: parameters forwarded to the base DQN constructor.
 
         """
         features_network = approximator_params['network']
@@ -42,9 +40,6 @@ class Rainbow(AbstractCategoricalDQN):
 
         super().__init__(mdp_info, policy, approximator_params, n_atoms, v_min, v_max, n_steps_return=n_steps_return,
                          **params)
-
-        assert isinstance(self._replay_memory, PrioritizedReplayMemory), \
-            "Rainbow requires a PrioritizedReplayMemory."
 
         self._add_save_attr(
             _sigma_coeff='primitive'

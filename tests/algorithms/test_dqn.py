@@ -354,8 +354,10 @@ def test_rainbow(device, tmpdir):
 
     tu.assert_save_load(agent, tmpdir / 'agent.msh', full_save=True)
 
-    with pytest.raises(AssertionError):
-        learn(Rainbow, dict(batch_size=50, target_update_frequency=50, replay_memory=ReplayMemory(100, 500)))
+    params = dict(batch_size=50, target_update_frequency=50, n_steps_return=3, replay_memory=ReplayMemory(100, 500))
+    w = learn(Rainbow, params).approximator.get_weights()
+
+    tu.assert_recorded(w, 'test_rainbow_nonprioritized', device)
 
 
 @pytest.mark.parametrize('device', devices())
