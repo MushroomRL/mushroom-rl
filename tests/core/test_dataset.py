@@ -14,7 +14,7 @@ from mushroom_rl.environments import GridWorld
 from mushroom_rl.rl_utils.parameters import Parameter
 from mushroom_rl.policy import EpsGreedy, StatefulPolicy
 
-from mushroom_rl.core._impl.layout import StreamLayout, CodedLayout
+from mushroom_rl.core._impl.layout import CodedLayout, EpisodeLayout, StreamLayout
 from mushroom_rl.core._impl.history_state import HistoryState
 
 
@@ -51,6 +51,8 @@ def test_dataset():
 
     L = dataset_ep.episodes_length
     assert np.allclose(L, L_test[:3])
+    with pytest.raises(IndexError):
+        dataset.select_first_episodes(11)
 
     samples = dataset.select_random_samples(2)
     s, a, r, ss, ab, last = samples.parse()
@@ -558,6 +560,13 @@ def test_layout_edges():
         assert len(empty.episodes_length) == 0
         assert len(empty.get_init_states()) == 0
         assert len(empty.last_or_boundary) == 0
+
+        empty.clear()
+
+        assert len(empty) == 0 and empty._layout.first == EpisodeLayout.Boundary.FRESH
+
+    with pytest.raises(NotImplementedError):
+        len(EpisodeLayout('numpy'))
 
     strided = coded[::2]
 

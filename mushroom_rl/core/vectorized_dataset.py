@@ -1,3 +1,5 @@
+import math
+
 from mushroom_rl.core.array_backend import ArrayBackend
 from mushroom_rl.core.dataset import Dataset
 from mushroom_rl.core.dataset_info import DatasetInfo
@@ -493,7 +495,8 @@ class VectorizedDataset(Dataset):
         if self._layout.coded:
             boundary = mask_backend.pack_padded_sequence(self._layout.array(), mask)
         else:
-            boundary = mask_backend.zeros(len(env_of_row), dtype=self._boundary_dtype(), device=device)
+            dtype = self._dataset_info.env_backend.to_backend_dtype('int8')
+            boundary = mask_backend.zeros(len(env_of_row), dtype=dtype, device=device)
         same_env = env_of_row[1:] == env_of_row[:-1]
         first_env_step = mask_backend.ones(min(len(boundary), 1), dtype=bool, device=device)
         env_start = mask_backend.concatenate([first_env_step, ~same_env])
@@ -619,3 +622,23 @@ class VectorizedDataset(Dataset):
             _last_row_steps='primitive',
             _stream='primitive'
         )
+
+    @staticmethod
+    def _compute_base_shape(dataset_info, n_steps, n_episodes, core_counts_episodes):
+        n_envs = dataset_info.n_envs
+        if dataset_info.env_backend_name == 'list' or n_envs == 1:
+            return Dataset._compute_base_shape(dataset_info, n_steps, n_episodes, core_counts_episodes)
+
+        horizon = dataset_info.horizon
+        if n_steps is not None:
+            n_samples = n_steps
+        else:
+            assert math.isfinite(horizon)
+            n_samples = horizon * n_episodes
+
+        if n_episodes:
+            return math.ceil(n_episodes / n_envs) * horizon, min(n_episodes, n_envs)
+        elif core_counts_episodes:
+            return math.ceil(n_samples / n_envs) + 1 + horizon, n_envs
+        else:
+            return math.ceil(n_samples / n_envs) + 1, n_envs

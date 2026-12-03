@@ -1,11 +1,10 @@
 from mushroom_rl.core.array_backend import ArrayBackend
-from mushroom_rl.core.mushroom_backend_object import MushroomBackendObject
 
 from ..containers import Container
 from .episode_layout import EpisodeLayout
 
 
-class GridLayout(MushroomBackendObject):
+class GridLayout(EpisodeLayout):
     """
     Class for the row structure of a dataset of parallel environments: every row holds one step of each environment,
     the first stored step of each environment starts or continues an episode, and episodes are delimited by their

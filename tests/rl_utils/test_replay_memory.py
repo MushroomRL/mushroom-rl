@@ -78,23 +78,24 @@ def make_grid(n_envs, policy_state_shape=None):
     return VectorizedDataset(info, n_steps=40)
 
 
-def fill_grid(grid, steps, policy_state_shape=None):
+def fill_grid(grid, steps, policy_state_shape=None, ends=()):
     n_envs = 2
     for t in steps:
         values = 10. * np.arange(n_envs) + t
+        lasts = np.array([(t, env) in ends for env in range(n_envs)])
         step = (values[:, None], np.zeros((n_envs, 1)), 100. * np.arange(n_envs) + t, values[:, None] + 0.5,
-                np.zeros(n_envs, dtype=bool), np.zeros(n_envs, dtype=bool))
+                np.zeros(n_envs, dtype=bool), lasts)
         if policy_state_shape is not None:
             step = step + (np.zeros((n_envs, *policy_state_shape)), np.zeros((n_envs, *policy_state_shape)))
         grid.append_vectorized(step, [{}] * n_envs, np.ones(n_envs, dtype=bool))
 
 
-def vectorized_blocks(first_steps, second_steps, policy_state_shape=None):
+def vectorized_blocks(first_steps, second_steps, policy_state_shape=None, ends=()):
     grid = make_grid(2, policy_state_shape)
-    fill_grid(grid, first_steps, policy_state_shape)
+    fill_grid(grid, first_steps, policy_state_shape, ends)
     first = grid.consume().flatten()
     grid.clear(keep_leftovers=True)
-    fill_grid(grid, second_steps, policy_state_shape)
+    fill_grid(grid, second_steps, policy_state_shape, ends)
     return first, grid.flatten()
 
 
@@ -1301,12 +1302,9 @@ def test_joined_blocks():
     rm.bind(make_scalar_mdp_info(), make_agent_info(), history_manager)
     first, second = vectorized_blocks([0, 1], [2, 3])
 
-    rm.add(first + second)
-
-    assert np.array_equal(rm._dataset.state[:rm.size, 0], np.array([0., 1., 2., 3., 10., 11., 12., 13.]))
-    assert np.array_equal(windows(rm, np.arange(8))[:, :, 0],
-                          np.array([[0., 0., 0.], [0., 0., 1.], [0., 1., 2.], [1., 2., 3.],
-                                    [0., 0., 10.], [0., 10., 11.], [10., 11., 12.], [11., 12., 13.]]))
+    with pytest.raises(AssertionError):
+        rm.add(first + second)
+    assert rm.size == 0
 
     grid = make_grid(2)
     fill_grid(grid, [0, 1, 2])
@@ -1329,13 +1327,14 @@ def test_joined_blocks():
     agent_info = make_agent_info()
     rm = PrioritizedReplayMemory(initial_size=2, max_size=100, alpha=1., beta=1.)
     rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
-    first, second = vectorized_blocks([0, 1], [2, 3])
+    first, second = vectorized_blocks([0, 1], [2, 3], ends={(1, 0), (3, 0)})
     joined = first + second
 
     rm.add(joined, p=joined.state[:, 0] + 1.)
 
-    assert np.array_equal(rm._dataset.state[:rm.size, 0], np.array([0., 1., 2., 3., 10., 11., 12., 13.]))
-    assert np.array_equal(rm._sampler._priorities[:8], np.array([1., 2., 3., 4., 11., 12., 13., 14.]))
+    assert np.array_equal(rm._dataset.state[:rm.size, 0], np.array([0., 1., 10., 11., 12., 13., 2., 3.]))
+    assert np.array_equal(rm._sampler._priorities[:8], np.array([1., 2., 11., 12., 13., 14., 3., 4.]))
+    assert rm._dataset.last[5] and len(rm._dataset._layout.ring_tails) == 0
 
     mdp_info = make_scalar_mdp_info()
     agent_info = make_agent_info()

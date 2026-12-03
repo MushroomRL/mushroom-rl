@@ -1,12 +1,12 @@
 import numpy as np
 
 from mushroom_rl.core.array_backend import ArrayBackend
-from mushroom_rl.core.mushroom_backend_object import MushroomBackendObject
 
 from .episode_layout import EpisodeLayout
+from .ring_layout import RingLayout
 
 
-class GridRingLayout(MushroomBackendObject):
+class GridRingLayout(RingLayout):
     """
     Class for the row structure of a circular buffer of parallel environments: rows of one step per environment,
     written at a row write head, with the steps indexed by cell, ``row * n_envs + env``. Every cell records whether it
@@ -24,12 +24,8 @@ class GridRingLayout(MushroomBackendObject):
             device (str, None): the device.
 
         """
-        super().__init__(backend, device)
+        super().__init__(backend, n_rows, n_envs, device)
 
-        self._n_rows = n_rows
-        self._n_envs = n_envs
-        self._write_head = 0
-        self._full = False
         self._open_row = False
         self._hole_rows = np.zeros(n_rows, dtype=bool)
         self._valid = self._backend.zeros(n_rows, n_envs, dtype=bool, device=self._device)
@@ -37,18 +33,11 @@ class GridRingLayout(MushroomBackendObject):
 
         serialization = self._backend.get_backend_serialization()
         self._add_save_attr(
-            _n_rows='primitive',
-            _n_envs='primitive',
-            _write_head='primitive',
-            _full='primitive',
             _open_row='primitive',
             _hole_rows='numpy',
             _valid=serialization,
             _tail_rows=serialization
         )
-
-    def __len__(self):
-        return self.size
 
     def write_rows(self, n_rows, continues_row):
         """
@@ -112,9 +101,7 @@ class GridRingLayout(MushroomBackendObject):
 
         host_rows = (start + np.arange(n_rows)) % self._n_rows
         self._hole_rows[host_rows] = holes | (self._hole_rows[host_rows] & merged & (host_rows == start))
-        n_new = n_rows - 1 if merged else n_rows
-        self._full = self._full or self._write_head + n_new >= self._n_rows
-        self._write_head = (self._write_head + n_new) % self._n_rows
+        self.advance(n_rows - 1 if merged else n_rows)
         self._open_row = open_row
 
     def walk_back(self, last, anchors, n_hops):
@@ -171,26 +158,6 @@ class GridRingLayout(MushroomBackendObject):
         exists = ~crossing & ~(last[raw] > 0) & self._valid.reshape(-1)[nxt]
         return EpisodeLayout._straight_walk(anchors, exists, self._n_envs, self.max_size)
 
-    def history_cut(self, last, anchors, n_hops):
-        """
-        Check which anchors have a history window reaching a step that is no longer stored.
-
-        Args:
-            last: the ``last`` flags of the buffer cells;
-            anchors (Array): the cell of each walk;
-            n_hops (int): the number of steps to walk back.
-
-        Returns:
-            Whether walking back ``n_hops`` steps of the episode of each anchor reaches the oldest stored row and would
-            continue past it.
-
-        """
-        if self._full:
-            positions, valid = self.walk_back(last, anchors, n_hops)
-            return ~valid[:, -1] & (positions[:, -1] // self._n_envs == self._write_head)
-        backend = ArrayBackend.get_array_backend_from(anchors)
-        return backend.zeros(len(anchors), dtype=bool, device=backend.get_device(anchors))
-
     def sample(self, n_samples, device=None, n_hops=0):
         """
         Draw cells uniformly among the complete stored rows: every stored row but the newest when it is still open to
@@ -205,8 +172,7 @@ class GridRingLayout(MushroomBackendObject):
             The drawn cells.
 
         """
-        n_stored = self._n_rows if self._full else self._write_head
-        n_complete = n_stored - 1 if self._open_row and n_stored > 0 else n_stored
+        n_complete = self._n_stored - 1 if self._open_row and self._n_stored > 0 else self._n_stored
         oldest = self._write_head if self._full else 0
         skipped = n_hops if self._full else 0
         draws = self._backend.randint(0, (n_complete - skipped) * self._n_envs, (n_samples,), device=device)
@@ -217,8 +183,7 @@ class GridRingLayout(MushroomBackendObject):
         Drop every stored row, moving the write head back to the first row.
 
         """
-        self._write_head = 0
-        self._full = False
+        super().clear()
         self._open_row = False
         self._hole_rows[:] = False
         self._valid[:] = False
@@ -240,9 +205,7 @@ class GridRingLayout(MushroomBackendObject):
             Whether a stored row was written with fewer active environments than the buffer.
 
         """
-        n_stored = self._n_rows if self._full else self._write_head
-        stored = self._hole_rows if self._full else self._hole_rows[:n_stored]
-        return bool(stored.any())
+        return bool(self._hole_rows[:self._n_stored].any())
 
     @property
     def open_row(self):
@@ -261,48 +224,3 @@ class GridRingLayout(MushroomBackendObject):
 
         """
         return self._n_rows
-
-    @property
-    def n_envs(self):
-        """
-        Returns:
-            The number of parallel environments of each row.
-
-        """
-        return self._n_envs
-
-    @property
-    def max_size(self):
-        """
-        Returns:
-            The number of cells of the buffer.
-
-        """
-        return self._n_rows * self._n_envs
-
-    @property
-    def write_head(self):
-        """
-        Returns:
-            The first cell of the row the next grid is written at.
-
-        """
-        return self._write_head * self._n_envs
-
-    @property
-    def full(self):
-        """
-        Returns:
-            Whether the buffer has wrapped around.
-
-        """
-        return self._full
-
-    @property
-    def size(self):
-        """
-        Returns:
-            The number of cells of the stored rows.
-
-        """
-        return (self._n_rows if self._full else self._write_head) * self._n_envs

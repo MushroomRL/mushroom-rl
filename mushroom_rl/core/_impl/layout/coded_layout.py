@@ -1,10 +1,10 @@
 from mushroom_rl.core.array_backend import ArrayBackend
 
 from ..containers import Container
-from .episode_layout import EpisodeLayout
+from .flat_layout import FlatLayout
 
 
-class CodedLayout(EpisodeLayout):
+class CodedLayout(FlatLayout):
     """
     Class for the row structure of a dataset storing the boundary code of every row.
 
@@ -24,7 +24,7 @@ class CodedLayout(EpisodeLayout):
         Append the rows of another layout with their boundary codes.
 
         Args:
-            other (EpisodeLayout): the layout to append.
+            other (FlatLayout): the layout to append.
 
         Returns:
             This layout.
@@ -55,9 +55,8 @@ class CodedLayout(EpisodeLayout):
             A layout with a copy of the selected rows and their boundary codes.
 
         """
-        return CodedLayout.from_container(self._boundary.get_view(index, copy=True),
-                                          self.backend_name, self._shape, self._device,
-                                          self._n_envs)
+        return CodedLayout.from_container(self._boundary.get_view(index, copy=True), self.backend_name, self._shape,
+                                          self._device)
 
     def array(self):
         """
@@ -214,14 +213,13 @@ class CodedLayout(EpisodeLayout):
 
         """
         target = ArrayBackend.get_array_backend(backend)
-        row_shape = () if self._n_envs is None else (self._n_envs,)
-        column = target.zeros(len(self), *row_shape, dtype=target.to_backend_dtype('int8'), device=device)
+        column = target.zeros(len(self), dtype=target.to_backend_dtype('int8'), device=device)
         if len(self) > 0:
             column[:] = ArrayBackend.convert(self._boundary.column(), to=backend, backend=self._backend, device=device)
-        container = Container.from_array([column], device=device, backend=backend, n_envs=self._n_envs)
-        shape = (len(self),) + row_shape if backend != 'list' else ()
-        layout = CodedLayout.from_container(container, backend, shape=shape, device=device, n_envs=self._n_envs)
-        return self._converted_state(layout, backend, device)
+        container = Container.from_array([column], device=device, backend=backend)
+        shape = (len(self),) if backend != 'list' else ()
+        layout = CodedLayout.from_container(container, backend, shape=shape, device=device)
+        return self._convert_state(layout, backend, device)
 
     @classmethod
     def from_array(cls, boundary, backend, device=None, open_heads=None, open_tails=None):
@@ -248,7 +246,7 @@ class CodedLayout(EpisodeLayout):
         return layout
 
     @classmethod
-    def from_container(cls, container, backend, shape=(), device=None, n_envs=None):
+    def from_container(cls, container, backend, shape=(), device=None):
         """
         Build a layout holding the boundary codes of a container.
 
@@ -256,15 +254,14 @@ class CodedLayout(EpisodeLayout):
             container (Container): the single-column container of the boundary codes;
             backend (str): the array backend of ``container``;
             shape (tuple, ()): the shape of the boundary column, capacity included;
-            device (str, None): the device of ``container``;
-            n_envs (int, None): the number of parallel environments of each row, or ``None``.
+            device (str, None): the device of ``container``.
 
         Returns:
             The layout.
 
         """
         layout = cls.__new__(cls)
-        EpisodeLayout.__init__(layout, backend, shape, device, n_envs)
+        FlatLayout.__init__(layout, backend, shape, device)
         layout._boundary = container
         layout._add_save_attr(_boundary='mushroom')
         return layout
@@ -278,8 +275,7 @@ class CodedLayout(EpisodeLayout):
     def _joined(self, other, stitched, glued, last):
         n = len(self)
         return CodedLayout.from_container(self._boundary + other._rows(), self.backend_name,
-                                          self._resized(n + len(other)), self._device,
-                                          self._n_envs)._marked(n, stitched, glued)
+                                          self._resized(n + len(other)), self._device)._marked(n, stitched, glued)
 
     def _marked(self, n, stitched, glued):
         self._mark_join(self._boundary, n, stitched, glued)

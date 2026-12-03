@@ -1,28 +1,27 @@
 from mushroom_rl.core.array_backend import ArrayBackend
 
 from ..containers import Container
-from .episode_layout import EpisodeLayout
 from .coded_layout import CodedLayout
+from .flat_layout import FlatLayout
 
 
-class StreamLayout(EpisodeLayout):
+class StreamLayout(FlatLayout):
     """
     Class for the row structure of consecutive steps of one stream: every row follows the previous one, and episodes
     are delimited by their ``last`` flags alone.
 
     """
-    def __init__(self, backend, shape=(), device=None, n_envs=None):
+    def __init__(self, backend, shape=(), device=None):
         """
         Constructor. Builds an empty layout.
 
         Args:
             backend (str): the array backend;
             shape (tuple, ()): the shape of the boundary column the layout would store, capacity included;
-            device (str, None): the device;
-            n_envs (int, None): the number of parallel environments of each row, or ``None``.
+            device (str, None): the device.
 
         """
-        super().__init__(backend, shape, device, n_envs)
+        super().__init__(backend, shape, device)
         self._n_rows = 0
         self._head = int(self.Boundary.FRESH)
 
@@ -42,24 +41,6 @@ class StreamLayout(EpisodeLayout):
         if self._n_rows == 0:
             self._head = self._first
         self._n_rows += 1
-
-    def append_rows(self, other):
-        """
-        Append the rows of another layout with their boundary codes.
-
-        Args:
-            other (EpisodeLayout): the layout to append.
-
-        Returns:
-            The layout holding the rows of both, which is this one unless its kind has to change.
-
-        """
-        if len(other) == 0:
-            return self
-        if isinstance(other, StreamLayout) and len(self) == 0:
-            self._n_rows, self._head = other._n_rows, other._head
-            return self
-        return self.coded().append_rows(other)
 
     def reserve(self, capacity):
         """
@@ -85,13 +66,12 @@ class StreamLayout(EpisodeLayout):
         """
         if isinstance(index, slice) and index.step in (None, 1):
             start, stop, _ = index.indices(self._n_rows)
-            layout = StreamLayout(self.backend_name, self._shape, self._device, self._n_envs)
+            layout = StreamLayout(self.backend_name, self._shape, self._device)
             layout._n_rows = max(stop - start, 0)
             layout._head = self._head if start == 0 else int(self.Boundary.NONE)
             return layout
-        return CodedLayout.from_container(self._rows().get_view(index, copy=True),
-                                          self.backend_name, self._shape, self._device,
-                                          self._n_envs)
+        return CodedLayout.from_container(self._rows().get_view(index, copy=True), self.backend_name, self._shape,
+                                          self._device)
 
     def segment_ends(self, last):
         """
@@ -165,12 +145,10 @@ class StreamLayout(EpisodeLayout):
 
         """
         rows = self._rows() if self._n_rows > 0 else None
-        container = Container.create(self.backend_name, [self._shape], [self.dtype], self._device,
-                                     self._n_envs)
+        container = Container.create(self.backend_name, [self._shape], [self.dtype], self._device)
         if rows is not None:
             container.append_batch(rows)
-        layout = CodedLayout.from_container(container, self.backend_name, self._shape,
-                                            self._device, self._n_envs)
+        layout = CodedLayout.from_container(container, self.backend_name, self._shape, self._device)
         return self._copy_state(layout)
 
     def to_backend(self, backend, device=None):
@@ -188,7 +166,7 @@ class StreamLayout(EpisodeLayout):
         layout = StreamLayout(backend, device=device)
         layout._shape = layout._resized(len(self))
         layout._n_rows, layout._head = self._n_rows, self._head
-        return self._converted_state(layout, backend, device)
+        return self._convert_state(layout, backend, device)
 
     @classmethod
     def from_rows(cls, n_rows, backend, device=None, continuing=False):
@@ -222,14 +200,12 @@ class StreamLayout(EpisodeLayout):
     def _joined(self, other, stitched, glued, last):
         n = len(self)
         if self._follows(other, stitched, glued, last):
-            result = StreamLayout(self.backend_name, self._resized(n + len(other)), self._device,
-                                  self._n_envs)
+            result = StreamLayout(self.backend_name, self._resized(n + len(other)), self._device)
             result._n_rows = n + len(other)
             result._head = self._head if n > 0 else other._head
             return result
         return CodedLayout.from_container(self._rows() + other._rows(), self.backend_name,
-                                          self._resized(n + len(other)), self._device,
-                                          self._n_envs)._marked(n, stitched, glued)
+                                          self._resized(n + len(other)), self._device)._marked(n, stitched, glued)
 
     def _clear_rows(self):
         self._n_rows = 0

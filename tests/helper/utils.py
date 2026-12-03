@@ -4,7 +4,7 @@ import itertools
 
 import mushroom_rl
 from mushroom_rl.core import Agent, MDPInfo, AgentInfo, Dataset
-from mushroom_rl.core._impl.layout import GridLayout, GridRingLayout
+from mushroom_rl.core._impl.layout import GridLayout, GridRingLayout, StreamRingLayout
 from mushroom_rl.core.spaces import Discrete
 from mushroom_rl.policy.td_policy import TDPolicy
 from mushroom_rl.policy.torch_policy import TorchPolicy
@@ -498,6 +498,9 @@ class TestUtils:
         Compare the row structure of two datasets
         """
         res = type(this) is type(that) and len(this) == len(that)
+        if isinstance(this, StreamRingLayout):
+            res &= (this.max_size, this.write_head, this.full) == (that.max_size, that.write_head, that.full)
+            return res and cls._eq_value(this.ring_tails, that.ring_tails)
         if isinstance(this, GridLayout):
             res &= cls._eq_value(this.head, that.head) and this.coded == that.coded
             res &= (this.continues_row, this.open_row, this.has_holes) == \
@@ -512,13 +515,10 @@ class TestUtils:
             res &= np.array_equal(this._hole_rows, that._hole_rows)
             return res
         res &= this.first == that.first and this.n_joins == that.n_joins
-        res &= cls._eq_value(this.open_heads, that.open_heads) and cls._eq_value(this.open_tails, that.open_tails)
+        res &= cls._eq_value(this._open_heads, that._open_heads) and cls._eq_value(this.open_tails, that.open_tails)
         res &= cls._eq_value(this.pending_heads(), that.pending_heads())
         if hasattr(this, 'array'):
             res &= cls._eq_value(this.array(), that.array())
-        if hasattr(this, 'write_head'):
-            res &= this.max_size == that.max_size and this.write_head == that.write_head and this.full == that.full
-            res &= cls._eq_value(this._ring_tails, that._ring_tails)
         return res
 
     @classmethod

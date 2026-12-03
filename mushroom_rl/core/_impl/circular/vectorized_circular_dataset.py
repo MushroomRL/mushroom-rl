@@ -25,15 +25,6 @@ class VectorizedCircularDataset(CircularDataset):
         super().__init__(dataset_info, max_size)
         self._fill()
 
-    def __len__(self):
-        return self._layout.size
-
-    def __add__(self, other):
-        raise NotImplementedError("A vectorized circular dataset cannot be joined.")
-
-    def __iadd__(self, other):
-        raise NotImplementedError("A vectorized circular dataset cannot be joined.")
-
     def append_replay_batch(self, dataset):
         """
         Write the rows of a vectorized dataset at the write head, moving it forward. The active steps of each row
@@ -101,31 +92,6 @@ class VectorizedCircularDataset(CircularDataset):
 
         """
         self._layout.clear()
-        self._history_state = self._history_state.clear()
-
-    def get_view(self, index, copy=False):
-        """
-        Raises:
-            NotImplementedError: always.
-
-        """
-        raise NotImplementedError("A vectorized circular dataset cannot be viewed.")
-
-    def flatten(self):
-        """
-        Raises:
-            NotImplementedError: always.
-
-        """
-        raise NotImplementedError("A vectorized circular dataset cannot be flattened.")
-
-    def parse(self, to=None, device=None, get_policy_state=False):
-        """
-        Raises:
-            NotImplementedError: always.
-
-        """
-        raise NotImplementedError("A vectorized circular dataset cannot be parsed.")
 
     def to_backend(self, backend, device=None):
         """
@@ -136,12 +102,6 @@ class VectorizedCircularDataset(CircularDataset):
         if self._same_backend(self._dataset_info.env_backend, self._dataset_info.env_device, backend, device):
             return self
         raise NotImplementedError("A vectorized circular dataset cannot be converted to another backend.")
-
-    def walk_back(self, anchors, n_hops, last=None):
-        return self._layout.walk_back(self._walk_last() if last is None else last, anchors, n_hops)
-
-    def walk_forward(self, anchors, n_hops, last=None):
-        return self._layout.walk_forward(self._walk_last() if last is None else last, anchors, n_hops)
 
     def sample(self, n_samples, device=None, n_hops=0):
         """
@@ -204,33 +164,6 @@ class VectorizedCircularDataset(CircularDataset):
     @property
     def policy_next_state(self):
         return self._cells(super().policy_next_state)
-
-    @property
-    def n_episodes(self):
-        """
-        Raises:
-            NotImplementedError: always.
-
-        """
-        raise NotImplementedError("A vectorized circular dataset does not count its episodes.")
-
-    @property
-    def n_absorbing_episodes(self):
-        """
-        Raises:
-            NotImplementedError: always.
-
-        """
-        raise NotImplementedError("A vectorized circular dataset does not count its episodes.")
-
-    @property
-    def stride(self):
-        """
-        Returns:
-            The distance between the cells of two consecutive steps of an environment.
-
-        """
-        return self._layout.n_envs
 
     def _write(self, container, source, rows, mask):
         for i in range(container.n_columns):

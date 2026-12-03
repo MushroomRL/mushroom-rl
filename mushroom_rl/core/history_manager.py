@@ -324,7 +324,7 @@ class HistoryManager(MushroomBackendObject):
         if dataset.is_circular:
             dataset = dataset.to_backend(self.backend_name, device=self._device)
             if anchor_idxs is None:
-                anchor_idxs = self._backend.arange(0, len(dataset), device=self._device)
+                anchor_idxs = self._backend.arange(0, dataset.size, device=self._device)
             state, next_state, action_history, next_action_history, critic_state, critic_next_state = \
                 self._transition_history(dataset.state, dataset.next_state, dataset.action, dataset.last, anchor_idxs,
                                          self._backend, dataset=dataset)
@@ -397,7 +397,7 @@ class HistoryManager(MushroomBackendObject):
         if dataset.is_circular:
             dataset = dataset.to_backend(self.backend_name, device=self._device)
             if anchor_idxs is None:
-                anchor_idxs = self._backend.arange(0, len(dataset), device=self._device)
+                anchor_idxs = self._backend.arange(0, dataset.size, device=self._device)
             reduced_reward, anchor, endpoint = self.build_nstep_return(dataset.reward, dataset.absorbing,
                                                                        dataset.last, anchor_idxs, gamma,
                                                                        n_steps_return, dataset=dataset)

@@ -1,5 +1,4 @@
 import numpy as np
-import math
 
 from enum import IntEnum
 
@@ -98,7 +97,7 @@ class Dataset(MushroomObject):
             raise IndexError
 
     def __add__(self, other):
-        other = other._time_ordered()
+        assert not other.is_circular, "Cannot join a circular dataset."
         if len(other) == 0:
             return self.copy()
         if len(self) == 0:
@@ -117,7 +116,7 @@ class Dataset(MushroomObject):
         return result
 
     def __iadd__(self, other):
-        other = other._time_ordered()
+        assert not other.is_circular, "Cannot join a circular dataset."
         if len(other) == 0:
             return self
         if len(self) == 0:
@@ -153,7 +152,7 @@ class Dataset(MushroomObject):
             AssertionError: if ``other`` is a circular dataset.
 
         """
-        assert not other.is_circular, "Cannot append a circular dataset, join it with + or += instead."
+        assert not other.is_circular, "Cannot append a circular dataset."
         n = len(self)
         self._layout, stitched = self._layout.append_batch(other._layout, self.last)
         self._history_state = self._history_state.concatenate(other._history_state, n, stitched)
@@ -739,17 +738,11 @@ class Dataset(MushroomObject):
     def _absorbing_array(self):
         return self._dataset_info.env_backend.as_array(self.absorbing, device=self._dataset_info.env_device)
 
-    def _boundary_dtype(self):
-        return self._dataset_info.env_backend.to_backend_dtype(np.int8)
-
     def _segment_ends(self, last):
         return self._layout.segment_ends(last)
 
     def _walk_last(self):
         return self._segment_ends(self._last_array())
-
-    def _time_ordered(self):
-        return self
 
     def _glued(self):
         if self._layout.n_joins == 0:
@@ -765,14 +758,15 @@ class Dataset(MushroomObject):
         return dataset, order
 
     def _create_layout(self, dataset_info, n_steps, n_envs):
+        assert dataset_info.n_envs == 1, "A flat dataset holds one environment: use VectorizedDataset."
         boundary_shape = self._base_shape if self._base_shape is not None else ()
-        return StreamLayout(dataset_info.env_backend_name, boundary_shape, dataset_info.env_device, n_envs)
+        return StreamLayout(dataset_info.env_backend_name, boundary_shape, dataset_info.env_device)
 
     def _segment_starts(self, last):
         return self._layout.segment_starts(last)
 
     def _view_rows(self, index, copy, layout):
-        dataset = self._view_class().create_raw_instance(self._dataset_info)
+        dataset = self.create_raw_instance(self._dataset_info)
 
         dataset._extras = self._extras.get_view(index, copy)
         dataset._data = self._data.get_view(index, copy)
@@ -793,12 +787,6 @@ class Dataset(MushroomObject):
         dataset = self._view_rows(rows, False, self._layout.episodes_view(rows, self._last_array()))
         dataset._history_state = HistoryState(self._dataset_info.agent_backend_name, self._dataset_info.agent_device)
         return dataset
-
-    def _append_rows(self, other):
-        self._data.append_batch(other._data)
-        if self._agent_data is not None:
-            self._agent_data.append_batch(other._agent_data)
-        self._layout = self._layout.append_rows(other._layout)
 
     def _store_step(self, step):
         self._data.append(*step[:len(self._Field)])
@@ -833,10 +821,6 @@ class Dataset(MushroomObject):
             _base_shape='primitive',
             _dataset_info='mushroom'
         )
-
-    @classmethod
-    def _view_class(cls):
-        return cls
 
     @classmethod
     def _from_components(cls, states, actions, rewards, next_states, absorbings, lasts, layout, policy_state=None,
@@ -886,22 +870,9 @@ class Dataset(MushroomObject):
             return None
 
         if n_steps is not None:
-            n_samples = n_steps
-        else:
-            horizon = dataset_info.horizon
-            assert np.isfinite(horizon)
-            n_samples = horizon * n_episodes
-
-        if dataset_info.n_envs == 1:
-            return (n_samples,)
-        elif n_episodes:
-            horizon = dataset_info.horizon
-            x = math.ceil(n_episodes / dataset_info.n_envs)
-            return x * horizon, min(n_episodes, dataset_info.n_envs)
-        elif core_counts_episodes:
-            return math.ceil(n_samples / dataset_info.n_envs) + 1 + dataset_info.horizon, dataset_info.n_envs
-        else:
-            return math.ceil(n_samples / dataset_info.n_envs) + 1, dataset_info.n_envs
+            return (n_steps,)
+        assert np.isfinite(dataset_info.horizon)
+        return (dataset_info.horizon * n_episodes,)
 
     @staticmethod
     def _env_specs(dataset_info, base_shape):

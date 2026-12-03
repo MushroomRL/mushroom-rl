@@ -31,16 +31,24 @@ class CircularDataset(Dataset):
         """
         super().__init__(dataset_info, n_steps=max_size)
 
-    def __add__(self, other):
-        result = self.copy()
-        result += other
+    def __len__(self):
+        return len(self._layout)
 
-        return result
+    def __add__(self, other):
+        """
+        Raises:
+            NotImplementedError: always.
+
+        """
+        raise NotImplementedError("A circular dataset cannot be joined.")
 
     def __iadd__(self, other):
-        self.append_batch(other._time_ordered())
+        """
+        Raises:
+            NotImplementedError: always.
 
-        return self
+        """
+        raise NotImplementedError("A circular dataset cannot be joined.")
 
     def append_replay_batch(self, dataset):
         """
@@ -90,40 +98,37 @@ class CircularDataset(Dataset):
         """
         raise NotImplementedError("The capacity of a circular dataset is fixed at construction.")
 
+    def get_view(self, index, copy=False):
+        """
+        Raises:
+            NotImplementedError: always.
+
+        """
+        raise NotImplementedError("A circular dataset cannot be viewed.")
+
+    def flatten(self):
+        """
+        Raises:
+            NotImplementedError: always.
+
+        """
+        raise NotImplementedError("A circular dataset cannot be flattened.")
+
     def parse(self, to=None, device=None, get_policy_state=False):
         """
-        Return the stored episodes as a batch of arrays, each episode from its oldest stored step on and the
-        episodes oldest first. The returned ``last`` flags mark the final row of every stored segment.
-
-        Args:
-            to (str, None): the backend to be used for the returned arrays. By default, the dataset backend is used;
-            device (str, None): device the returned arrays are placed on, or ``None`` for the default one;
-            get_policy_state (bool, False): whether the batch also holds the policy state and policy next state
-                arrays.
-
-        Returns:
-            The :class:`~mushroom_rl.core.batch.Batch` holding the state, action, reward, next state, absorbing and
-            last arrays and, when requested, the policy states.
-
         Raises:
-            AssertionError: if the policy state is requested from a dataset that does not store it.
+            NotImplementedError: always.
 
         """
-        return self._time_ordered().parse(to, device, get_policy_state)
+        raise NotImplementedError("A circular dataset cannot be parsed.")
 
     def parse_policy_state(self, to=None, device=None):
         """
-        Return the policy state arrays of the stored episodes, in the order of :meth:`parse`.
-
-        Args:
-            to (str, None): the backend to be used for the returned arrays. By default, the policy's backend is used;
-            device (str, None): device the returned arrays are placed on, or ``None`` for the default one.
-
-        Returns:
-            A tuple containing the policy state and policy next state arrays.
+        Raises:
+            NotImplementedError: always.
 
         """
-        return self._time_ordered().parse_policy_state(to, device)
+        raise NotImplementedError("A circular dataset cannot be parsed.")
 
     def history_cut(self, anchors, n_hops):
         """
@@ -141,43 +146,27 @@ class CircularDataset(Dataset):
 
     def select_first_episodes(self, n_episodes):
         """
-        Return the oldest ``n_episodes`` stored episodes.
-
-        Args:
-            n_episodes (int): the number of episodes to pick from the dataset.
-
-        Returns:
-            A dataset containing the oldest ``n_episodes`` stored episodes, each in time order.
-
         Raises:
-            IndexError: if the dataset holds fewer than ``n_episodes`` complete episodes.
+            NotImplementedError: always.
 
         """
-        return self._time_ordered().select_first_episodes(n_episodes)
+        raise NotImplementedError("A circular dataset does not select episodes.")
 
     def get_init_states(self):
         """
-        Get the initial states of the stored episodes.
-
-        Returns:
-            An array of the initial states of the stored episodes, oldest first.
+        Raises:
+            NotImplementedError: always.
 
         """
-        return self._time_ordered().get_init_states()
+        raise NotImplementedError("A circular dataset does not select episodes.")
 
     def compute_J(self, gamma=1., skip_incomplete=True):
         """
-        Compute the cumulative discounted reward of each stored episode.
-
-        Args:
-            gamma (float, 1.): discount factor;
-            skip_incomplete (bool, True): whether to leave out the episodes whose last step is not stored yet.
-
-        Returns:
-            The cumulative discounted reward of each stored episode, oldest first.
+        Raises:
+            NotImplementedError: always.
 
         """
-        return self._time_ordered().compute_J(gamma, skip_incomplete)
+        raise NotImplementedError("A circular dataset does not compute episode returns.")
 
     def sample(self, n_samples, device=None, n_hops=0):
         """
@@ -247,7 +236,7 @@ class CircularDataset(Dataset):
             policy_backend (str, None): backend to be used for the policy state arrays; defaults to ``backend``;
             device (str, None): device the environment arrays are stored on, or ``None`` for the default one;
             agent_device (str, None): device the policy state arrays are stored on, or ``None`` for the default one;
-            continuing (bool, False): whether row 0 continues an episode whose earlier steps are not stored;
+            continuing (bool, False): unused;
             max_size (int, None): the capacity of the buffer; by default the number of transitions.
 
         Returns:
@@ -260,7 +249,7 @@ class CircularDataset(Dataset):
         dataset = Dataset.from_array(states, actions, rewards, next_states, absorbings, lasts,
                                      policy_state=policy_state, policy_next_state=policy_next_state,
                                      horizon=horizon, gamma=gamma, backend=backend, policy_backend=policy_backend,
-                                     device=device, agent_device=agent_device, continuing=continuing)
+                                     device=device, agent_device=agent_device)
         circular = cls(dataset._dataset_info, len(dataset) if max_size is None else max_size)
         circular.append_replay_batch(dataset)
 
@@ -269,13 +258,38 @@ class CircularDataset(Dataset):
     @property
     def episodes_length(self):
         """
-        Compute the length of each stored episode.
-
-        Returns:
-            An array with the length of each stored episode, oldest first.
+        Raises:
+            NotImplementedError: always.
 
         """
-        return self._time_ordered().episodes_length
+        raise NotImplementedError("A circular dataset does not compute episode lengths.")
+
+    @property
+    def last_or_boundary(self):
+        """
+        Raises:
+            NotImplementedError: always.
+
+        """
+        raise NotImplementedError("A circular dataset does not mark its segments.")
+
+    @property
+    def n_episodes(self):
+        """
+        Raises:
+            NotImplementedError: always.
+
+        """
+        raise NotImplementedError("A circular dataset does not count its episodes.")
+
+    @property
+    def n_absorbing_episodes(self):
+        """
+        Raises:
+            NotImplementedError: always.
+
+        """
+        raise NotImplementedError("A circular dataset does not count its episodes.")
 
     @property
     def is_circular(self):
@@ -309,6 +323,15 @@ class CircularDataset(Dataset):
         return self._layout.full
 
     @property
+    def n_steps(self):
+        """
+        Returns:
+            The number of buffer positions stored.
+
+        """
+        return self.size
+
+    @property
     def size(self):
         """
         Returns:
@@ -324,17 +347,10 @@ class CircularDataset(Dataset):
             The distance between the buffer positions of two consecutive steps of an episode.
 
         """
-        raise NotImplementedError
-
-    def _time_ordered(self):
-        raise NotImplementedError
+        return self._layout.n_envs
 
     def _walk_last(self):
         return self._last_array()
-
-    @classmethod
-    def _view_class(cls):
-        return Dataset
 
 
 from ._impl.circular import SequentialCircularDataset, VectorizedCircularDataset  # noqa: E402
