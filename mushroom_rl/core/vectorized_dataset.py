@@ -1,6 +1,7 @@
 import math
 
 from mushroom_rl.core.array_backend import ArrayBackend
+from mushroom_rl.core.batch import Batch
 from mushroom_rl.core.dataset import Dataset
 from mushroom_rl.core.dataset_info import DatasetInfo
 
@@ -354,14 +355,89 @@ class VectorizedDataset(Dataset):
 
     def parse(self, to=None, device=None, get_policy_state=False):
         """
-        Not supported on a vectorized dataset: parse the flat dataset returned by :meth:`flatten`.
+        Return the active steps as a batch of arrays, row by row, holding the mask of the rows. The returned ``last``
+        flags are the :attr:`last_or_boundary` flags of the active steps.
+
+        Args:
+            to (str, None):  the backend to be used for the returned arrays. By default, the dataset backend is used;
+            device (str, None): device the returned arrays are placed on, or ``None`` for the default one;
+            get_policy_state (bool, False): whether the batch also holds the policy state and policy next state
+                arrays.
+
+        Returns:
+            The :class:`~mushroom_rl.core.batch.Batch` holding the state, action, reward, next state, absorbing and
+            last arrays of the active steps, the mask and, when requested, the policy states.
 
         Raises:
-            NotImplementedError: always.
+            AssertionError: if the policy state is requested from a dataset that does not store it.
 
         """
-        raise NotImplementedError("A vectorized dataset cannot be parsed: parse the flat dataset returned by "
-                                  "flatten().")
+        if to is None:
+            to = self._dataset_info.env_backend_name
+        mask = self.mask
+        cells = self._active_cells(mask)
+        arrays = [self._gather_cells(array, cells) for array in (self.state, self.action, self.reward,
+                                                                 self.next_state, self.absorbing,
+                                                                 self.last_or_boundary)]
+        arrays = self._convert(*arrays, to=to, device=device)
+        mask = self._convert(mask, to=to, backend=ArrayBackend.get_array_backend_from(mask), device=device)[0]
+        policy_state, next_policy_state = self.parse_policy_state(to, device) if get_policy_state else (None, None)
+
+        return Batch(*arrays, policy_state=policy_state, next_policy_state=next_policy_state, mask=mask)
+
+    def parse_policy_state(self, to=None, device=None):
+        """
+        Return the policy state arrays of the active steps, row by row.
+
+        Args:
+            to (str, None): the backend to be used for the returned arrays. By default, the policy's backend is used;
+            device (str, None): device the returned arrays are placed on, or ``None`` for the default one.
+
+        Returns:
+            A tuple containing the policy state and policy next state arrays.
+
+        Raises:
+            AssertionError: if the dataset does not store the policy state.
+
+        """
+        assert self.is_stateful, "The policy state is requested, but the dataset does not store it."
+        if to is None:
+            to = self._dataset_info.agent_backend_name
+        cells = self._agent_rows(self._active_cells(self.mask))
+        arrays = [self._gather_cells(array, cells) for array in self._agent_policy_state()]
+        return self._convert(*arrays, to=to, backend=self._dataset_info.agent_backend, device=device)
+
+    def history_entries(self, name, cells, steps_before):
+        """
+        Get the retained entries of a history stream that precede the first stored step of an environment continuing
+        an episode.
+
+        Args:
+            name (str): the name of the stream;
+            cells (Array): cells of the dataset, ``row * n_envs + env``, in the backend of the dataset;
+            steps_before (Array): for each cell, how many steps before it the entry is taken.
+
+        Returns:
+            The entry of each cell, and whether it exists: only for a cell that is the first stored step of its
+            environment and continues an episode, at a distance covered by the retained entries. ``None`` when the
+            stream has no retained entries.
+
+        """
+        windows = self._history_state.windows(name)
+        entries = None
+        if windows is not None:
+            backend = ArrayBackend.get_array_backend_from(cells)
+            device = backend.get_device(cells)
+            n_envs = self._data.n_envs
+            mask = self.mask > 0
+            rows = backend.expand_dims(backend.arange(0, len(mask), device=device), 1)
+            first_row = backend.min(backend.where(mask, rows, len(mask)), dim=0)
+            env = cells % n_envs
+            reach = windows.shape[1]
+            exists = (cells // n_envs == first_row[env]) & (steps_before >= 1) & (steps_before <= reach) & \
+                (self._layout.head[env] == int(EpisodeLayout.Boundary.CONTINUING))
+            entries = windows[env, backend.clip(reach - steps_before, 0, reach - 1)], exists
+        return entries
 
     def item(self):
         """
@@ -421,6 +497,26 @@ class VectorizedDataset(Dataset):
         return result
 
     @classmethod
+    def generate(cls, mdp_info, agent_info, n_steps=None, n_episodes=None, core_counts_episodes=False):
+        """
+        Build an empty dataset collecting the steps of the parallel environments of the given MDP.
+
+        Args:
+            mdp_info (MDPInfo): information about the MDP;
+            agent_info (AgentInfo): information about the agent;
+            n_steps (int, None): the number of steps to preallocate;
+            n_episodes (int, None): the number of episodes to preallocate;
+            core_counts_episodes (bool, False): whether the collection is counted in episodes.
+
+        Returns:
+            The empty dataset.
+
+        """
+        dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info)
+
+        return cls(dataset_info, n_steps, n_episodes, core_counts_episodes)
+
+    @classmethod
     def create_raw_instance(cls, dataset_info=None):
         new_dataset = super().create_raw_instance(dataset_info)
 
@@ -441,6 +537,10 @@ class VectorizedDataset(Dataset):
         return min(capacity, self._mask_data.capacity)
 
     @property
+    def is_vectorized(self):
+        return True
+
+    @property
     def mask(self):
         """
         Boolean mask marking, for every stored step, which environments were active.
@@ -451,6 +551,16 @@ class VectorizedDataset(Dataset):
                                                         device=self._dataset_info.env_device)
         return self._dataset_info.env_backend.convert_mask(self._mask_data.column(),
                                                            device=self._dataset_info.env_device)
+
+    @property
+    def last_or_boundary(self):
+        """
+        The flags marking the final step of every stored segment, by row and environment: every ``last``, every step
+        whose environment is not active in the next row or does not follow it there, and the steps of the final row.
+
+        """
+        ends = self._layout.segment_ends(self._last_array(), self.mask)
+        return list(ends) if self._dataset_info.env_backend_name == 'list' else ends
 
     @property
     def n_episodes(self):
@@ -521,6 +631,21 @@ class VectorizedDataset(Dataset):
         mask_backend = ArrayBackend.get_array_backend_from(mask)
         last = mask_backend.pack_padded_sequence(self._last_array(), mask)
         return (layout, last, *(env_backend.pack_padded_sequence(array, mask) for array in arrays))
+
+    def _active_cells(self, mask):
+        """
+        Returns:
+            The cells of the active steps of ``mask``, row by row, found without synchronizing with the host.
+
+        """
+        return ArrayBackend.get_array_backend_from(mask).nonzero(mask > 0, size=self.n_steps)
+
+    def _gather_cells(self, array, cells):
+        if isinstance(array, list):
+            n_envs = self._data.n_envs
+            return [array[int(cell) // n_envs][int(cell) % n_envs] for cell in cells]
+        else:
+            return array.reshape((-1,) + tuple(array.shape[2:]))[cells]
 
     def _agent_policy_state(self):
         policy_state, policy_next_state = self.policy_state, self.policy_next_state

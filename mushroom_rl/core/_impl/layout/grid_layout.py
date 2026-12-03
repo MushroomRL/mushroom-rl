@@ -190,6 +190,30 @@ class GridLayout(EpisodeLayout):
         exists = (raw + self._n_envs < len(last)) & ~(last[raw] > 0) & (mask[nxt] > 0) & self._follows(nxt, backend)
         return EpisodeLayout._straight_walk(anchors, exists, self._n_envs, None)
 
+    def segment_ends(self, last, mask):
+        """
+        Find the final step of every stored segment of each environment.
+
+        Args:
+            last: the ``last`` flags of the rows;
+            mask: the mask of the rows.
+
+        Returns:
+            The flags of the final step of every stored segment, by row and environment: every ``last``, every step
+            whose environment is not active in the next row or does not follow it there, and the steps of the final
+            row.
+
+        """
+        backend = ArrayBackend.get_array_backend_from(last)
+        ends = last > 0
+        if len(ends) > 0:
+            follows = mask[1:] > 0
+            if self._boundary is not None:
+                follows = follows & (self.array()[1:] == int(EpisodeLayout.Boundary.NONE))
+            final = backend.ones(1, self._n_envs, dtype=bool, device=backend.get_device(last))
+            ends = backend.concatenate([ends[:-1] | ~follows, final])
+        return ends
+
     def advance_head(self, consumed_mask, last):
         """
         Move the first step of each environment past the steps of ``consumed_mask``: an environment with consumed

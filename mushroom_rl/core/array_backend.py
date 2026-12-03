@@ -733,10 +733,12 @@ class ArrayBackend(object):
         raise NotImplementedError
 
     @staticmethod
-    def nonzero(array):
+    def nonzero(array, size=None):
         """
         Args:
-            array: an array.
+            array: an array;
+            size (int, None): the number of nonzero elements of ``array``, when known; with the torch backend, the
+                indices are then found without synchronizing with the host.
 
         Returns:
             The indices of the nonzero elements of the flattened ``array``, as a one-dimensional array.
@@ -1228,7 +1230,7 @@ class NumpyBackend(ArrayBackend):
             return np.where(cond, x, y)
 
     @staticmethod
-    def nonzero(array):
+    def nonzero(array, size=None):
         return np.flatnonzero(array)
 
     @staticmethod
@@ -1528,8 +1530,10 @@ class TorchBackend(ArrayBackend):
             return torch.where(cond, x, y)
 
     @staticmethod
-    def nonzero(array):
-        return torch.nonzero(array.flatten()).squeeze(1)
+    def nonzero(array, size=None):
+        flat = array.flatten()
+        indices = torch.nonzero(flat) if size is None else torch.nonzero_static(flat, size=size)
+        return indices.squeeze(1)
 
     @staticmethod
     def abs(array):
@@ -1810,7 +1814,7 @@ class ListBackend(ArrayBackend):
         return NumpyBackend.where(cond, x, y)
 
     @staticmethod
-    def nonzero(array):
+    def nonzero(array, size=None):
         return NumpyBackend.nonzero(array)
 
     @staticmethod

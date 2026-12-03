@@ -484,7 +484,21 @@ class Dataset(MushroomObject):
 
     @classmethod
     def generate(cls, mdp_info, agent_info, n_steps=None, n_episodes=None, core_counts_episodes=False):
-        dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info)
+        """
+        Build an empty dataset collecting the steps of one environment of the given MDP.
+
+        Args:
+            mdp_info (MDPInfo): information about the MDP;
+            agent_info (AgentInfo): information about the agent;
+            n_steps (int, None): the number of steps to preallocate;
+            n_episodes (int, None): the number of episodes to preallocate;
+            core_counts_episodes (bool, False): whether the collection is counted in episodes.
+
+        Returns:
+            The empty dataset.
+
+        """
+        dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info).flat()
 
         return cls(dataset_info, n_steps, n_episodes, core_counts_episodes)
 
@@ -675,6 +689,14 @@ class Dataset(MushroomObject):
     def is_circular(self):
         """
         Whether the dataset is a circular buffer.
+
+        """
+        return False
+
+    @property
+    def is_vectorized(self):
+        """
+        Whether the dataset holds the steps of parallel environments on a grid, with a mask of the active steps.
 
         """
         return False

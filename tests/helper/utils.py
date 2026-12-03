@@ -220,7 +220,7 @@ class TestUtils:
             columns += ['policy_state', 'policy_next_state']
         for column in columns:
             res &= cls._eq_value(getattr(this, column), getattr(that, column))
-        if hasattr(this, 'mask'):
+        if this.is_vectorized:
             res &= cls._eq_value(this.mask, that.mask)
             res &= cls._eq_value(this._layout.head, that._layout.head)
 
@@ -229,11 +229,9 @@ class TestUtils:
         res &= cls._eq_value(this.theta, that.theta)
 
         res &= cls._eq_layout(this._layout, that._layout)
-        if hasattr(this.history_state, '_slots'):
-            res &= cls._eq_value(this.history_state._slots, that.history_state._slots)
-        else:
+        res &= cls._eq_value(this.history_state._windows, that.history_state._windows)
+        if not this.is_vectorized:
             res &= cls._eq_value(this.history_state.positions, that.history_state.positions)
-            res &= cls._eq_value(this.history_state._windows, that.history_state._windows)
 
         return res
 

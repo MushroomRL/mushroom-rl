@@ -56,23 +56,39 @@ class BlockRecordingAgent(Agent):
         self.blocks = list()
 
     def fit(self, dataset):
+        grid = None
+        if dataset.is_vectorized:
+            batch = self._history_manager.parse_history(dataset)
+            grid = dict(state=np.asarray(dataset.parse().state), batch=batch, mask=batch.mask,
+                        parse_state=np.asarray(self._history_manager.parse_state(dataset)))
         dataset = dataset.flatten()
         state = self._history_manager.parse_state(dataset)
-        action_history = self._history_manager.parse_history(dataset).action_history
-        self.blocks.append(dict(dataset=dataset.copy(), parse_state=np.asarray(state), action_history=action_history))
+        batch = self._history_manager.parse_history(dataset)
+        self.blocks.append(dict(dataset=dataset.copy(), parse_state=np.asarray(state), batch=batch,
+                                action_history=batch.action_history, grid=grid))
 
 
 def mismatching_rows(agent):
     mismatches = list()
     for k, block in enumerate(agent.blocks):
-        states = np.asarray(block['dataset'].state)
-        for row in range(len(states)):
-            key = states[row].tobytes()
-            if not np.array_equal(agent.policy.windows[key], block['parse_state'][row]):
-                mismatches.append((k, row))
-            if block['action_history'] is not None and \
-                    not np.array_equal(agent.policy.action_windows[key], block['action_history'][row]):
-                mismatches.append((k, row))
+        views = [(np.asarray(block['dataset'].state), block['parse_state'], block['action_history'])]
+        if block['grid'] is not None:
+            grid = block['grid']
+            views.append((grid['state'], grid['parse_state'], grid['batch'].action_history))
+            rows, envs = np.nonzero(grid['mask'])
+            order = np.argsort(envs * len(grid['mask']) + rows, kind='stable')
+            for name in ('state', 'next_state', 'action_history', 'next_action_history', 'last'):
+                value, expected = getattr(grid['batch'], name), getattr(block['batch'], name)
+                if expected is not None and not np.array_equal(value[order], expected):
+                    mismatches.append((k, name))
+        for states, parse_state, action_history in views:
+            for row in range(len(states)):
+                key = states[row].tobytes()
+                if not np.array_equal(agent.policy.windows[key], parse_state[row]):
+                    mismatches.append((k, row))
+                if action_history is not None and \
+                        not np.array_equal(agent.policy.action_windows[key], action_history[row]):
+                    mismatches.append((k, row))
     return mismatches
 
 
@@ -1063,6 +1079,15 @@ def test_block_start():
     assert mismatching_rows(agent) == []
     assert np.array_equal(agent.blocks[1]['action_history'][0], np.array([[3.], [4.]]))
     assert np.array_equal(agent.blocks[1]['action_history'][5], np.array([[3.], [4.]]))
+
+    env = CountingVecEnv(2, horizon=10)
+    agent = BlockRecordingAgent(env.info, action_history_length=1)
+    core = Core(agent, env)
+
+    core.learn(n_steps=40, n_steps_per_fit=10, quiet=True)
+
+    assert mismatching_rows(agent) == []
+    assert agent.blocks[1]['grid']['batch'].action_history.shape == (10, 1)
 
     env = CountingEnv(horizon=10)
     agent = BlockRecordingAgent(env.info, history_length=3)

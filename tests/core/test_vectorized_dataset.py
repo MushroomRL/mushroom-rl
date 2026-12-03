@@ -284,6 +284,7 @@ def test_join():
     with pytest.raises(AssertionError, match='consumed'):
         consumed.copy().consume()
     assert VectorizedDataset(make_info(), n_steps=10).consume().n_steps == 0
+    assert_grid_parse(VectorizedDataset(make_info(), n_steps=10).consume())
 
     list_first = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
     list_second = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
@@ -357,6 +358,8 @@ def test_joined_grid():
     assert coded._layout.coded and len(coded.flatten().get_init_states()) == 2
     assert np.array_equal(back[0], [[5, 3, 3, 3]]) and np.array_equal(back[1], [[True, True, False, False]])
     assert np.array_equal(forward[0], [[1, 1, 1, 1]]) and np.array_equal(forward[1], [[True, False, False, False]])
+    assert_grid_parse(joined)
+    assert_grid_parse(coded)
     assert len(coded[1:3].get_init_states()) == 2 and len(coded[np.array([2])].get_init_states()) == 2
     assert len(VectorizedDataset(make_info(), n_steps=10)[np.array([], dtype=int)]) == 0
     assert_converted(coded, 'torch', 'cpu')
@@ -388,6 +391,7 @@ def test_joined_grid():
     append_stateful_steps(list_coded, 1)
 
     assert list_coded._layout.coded and len(list_coded.flatten().get_init_states()) == 2
+    assert_grid_parse(list_coded)
 
 
 def test_load_and_append(tmpdir):
@@ -429,6 +433,7 @@ def test_statistics(backend, device, budget, n_fits):
                               to_numpy(flat.compute_J(.5, skip_incomplete=False)))
         assert {k: to_numpy(v).tolist() for k, v in grid.compute_metrics().items()} == \
             {k: to_numpy(v).tolist() for k, v in flat.compute_metrics().items()}
+        assert_grid_parse(grid)
 
     core = Core(DummyAgent(env.info, ZeroPolicy()), env, callbacks_fit=[compare])
     core.learn(quiet=True, **budget)
@@ -438,9 +443,26 @@ def test_statistics(backend, device, budget, n_fits):
     assert np.array_equal(to_numpy(view.compute_J(skip_incomplete=False)), np.array([5., 1., 39., 69.]))
     assert len(view.get_init_states()) == 4
     with pytest.raises(NotImplementedError):
-        grids[-1].parse()
-    with pytest.raises(NotImplementedError):
         grids[-1].item()
+
+
+def assert_grid_parse(grid):
+    mask = to_numpy(grid.mask).astype(bool)
+    rows, envs = np.nonzero(mask)
+    order = np.argsort(envs * len(mask) + rows, kind='stable')
+    batch = grid.parse(get_policy_state=grid.is_stateful)
+    expected = grid.flatten().parse(get_policy_state=grid.is_stateful)
+
+    for name in ('state', 'action', 'reward', 'next_state', 'absorbing', 'last', 'policy_state', 'next_policy_state'):
+        value, expected_value = getattr(batch, name), getattr(expected, name)
+        assert type(value) is type(expected_value)
+        if expected_value is not None:
+            assert np.array_equal(to_numpy(value)[order], to_numpy(expected_value))
+    assert np.array_equal(to_numpy(batch.mask).astype(bool), mask)
+    assert np.array_equal(to_numpy(grid.last_or_boundary)[mask], to_numpy(batch.last))
+    if grid.is_stateful:
+        policy_state = to_numpy(grid.parse_policy_state()[0])
+        assert np.array_equal(policy_state[order], to_numpy(expected.policy_state))
 
 
 def assert_converted(grid, backend, device):

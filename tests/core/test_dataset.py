@@ -5,7 +5,7 @@ import torch
 from helper.cases import needs_cuda
 from helper.dummies import DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import Core, Dataset, MDPInfo, VectorizedEnvironment
+from mushroom_rl.core import AgentInfo, Core, Dataset, MDPInfo, VectorizedEnvironment
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.dataset_info import DatasetInfo
 from mushroom_rl.core.extra_info import ExtraInfo
@@ -471,6 +471,16 @@ def test_capacity():
     assert isinstance(empty, Dataset) and len(empty) == 0
     with pytest.raises(NotImplementedError):
         info.parse(to='jax')
+
+
+def test_generate():
+    mdp_info = MDPInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10, n_envs=2)
+    agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
+    dataset = Dataset.generate(mdp_info, agent_info, n_steps=4)
+    dataset.append((np.array([1.]), np.zeros(1), 1., np.array([1.5]), False, True), {})
+
+    assert type(dataset) is Dataset and len(dataset) == 1
+    assert np.array_equal(dataset.state, np.array([[1.]])) and np.array_equal(dataset.last, np.array([True]))
 
 
 def test_to_backend():

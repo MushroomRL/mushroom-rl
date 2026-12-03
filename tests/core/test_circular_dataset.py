@@ -337,6 +337,13 @@ def test_generate():
     assert len(buffer) == 1 and buffer.write_head == 1 and not buffer.full
     assert np.array_equal(buffer.state[:, 0], np.array([1.]))
 
+    vectorized_info = MDPInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10,
+                              n_envs=2)
+    ring = CircularDataset.generate(vectorized_info, agent_info, 8)
+    ring.append_replay_batch(make_grid(3))
+
+    assert isinstance(ring, VectorizedCircularDataset) and ring.max_size == 8 and len(ring) == 3
+
 
 def make_grid_info(n_envs=2):
     return DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
