@@ -1,5 +1,3 @@
-import torch
-
 from mushroom_rl.core.array_backend import ArrayBackend
 
 
@@ -39,63 +37,57 @@ def split_episodes(last, *arrays):
     return tuple(episodes_arrays)
 
 
-def unsplit_episodes(last, *episodes_arrays):
+def batch_to_grid(mask, *arrays):
     """
-    Concatenate per-episode arrays back into flat ones, dropping the padding of the shorter episodes.
+    Place arrays holding one entry per active step of a grid of parallel environments, row by row, on the grid. It
+    never synchronizes with the host.
 
     Args:
-        last: the episode-end flags of the flat arrays;
-        *episodes_arrays: the arrays to unsplit, of shape ``(n_episodes, max_episode_steps, ...)``.
+        mask: the mask of the grid, of shape ``(n_rows, n_envs)``, or ``None`` for a batch without a grid, whose
+            arrays are returned unchanged;
+        *arrays: the arrays to place.
 
     Returns:
-        Each unsplit array, of shape ``(n_steps, ...)``, or the array itself if a single one was given.
+        Each array, of shape ``(n_rows, n_envs, ...)``, zero on the inactive steps.
 
     """
+    if mask is not None:
+        backend = ArrayBackend.get_array_backend_from(mask)
+        device = backend.get_device(mask)
+        cells = backend.nonzero(mask, size=len(arrays[0]))
+        grids = list()
+        for array in arrays:
+            grid = backend.zeros(mask.shape[0] * mask.shape[1], *array.shape[1:], dtype=array.dtype, device=device)
+            grid[cells] = array
+            grids.append(grid.reshape(tuple(mask.shape) + tuple(array.shape[1:])))
+        arrays = grids
+    return tuple(arrays)
 
-    if last[:-1].sum().item() == 0:
-        return episodes_arrays if len(episodes_arrays) > 1 else episodes_arrays[0]
 
-    row_idx, colum_idx, _, _ = _get_episode_idx(last)
-    arrays = []
+def grid_to_batch(mask, n_steps, *grids):
+    """
+    Take the entries of the active steps of arrays placed on a grid of parallel environments, row by row. It never
+    synchronizes with the host.
 
-    for episode_array in episodes_arrays:
-        array = episode_array[row_idx, colum_idx]
-        arrays.append(array)
+    Args:
+        mask: the mask of the grid, of shape ``(n_rows, n_envs)``, or ``None`` for a batch without a grid, whose
+            arrays are returned unchanged;
+        n_steps (int): the number of active steps of ``mask``;
+        *grids: the arrays placed on the grid, of shape ``(n_rows, n_envs, ...)``.
 
+    Returns:
+        The entries of each array, of shape ``(n_steps, ...)``, or of the array itself if a single one was given.
+
+    """
+    arrays = list(grids)
+    if mask is not None:
+        backend = ArrayBackend.get_array_backend_from(mask)
+        cells = backend.nonzero(mask, size=n_steps)
+        arrays = [grid.reshape((-1,) + tuple(grid.shape[2:]))[cells] for grid in arrays]
     return arrays if len(arrays) > 1 else arrays[0]
 
 
-def episode_ends(last, n_episodes):
-    """
-    Find the final step of every episode, the last step of the arrays included. With the torch backend, it does not
-    synchronize with the host.
-
-    Args:
-        last: the episode-end flags;
-        n_episodes (int): the number of episodes.
-
-    Returns:
-        The indices of the final steps, in order.
-
-    """
-    backend = ArrayBackend.get_array_backend_from(last)
-
-    if backend.get_backend_name() == 'torch':
-        ends = torch.logical_or(last, torch.arange(len(last), device=last.device) == len(last) - 1)
-        indices = torch.nonzero_static(ends, size=n_episodes).squeeze(1)
-    else:
-        ends = backend.copy(last)
-        if len(ends) > 0:
-            ends[-1] = True
-        indices = backend.nonzero(ends)
-
-    return indices
-
-
-def _get_episode_idx(last, backend=None):
-    if backend is None:
-        backend = ArrayBackend.get_array_backend_from(last)
-
+def _get_episode_idx(last, backend):
     device = backend.get_device(last)
 
     last = backend.copy(last)

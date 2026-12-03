@@ -329,5 +329,5 @@ class GridHistoryState(MushroomBackendObject):
     def to_backend(self, backend, device=None):
         state = GridHistoryState(self._n_envs, backend, device)
         state._windows = {name: state._backend.convert_to_backend(self._backend, slot, device)
-                        for name, slot in self._windows.items()}
+                          for name, slot in self._windows.items()}
         return state

@@ -3,8 +3,10 @@ import torch
 from mushroom_rl.algorithms.actor_critic.deep_actor_critic import OnPolicyDeepAC
 from mushroom_rl.core import SequenceBatch
 from mushroom_rl.approximators.parametric import RecurrentTorchApproximator
+from mushroom_rl.utils.episodes import batch_to_grid, grid_to_batch
 from mushroom_rl.utils.minibatches import minibatch_generator
 from mushroom_rl.rl_utils.parameters import Parameter
+from mushroom_rl.rl_utils.value_functions import discounted_reverse_sum
 
 
 class PPO_BPTT(OnPolicyDeepAC):
@@ -129,16 +131,12 @@ class PPO_BPTT(OnPolicyDeepAC):
                   action_history=sequences.action_history)
             v_next = V(sequences.critic_next_state, sequences.next_policy_state, lengths=sequences.lengths,
                        action_history=sequences.next_action_history)
-            r, absorbing, last = sequences.reward, sequences.absorbing, sequences.last
-            gen_adv = torch.empty_like(v)
-            for rev_k in range(len(v)):
-                k = len(v) - rev_k - 1
-                if last[k] or rev_k == 0:
-                    gen_adv[k] = r[k] - v[k]
-                    if not absorbing[k]:
-                        gen_adv[k] += gamma * v_next[k]
-                else:
-                    gen_adv[k] = r[k] + gamma * v_next[k] - v[k] + gamma * lam * gen_adv[k + 1]
+            end, v_time, v_next, reward, absorbing = batch_to_grid(sequences.mask, sequences.last > 0, v, v_next,
+                                                                   sequences.reward, sequences.absorbing > 0)
+            end[-1].fill_(True)
+            delta = (reward - v_time + ~(end & absorbing) * gamma * v_next).to(v.dtype)
+            gen_adv = discounted_reverse_sum(delta, gamma * lam, end)
+            gen_adv = grid_to_batch(sequences.mask, len(v), gen_adv)
 
             return gen_adv + v, gen_adv
 
@@ -203,7 +201,8 @@ class PPO_BPTT(OnPolicyDeepAC):
         sequences = SequenceBatch(state, action, batch.reward, next_state, batch.absorbing, batch.last,
                                   action_history=action_history, next_action_history=next_action_history,
                                   policy_state=policy_state, next_policy_state=next_policy_state,
-                                  critic_state=critic_state, critic_next_state=critic_next_state, lengths=lengths.cpu())
+                                  critic_state=critic_state, critic_next_state=critic_next_state, mask=batch.mask,
+                                  lengths=lengths.cpu())
 
         return sequences, cls._pad_sequences(states_old, rows, valid)
 
