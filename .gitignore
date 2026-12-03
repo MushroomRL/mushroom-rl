@@ -17,3 +17,6 @@ logs/
 CLAUDE.md
 .claude/
 .thumbs/
+/.vscode
+/examples
+/sac_results*
