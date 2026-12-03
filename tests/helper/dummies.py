@@ -86,6 +86,25 @@ class ChainVecEnv(VectorizedEnvironment):
         return self._state.clone(), (action[:, 0] == 2).float(), (self._t >= 10) & env_mask, [{}] * self.info.n_envs
 
 
+class PointVecEnv(VectorizedEnvironment):
+    def __init__(self, n_envs, device):
+        super().__init__(MDPInfo(Box(-10., 10., shape=(2,)), Box(-1., 1., shape=(1,)), .99, 20, backend='torch',
+                                 device=device, n_envs=n_envs))
+        self._state = torch.zeros(n_envs, 2, device=device)
+
+    def reset_all(self, env_mask, state=None):
+        self._state[env_mask] = 2 * torch.rand(self.info.n_envs, 2, device=self._state.device)[env_mask] - 1
+        return self._state.clone(), [{}] * self.info.n_envs
+
+    def step_all(self, env_mask, action):
+        velocity = self._state[:, 1] + .1 * torch.clamp(action[:, 0], -1., 1.)
+        state = torch.stack([self._state[:, 0] + .1 * velocity, velocity], dim=1)
+        self._state = torch.where(env_mask[:, None], state, self._state)
+        reward = -torch.sum(self._state ** 2, dim=1)
+        absorbing = (torch.abs(self._state[:, 0]) > 1.05) & env_mask
+        return self._state.clone(), reward, absorbing, [{}] * self.info.n_envs
+
+
 class FixedQ:
     def __init__(self, table):
         self.table = table

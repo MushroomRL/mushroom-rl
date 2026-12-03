@@ -7,7 +7,7 @@ import torch.optim as optim
 import numpy as np
 import pytest
 
-from helper.dummies import FakeLogger
+from helper.dummies import FakeLogger, PointVecEnv
 from helper.cases import devices
 from helper.utils import TestUtils as tu
 
@@ -22,8 +22,8 @@ from mushroom_rl.rl_utils.parameters import Parameter
 from mushroom_rl.utils import TorchUtils
 
 
-def learn_a2c(logger=None, asymmetric=None, **extra_params):
-    mdp = InvertedPendulum(horizon=50)
+def learn_a2c(logger=None, asymmetric=None, mdp=None, budget=None, **extra_params):
+    mdp = InvertedPendulum(horizon=50) if mdp is None else mdp
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
@@ -61,7 +61,7 @@ def learn_a2c(logger=None, asymmetric=None, **extra_params):
         agent.set_logger(logger)
 
     core = Core(agent, mdp)
-    core.learn(n_episodes=10, n_episodes_per_fit=5)
+    core.learn(**(budget or dict(n_episodes=10, n_episodes_per_fit=5)))
 
     return agent
 
@@ -189,6 +189,13 @@ def test_a2c(device, tmpdir):
     tu.assert_recorded(w, 'test_a2c', device)
 
     tu.assert_save_load(agent, tmpdir / 'agent.msh', full_save=True)
+
+
+@pytest.mark.parametrize('device', devices())
+def test_a2c_vectorized(device):
+    agent = learn_a2c(mdp=PointVecEnv(4, device), budget=dict(n_steps=210, n_steps_per_fit=70), device=device)
+
+    tu.assert_recorded(agent.policy.get_weights(), 'test_a2c_vectorized', device)
 
 
 @pytest.mark.parametrize('device', devices())

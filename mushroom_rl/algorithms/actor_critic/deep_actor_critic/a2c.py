@@ -50,7 +50,6 @@ class A2C(DeepAC):
         self._add_logger_attr('_V', group='critic')
 
     def fit(self, dataset):
-        dataset = dataset.flatten()
         self._history_manager.update_preprocessors(dataset)
 
         batch = self._history_manager.parse_history(dataset)

@@ -80,7 +80,6 @@ class PPO_BPTT(OnPolicyDeepAC):
         self._add_logger_attr('_V', group='critic')
 
     def fit(self, dataset):
-        dataset = dataset.flatten()
         self._log_iteration_start()
 
         batch, state_old = self._parse_dataset(dataset, get_policy_state=True)
@@ -141,21 +140,10 @@ class PPO_BPTT(OnPolicyDeepAC):
             return gen_adv + v, gen_adv
 
     def _transform_to_sequences(self, batch, states_old):
-        n_steps = len(batch.state)
-
-        with torch.no_grad():
-            steps = torch.arange(n_steps, device=batch.last.device)
-            boundary = (batch.last.int() + batch.absorbing.int()) > 0
-            previous_boundary = torch.cummax(torch.where(boundary, steps, -1), dim=0).values
-            previous_boundary = torch.cat([previous_boundary.new_full((1,), -1), previous_boundary[:-1]])
-            begin = torch.maximum(steps - self._truncation_length + 1, previous_boundary + 1)
-            lengths = steps - begin + 1
-
-            offsets = torch.arange(self._truncation_length, device=steps.device)
-            rows = torch.clamp(begin[:, None] + offsets, max=n_steps - 1)
-            valid = offsets < lengths[:, None]
-
-            return self._gather_sequences(batch, states_old, rows, valid, begin, lengths)
+        if batch.is_vectorized:
+            return self._transform_grid_to_sequences(batch, states_old)
+        else:
+            return self._transform_stream_to_sequences(batch, states_old)
 
     def _update_policy(self, obs, pi_h, act, lengths, adv, old_log_p, prev_action):
         tensors = (obs, pi_h, act, lengths, adv, old_log_p) if not self._history_manager.uses_action \
@@ -180,6 +168,51 @@ class PPO_BPTT(OnPolicyDeepAC):
                 entropies.append(entropy.detach())
 
         return torch.stack(kls).mean(), torch.stack(entropies).mean()
+
+    def _transform_stream_to_sequences(self, batch, states_old):
+        n_steps = len(batch.state)
+
+        with torch.no_grad():
+            steps = torch.arange(n_steps, device=batch.last.device)
+            boundary = (batch.last.int() + batch.absorbing.int()) > 0
+            previous_boundary = torch.cummax(torch.where(boundary, steps, -1), dim=0).values
+            previous_boundary = torch.cat([previous_boundary.new_full((1,), -1), previous_boundary[:-1]])
+            begin = torch.maximum(steps - self._truncation_length + 1, previous_boundary + 1)
+            lengths = steps - begin + 1
+
+            offsets = torch.arange(self._truncation_length, device=steps.device)
+            rows = torch.clamp(begin[:, None] + offsets, max=n_steps - 1)
+            valid = offsets < lengths[:, None]
+
+            return self._gather_sequences(batch, states_old, rows, valid, begin, lengths)
+
+    def _transform_grid_to_sequences(self, batch, states_old):
+        mask = batch.mask
+        n_rows, n_envs = mask.shape
+        n_steps = len(batch.state)
+
+        with torch.no_grad():
+            boundary, = batch_to_grid(mask, (batch.last.int() + batch.absorbing.int()) > 0)
+            back = torch.zeros(n_rows, n_envs, dtype=torch.long, device=mask.device)
+            follows = torch.ones(n_rows, n_envs, dtype=torch.bool, device=mask.device)
+            for hop in range(1, min(self._truncation_length, n_rows)):
+                previous = torch.zeros_like(follows)
+                previous[hop:] = mask[:-hop] & ~boundary[:-hop]
+                follows = follows & previous
+                back += follows
+
+            cells = torch.nonzero_static(mask.flatten(), size=n_steps).squeeze(1)
+            row_of = torch.cumsum(mask.flatten().long(), dim=0) - 1
+            lengths = grid_to_batch(mask, n_steps, back) + 1
+            first = cells - (lengths - 1) * n_envs
+            begin = row_of[first]
+
+            offsets = torch.arange(self._truncation_length, device=mask.device)
+            sequence_cells = torch.clamp(first[:, None] + offsets * n_envs, max=n_rows * n_envs - 1)
+            rows = torch.clamp(row_of[sequence_cells], min=0)
+            valid = offsets < lengths[:, None]
+
+            return self._gather_sequences(batch, states_old, rows, valid, begin, lengths)
 
     @classmethod
     def _gather_sequences(cls, batch, states_old, rows, valid, begin, lengths):
