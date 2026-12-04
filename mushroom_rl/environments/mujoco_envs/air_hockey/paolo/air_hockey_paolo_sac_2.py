@@ -92,7 +92,7 @@ def experiment(n_epochs, n_steps, n_episodes_test, render=True, use_cuda=False, 
     for n in trange(n_epochs, leave=False):
         core.learn(n_steps=n_steps, n_steps_per_fit=1, quiet=True)
         logger.log_evaluation(n + 1, **evaluate(core, n_episodes_test))
-        if (n + 1) % 1 == 0:
+        if (n + 1) % 20 == 0:
             agent.save(f'sac_results_2/seed_{seed}/agent_{n + 1}.msh', full_save=True)
 
     if render:
@@ -113,5 +113,5 @@ def parse_args():
 if __name__ == '__main__':
     args = parse_args()
 
-    experiment(n_epochs=2, n_steps=2500, n_episodes_test=2, render=args.render, use_cuda=args.use_cuda,
+    experiment(n_epochs=200, n_steps=10000, n_episodes_test=25, render=args.render, use_cuda=args.use_cuda,
                seed=args.seed)
