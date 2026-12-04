@@ -17,6 +17,7 @@ from mushroom_rl.environments import Gymnasium, InvertedPendulum
 from mushroom_rl.policy import EpsGreedy, GaussianTorchPolicy
 from mushroom_rl.rl_utils.parameters import Parameter
 from mushroom_rl.rl_utils.preprocessors import MinMaxPreprocessor, StandardizationPreprocessor
+from mushroom_rl.rl_utils.replay_memory import ReplayMemory
 
 
 def test_minmax_save(tmpdir):
@@ -42,8 +43,7 @@ def test_minmax_save(tmpdir):
                                n_features=None
                                )
 
-    alg_params = dict(batch_size=5, initial_replay_size=10,
-                      max_replay_size=500, target_update_frequency=50)
+    alg_params = dict(batch_size=5, replay_memory=ReplayMemory(10, 500), target_update_frequency=50)
 
     agent = DQN(mdp.info, pi, approximator_params=approximator_params, **alg_params)
 

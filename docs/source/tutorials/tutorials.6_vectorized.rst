@@ -9,8 +9,8 @@ The vectorized interface
 ------------------------
 
 Such environments extend the ``VectorizedEnvironment`` interface instead of
-``Environment``. The constructor takes the usual ``MDPInfo`` together with the number of
-parallel copies ``n_envs``, and instead of the single-environment ``reset``, ``step`` and
+``Environment``. The constructor takes the usual ``MDPInfo``, whose ``n_envs`` field is the number of
+parallel copies, and instead of the single-environment ``reset``, ``step`` and
 ``render`` methods you implement their batched counterparts:
 
 - ``reset_all(env_mask, state=None)``: reset the selected environments to their initial
@@ -77,3 +77,7 @@ as before:
 
     core = Core(agent, env)
     core.learn(n_steps=30000, n_steps_per_fit=3000)
+
+In this case, the dataset is a :class:`~mushroom_rl.core.vectorized_dataset.VectorizedDataset`,
+which works exactly as a :class:`~mushroom_rl.core.dataset.Dataset`, except for the data fields,
+which are organized in a grid with one entry per environment, and a ``mask`` marking the active entries.

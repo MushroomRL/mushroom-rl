@@ -378,11 +378,13 @@ class ArrayBackend(object):
         raise NotImplementedError
 
     @staticmethod
-    def empty(shape, device=None):
+    def empty(shape, device=None, dtype=None):
         """
         Args:
             shape: shape of the array to create;
-            device (None): device the array should be allocated on. Only meaningful for :class:`TorchBackend`.
+            device (None): device the array should be allocated on. Only meaningful for :class:`TorchBackend`;
+            dtype: data type of the array, or ``None`` for the backend's default one. Ignored by
+                :class:`ListBackend`.
 
         Returns:
             A new, uninitialized array of the given ``shape``.
@@ -685,13 +687,15 @@ class ArrayBackend(object):
         raise NotImplementedError
 
     @staticmethod
-    def masked_select(array, mask):
+    def masked_select(array, mask, size=None):
         """
         Select the entries of an array marked by a boolean mask over its first axis.
 
         Args:
             array: an array of shape ``(N, ...)``;
-            mask: a boolean array of shape ``(N,)``.
+            mask: a boolean array of shape ``(N,)``;
+            size (int, None): the number of ``True`` entries in ``mask``, when known; with the torch backend, the
+                entries are then selected without synchronizing with the host.
 
         Returns:
             An array of shape ``(M, ...)``, with ``M`` equal to the number of ``True`` entries in ``mask``,
@@ -701,7 +705,7 @@ class ArrayBackend(object):
         raise NotImplementedError
 
     @staticmethod
-    def masked_assign(array, mask, values):
+    def masked_assign(array, mask, values, size=None):
         """
         Overwrite in place the entries of an array marked by a boolean mask over its first axis.
 
@@ -712,7 +716,9 @@ class ArrayBackend(object):
                 ``mask``, whose entries are written, in order, at the marked positions. The written entries
                 are independent of ``values`` (:class:`NumpyBackend`/:class:`TorchBackend` copy the underlying
                 numeric buffer; :class:`ListBackend` deep-copies each written element, since it can hold
-                nested/ragged Python containers).
+                nested/ragged Python containers);
+            size (int, None): the number of ``True`` entries in ``mask``, when known; with the torch backend, the
+                entries are then written without synchronizing with the host.
 
         """
         raise NotImplementedError
@@ -733,10 +739,12 @@ class ArrayBackend(object):
         raise NotImplementedError
 
     @staticmethod
-    def nonzero(array):
+    def nonzero(array, size=None):
         """
         Args:
-            array: an array.
+            array: an array;
+            size (int, None): the number of nonzero elements of ``array``, when known; with the torch backend, the
+                indices are then found without synchronizing with the host.
 
         Returns:
             The indices of the nonzero elements of the flattened ``array``, as a one-dimensional array.
@@ -1117,8 +1125,8 @@ class NumpyBackend(ArrayBackend):
         return np.dtype(dtype)
 
     @staticmethod
-    def empty(shape, device=None):
-        return np.empty(shape)
+    def empty(shape, device=None, dtype=None):
+        return np.empty(shape, dtype=dtype)
 
     @classmethod
     def full(cls, shape, value, device=None):
@@ -1209,17 +1217,14 @@ class NumpyBackend(ArrayBackend):
 
     @staticmethod
     def pack_padded_sequence(array, mask):
-        shape = array.shape
-
-        new_shape = (shape[0] * shape[1],) + shape[2:]
-        return array.reshape(new_shape, order='F')[mask.flatten(order='F')]
+        return np.swapaxes(array, 0, 1)[np.swapaxes(mask, 0, 1)]
 
     @staticmethod
-    def masked_select(array, mask):
+    def masked_select(array, mask, size=None):
         return array[mask]
 
     @staticmethod
-    def masked_assign(array, mask, values):
+    def masked_assign(array, mask, values, size=None):
         array[mask] = values
 
     @staticmethod
@@ -1231,7 +1236,7 @@ class NumpyBackend(ArrayBackend):
             return np.where(cond, x, y)
 
     @staticmethod
-    def nonzero(array):
+    def nonzero(array, size=None):
         return np.flatnonzero(array)
 
     @staticmethod
@@ -1417,9 +1422,9 @@ class TorchBackend(ArrayBackend):
         return cls._DTYPE_MAP[np.dtype(dtype)]
 
     @classmethod
-    def empty(cls, shape, device=None):
+    def empty(cls, shape, device=None, dtype=None):
         device = cls.check_device(device)
-        return torch.empty(shape, device=device)
+        return torch.empty(shape, dtype=dtype, device=device)
 
     @classmethod
     def full(cls, shape, value, device=None):
@@ -1512,19 +1517,20 @@ class TorchBackend(ArrayBackend):
 
     @staticmethod
     def pack_padded_sequence(array, mask):
-        shape = array.shape
-
-        new_shape = (shape[0]*shape[1], ) + shape[2:]
-
-        return array.transpose(0, 1).reshape(new_shape)[mask.transpose(0, 1).flatten()]
+        return array.transpose(0, 1)[mask.transpose(0, 1)]
 
     @staticmethod
-    def masked_select(array, mask):
-        return array[mask]
+    def masked_select(array, mask, size=None):
+        if size is None:
+            return array[mask]
+        return array[TorchBackend.nonzero(mask, size=size)]
 
     @staticmethod
-    def masked_assign(array, mask, values):
-        array[mask] = values
+    def masked_assign(array, mask, values, size=None):
+        if size is None:
+            array[mask] = values
+        else:
+            array[TorchBackend.nonzero(mask, size=size)] = values
 
     @staticmethod
     def where(cond, x=None, y=None):
@@ -1535,8 +1541,10 @@ class TorchBackend(ArrayBackend):
             return torch.where(cond, x, y)
 
     @staticmethod
-    def nonzero(array):
-        return torch.nonzero(array.flatten()).squeeze(1)
+    def nonzero(array, size=None):
+        flat = array.flatten()
+        indices = torch.nonzero(flat) if size is None else torch.nonzero_static(flat, size=size)
+        return indices.squeeze(1)
 
     @staticmethod
     def abs(array):
@@ -1693,7 +1701,7 @@ class ListBackend(ArrayBackend):
         return dtype
 
     @staticmethod
-    def empty(shape, device=None):
+    def empty(shape, device=None, dtype=None):
         if len(shape) == 0:
             return None
         return [ListBackend.empty(shape[1:]) for _ in range(shape[0])]
@@ -1804,11 +1812,11 @@ class ListBackend(ArrayBackend):
         return [array[s][e] for e in range(n_envs) for s in range(n_steps) if mask[s, e]]
 
     @staticmethod
-    def masked_select(array, mask):
+    def masked_select(array, mask, size=None):
         return [array[int(i)] for i in NumpyBackend.nonzero(mask)]
 
     @staticmethod
-    def masked_assign(array, mask, values):
+    def masked_assign(array, mask, values, size=None):
         for j, i in enumerate(NumpyBackend.nonzero(mask)):
             array[int(i)] = copy.deepcopy(values[j])
 
@@ -1817,7 +1825,7 @@ class ListBackend(ArrayBackend):
         return NumpyBackend.where(cond, x, y)
 
     @staticmethod
-    def nonzero(array):
+    def nonzero(array, size=None):
         return NumpyBackend.nonzero(array)
 
     @staticmethod

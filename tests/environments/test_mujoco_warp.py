@@ -17,7 +17,7 @@ def test_interface():
     mdp = Environment.make('HopperWarp', num_envs=2, use_graph_capture=False)
 
     assert isinstance(mdp, HopperWarp)
-    assert mdp.number == 2
+    assert mdp.info.n_envs == 2
 
     torch.manual_seed(1)
     num_envs = 4

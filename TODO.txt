@@ -13,9 +13,11 @@ For Mushroom 2.1:
     * mushroom-wide graph capture (CUDA graphs / torch.compile) of the training steps: static parameter and input
       buffers, capturable optimizers, no host syncs or Python branching inside the captured region. TorchEnsemble
       (stacked parameters as the single source of truth, one shared optimizer) is the first capture-ready piece;
-      PPO_BPTT's sequence transform and SequenceReplayMemory.get are vectorized. Known syncs left: the replay candidate
-      sampling (`stored[~cut]` / `idxs[~mask]` + `randint(len)`), PPO_BPTT's own compute_gae loop, and the copy of the
-      sequence lengths to the CPU that pack_padded_sequence requires (inherent)
+      PPO_BPTT's sequence transform and SequenceReplayMemory.get are vectorized. The whole fit of A2C, PPO and RudinPPO
+      captures with capturable optimizers and no logger (2026-12-03). Known syncs left: the replay candidate sampling
+      (`stored[~cut]` / `idxs[~mask]` + `randint(len)`), TRPO's `.item()` reads (loss, line search, conjugate
+      gradient), and the copy of the sequence lengths to the CPU that pack_padded_sequence requires (kept: the
+      sync-free padded alternatives measured 1.3-10x slower at hidden sizes 64-256, 2026-12-02)
     * make utils/angles.py backend-agnostic and drop utils/isaac_sim/torch_maths.wrap_to_pi (used by the Isaac
       quadruped commands)
     * Improve the HistoryManager:
@@ -34,9 +36,13 @@ For Mushroom 2.1:
         - drop the stored next_state column, at least on CircularDataset: resolve the next state from the state
           column and keep only boundary rows (episode and segment ends) in a side buffer. Saves storage between
           fits, not peak; worth it only when boundaries are rare (negative at horizon 1)
+        - analyse sync-free sampling with n-step returns: the excluded anchors depend on the stored episode flags,
+          so `get` builds the mask over every cell and selects the valid ones, one sync per call (the same holds for
+          a buffer whose rows have gaps). Options: a device-side draw (cumulative sum of the valid flags and
+          searchsorted on a device-side count), a mask kept up to date after each write as the prioritized memory
+          does. Adopt only if measured faster
     * Save/load keeps shared references: an object reachable from two attributes of one save is loaded back as a
-      single object, not two copies. Then drop the manual re-links of the replay memory history manager in
-      OffPolicyDeepAC._post_load and AbstractDQN._post_load
+      single object, not two copies.
     * handle ExtraInfo correctly in ReplayMemory
       - currently ignored in circular-buffer phase; info is never read back during sampling
     * vectorized env rendering
@@ -54,3 +60,5 @@ For Mushroom 2.1:
     * Batched diff for approximators and diff_log for policies
       - `diff` is single-sample (batches > 1 raise), so `diff_log` is too, and `PolicyGradient._d_log_pi` loops
         over the steps; a batched `diff` returning `(n, P, *output_shape)` would remove that loop
+    * Investigate if it makes sense to make TRPO sync-free
+      - syncs per fit: `loss.item()` for prev_loss, the conjugate gradient early exit, the line search early exit

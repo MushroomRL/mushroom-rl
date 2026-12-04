@@ -5,7 +5,7 @@ import torch
 from helper.cases import needs_cuda
 from helper.dummies import DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import Core, Dataset, MDPInfo, VectorizedEnvironment
+from mushroom_rl.core import AgentInfo, Core, Dataset, MDPInfo, VectorizedEnvironment
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.dataset_info import DatasetInfo
 from mushroom_rl.core.extra_info import ExtraInfo
@@ -14,7 +14,7 @@ from mushroom_rl.environments import GridWorld
 from mushroom_rl.rl_utils.parameters import Parameter
 from mushroom_rl.policy import EpsGreedy, StatefulPolicy
 
-from mushroom_rl.core._impl.layout import StreamLayout, CodedLayout
+from mushroom_rl.core._impl.layout import CodedLayout, EpisodeLayout, StreamLayout
 from mushroom_rl.core._impl.history_state import HistoryState
 
 
@@ -35,6 +35,7 @@ def test_dataset():
     dataset = generate_dataset(mdp, 10)
 
     assert dataset.n_episodes == 10
+    assert dataset.n_absorbing_episodes == 10
 
     J = dataset.compute_J(mdp.info.gamma)
     J_test = np.load('tests/core/data/test_dataset.npy')
@@ -50,6 +51,8 @@ def test_dataset():
 
     L = dataset_ep.episodes_length
     assert np.allclose(L, L_test[:3])
+    with pytest.raises(IndexError):
+        dataset.select_first_episodes(11)
 
     samples = dataset.select_random_samples(2)
     s, a, r, ss, ab, last = samples.parse()
@@ -99,6 +102,9 @@ def test_from_array_backends():
     assert new_numpy_dataset.n_episodes == dataset.n_episodes
     assert new_list_dataset.n_episodes == dataset.n_episodes
     assert new_torch_dataset.n_episodes == dataset.n_episodes
+    assert new_numpy_dataset.n_absorbing_episodes == dataset.n_absorbing_episodes
+    assert new_list_dataset.n_absorbing_episodes == dataset.n_absorbing_episodes
+    assert new_torch_dataset.n_absorbing_episodes == dataset.n_absorbing_episodes
 
     for array_1, array_2 in zip(parsed, new_numpy_dataset.parse()):
         assert np.array_equal(array_1, array_2)
@@ -194,6 +200,7 @@ def test_compute_j_incomplete():
     assert np.array_equal(dataset.compute_J(skip_incomplete=False), np.array([3.0, 3.0]))
     assert np.array_equal(dataset.undiscounted_return, np.array([3.0]))
     assert dataset.n_episodes == 1
+    assert dataset.n_absorbing_episodes == 0
     assert np.array_equal(dataset.episodes_length, np.array([3]))
     assert dataset.compute_metrics() == dict(min_J=3.0, max_J=3.0, mean_J=3.0, median_J=3.0, n_episodes=1)
 
@@ -466,6 +473,16 @@ def test_capacity():
         info.parse(to='jax')
 
 
+def test_generate():
+    mdp_info = MDPInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10, n_envs=2)
+    agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
+    dataset = Dataset.generate(mdp_info, agent_info, n_steps=4)
+    dataset.append((np.array([1.]), np.zeros(1), 1., np.array([1.5]), False, True), {})
+
+    assert type(dataset) is Dataset and len(dataset) == 1
+    assert np.array_equal(dataset.state, np.array([[1.]])) and np.array_equal(dataset.last, np.array([True]))
+
+
 def test_to_backend():
     extras = ExtraInfo(1, 'torch')
     extras.append_step({'x': torch.tensor(1.)})
@@ -554,6 +571,13 @@ def test_layout_edges():
         assert len(empty.get_init_states()) == 0
         assert len(empty.last_or_boundary) == 0
 
+        empty.clear()
+
+        assert len(empty) == 0 and empty._layout.first == EpisodeLayout.Boundary.FRESH
+
+    with pytest.raises(NotImplementedError):
+        len(EpisodeLayout('numpy'))
+
     strided = coded[::2]
 
     assert isinstance(coded._layout, CodedLayout)
@@ -624,19 +648,19 @@ def test_history_state_cross_device():
 class CudaCountingVecEnv(VectorizedEnvironment):
     def __init__(self):
         super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100,
-                                 backend='torch', device='cuda'), 3)
+                                 backend='torch', device='cuda', n_envs=3))
         self._s = torch.zeros(3, 1, device='cuda')
         self._t = torch.zeros(3, device='cuda')
 
     def reset_all(self, env_mask, state=None):
         self._s[env_mask] = 100. * (1 + torch.arange(3, device='cuda')[env_mask, None].float())
         self._t[env_mask] = 0
-        return self._s.clone(), [{}] * 3
+        return self._s.clone(), {}
 
     def step_all(self, env_mask, action):
         self._s[env_mask] += 1
         self._t[env_mask] += 1
-        return self._s.clone(), torch.ones(3, device='cuda'), (self._t >= 4) & env_mask, [{}] * 3
+        return self._s.clone(), torch.ones(3, device='cuda'), (self._t >= 4) & env_mask, {}
 
 
 class StateTrackingPolicy(StatefulPolicy):
@@ -695,16 +719,16 @@ def test_integer_index():
 
 class StaggeredCountingVecEnv(VectorizedEnvironment):
     def __init__(self):
-        super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100), 3)
+        super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100, n_envs=3))
         self._s = np.zeros((3, 1))
         self._t = np.zeros(3)
 
     def reset_all(self, env_mask, state=None):
         self._s[env_mask] = 100. * (1 + np.arange(3)[env_mask, None])
         self._t[env_mask] = 0
-        return self._s.copy(), [{}] * 3
+        return self._s.copy(), {}
 
     def step_all(self, env_mask, action):
         self._s[env_mask] += 1
         self._t[env_mask] += 1
-        return self._s.copy(), np.ones(3), (self._t >= 3 + np.arange(3)) & env_mask, [{}] * 3
+        return self._s.copy(), np.ones(3), (self._t >= 3 + np.arange(3)) & env_mask, {}

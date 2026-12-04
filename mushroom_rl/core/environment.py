@@ -8,7 +8,8 @@ class MDPInfo(MushroomBackendObject):
     This class is used to store the information of the environment.
 
     """
-    def __init__(self, observation_space, action_space, gamma, horizon, dt=1e-1, backend='numpy', device=None):
+    def __init__(self, observation_space, action_space, gamma, horizon, dt=1e-1, backend='numpy', device=None,
+                 n_envs=1):
         """
         Constructor.
 
@@ -19,7 +20,8 @@ class MDPInfo(MushroomBackendObject):
              horizon (int): the horizon;
              dt (float, 1e-1): the control timestep of the environment;
              backend (str, 'numpy'): the type of data library used to generate state and actions;
-             device (str, None): device the environment data is stored on, only allowed with the torch backend.
+             device (str, None): device the environment data is stored on, only allowed with the torch backend;
+             n_envs (int, 1): number of parallel copies of the environment.
 
         Raises:
             ValueError: if ``device`` is not ``None`` and the backend does not support devices.
@@ -32,13 +34,15 @@ class MDPInfo(MushroomBackendObject):
         self.gamma = gamma
         self.horizon = horizon
         self.dt = dt
+        self.n_envs = n_envs
 
         self._add_save_attr(
             observation_space='mushroom',
             action_space='mushroom',
             gamma='primitive',
             horizon='primitive',
-            dt='primitive'
+            dt='primitive',
+            n_envs='primitive'
         )
 
     @property

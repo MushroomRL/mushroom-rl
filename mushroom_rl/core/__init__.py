@@ -12,6 +12,7 @@ from .dataset import Dataset
 from .vectorized_dataset import VectorizedDataset
 from .dataset_info import DatasetInfo
 from .extra_info import ExtraInfo
+from .info_batch import InfoBatch
 from .logger import Logger
 
 import mushroom_rl.environments  # noqa: F401
@@ -26,6 +27,6 @@ __all__ = [
     'Core',
     'Batch', 'PrioritizedBatch', 'SequenceBatch',
     'Dataset', 'VectorizedDataset',
-    'DatasetInfo', 'ExtraInfo',
+    'DatasetInfo', 'ExtraInfo', 'InfoBatch',
     'Logger',
 ]

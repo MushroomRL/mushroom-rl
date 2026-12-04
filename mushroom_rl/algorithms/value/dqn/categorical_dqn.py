@@ -125,7 +125,7 @@ class CategoricalDQN(AbstractCategoricalDQN):
     def _compute_target(self, reward, next_state, absorbing):
         q_next = self.target_approximator.predict(next_state, **self._predict_params)
         a_max = torch.argmax(q_next, 1).unsqueeze(1)
-        gamma = self.mdp_info.gamma * ~absorbing
+        gamma = self.mdp_info.gamma ** self._n_steps_return * ~absorbing
         p_next = self.target_approximator.predict(next_state, a_max, get_distribution=True,
                                                   **self._predict_params)
 

@@ -164,7 +164,7 @@ class Window(QSplitter):
 
     def deactivate(self, item):
         """
-        Deactivate the plots and DataBuffers connected to the given item
+        Deactivate the plots and PlotBuffers connected to the given item
 
         Args:
              item (QTreeWidgetItem): ``QTreeWidgetItem`` that represents the

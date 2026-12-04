@@ -41,6 +41,7 @@ class ClassicAC(Agent):
         self._add_logger_attr(_alpha_theta='theta', _alpha_v='v', group='alpha')
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         for step in dataset:
             s, a, r, ss, absorbing, _ = step
 

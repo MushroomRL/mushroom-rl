@@ -76,15 +76,14 @@ class DatasetInfo(MushroomObject):
                            self.action_dtype, self.policy_state_shape)
 
     @staticmethod
-    def create_dataset_info(mdp_info, agent_info, n_envs=1):
+    def create_dataset_info(mdp_info, agent_info):
         """
         Build the dataset info for on-policy collection: the environment data uses ``mdp_info.backend_name`` (forced
         to ``'list'`` for infinite-horizon MDPs) and the agent data uses ``agent_info.backend_name``.
 
         Args:
             mdp_info (MDPInfo): information about the MDP;
-            agent_info (AgentInfo): information about the agent;
-            n_envs (int, 1): number of parallel environments.
+            agent_info (AgentInfo): information about the agent.
 
         Returns:
             The dataset info.
@@ -107,7 +106,8 @@ class DatasetInfo(MushroomObject):
         agent_device = agent_info.device
 
         return DatasetInfo(env_backend_name, agent_info.backend_name, env_device, agent_device, horizon, gamma,
-                           state_shape, state_dtype, action_shape, action_dtype, policy_state_shape, n_envs=n_envs)
+                           state_shape, state_dtype, action_shape, action_dtype, policy_state_shape,
+                           n_envs=mdp_info.n_envs)
 
     @staticmethod
     def create_replay_memory_info(mdp_info, agent_info, store_policy_state=True):
@@ -136,7 +136,7 @@ class DatasetInfo(MushroomObject):
         policy_state_shape = agent_info.policy_state_shape if store_policy_state else None
 
         return DatasetInfo(backend_name, backend_name, device, device, horizon, gamma, state_shape, state_dtype,
-                           action_shape, action_dtype, policy_state_shape)
+                           action_shape, action_dtype, policy_state_shape, n_envs=mdp_info.n_envs)
 
     @property
     def env_backend(self):

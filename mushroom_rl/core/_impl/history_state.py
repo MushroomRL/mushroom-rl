@@ -236,12 +236,34 @@ class GridHistoryState(MushroomBackendObject):
         super().__init__(backend, device)
 
         self._n_envs = n_envs
-        self._slots = dict()
+        self._windows = dict()
 
         self._add_save_attr(
             _n_envs='primitive',
-            _slots=self._backend.get_container_serialization()
+            _windows=self._backend.get_container_serialization()
         )
+
+    def __len__(self):
+        """
+        Returns:
+            The number of history streams with retained entries.
+
+        """
+        return len(self._windows)
+
+    def windows(self, name):
+        """
+        Get the retained entries of one stream.
+
+        Args:
+            name (str): a stream name.
+
+        Returns:
+            The entries preceding the first row of every environment, of shape ``(n_envs, reach, ...)``, oldest first,
+            or ``None`` when the stream has no retained entry.
+
+        """
+        return self._windows.get(name)
 
     def reset(self, history_context, leftover, mask_backend):
         """
@@ -255,14 +277,14 @@ class GridHistoryState(MushroomBackendObject):
             mask_backend (ArrayBackend): the backend of ``leftover``.
 
         """
-        self._slots = dict()
+        self._windows = dict()
         if history_context is not None:
             leftover = self._backend.convert_mask(leftover[:self._n_envs], backend=mask_backend, device=self._device)
             for name, before_next in history_context.before_next.items():
                 before_next = before_next[:self._n_envs]
                 before_last = history_context.before_last[name][:self._n_envs]
                 shape = (self._n_envs,) + (1,) * (len(before_next.shape) - 1)
-                self._slots[name] = self._backend.where(leftover.reshape(shape), before_last, before_next)
+                self._windows[name] = self._backend.where(leftover.reshape(shape), before_last, before_next)
 
     def emit(self, positions, envs, is_episode_start, positions_backend):
         """
@@ -278,12 +300,12 @@ class GridHistoryState(MushroomBackendObject):
             The :class:`HistoryState` of the flat dataset, empty when no window is retained.
 
         """
-        if len(self._slots) > 0:
+        if len(self._windows) > 0:
             positions = self._backend.convert_to_backend(positions_backend, positions, self._device)
             envs = self._backend.convert_to_backend(positions_backend, envs, self._device)
             keep = self._backend.convert_to_backend(positions_backend, ~is_episode_start, self._device)
             positions, envs = positions[keep], envs[keep]
-            windows = {name: slot[envs] for name, slot in self._slots.items()}
+            windows = {name: slot[envs] for name, slot in self._windows.items()}
             return HistoryState(self.backend_name, self._device, positions, windows)
         return HistoryState(self.backend_name, self._device)
 
@@ -301,11 +323,11 @@ class GridHistoryState(MushroomBackendObject):
             This object.
 
         """
-        self._slots = dict()
+        self._windows = dict()
         return self
 
     def to_backend(self, backend, device=None):
         state = GridHistoryState(self._n_envs, backend, device)
-        state._slots = {name: state._backend.convert_to_backend(self._backend, slot, device)
-                        for name, slot in self._slots.items()}
+        state._windows = {name: state._backend.convert_to_backend(self._backend, slot, device)
+                          for name, slot in self._windows.items()}
         return state

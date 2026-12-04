@@ -157,7 +157,7 @@ class RecurrentTorchEnsemble(Ensemble):
         Set the learning rate of the optimizer of all models in the ensemble.
 
         Args:
-            lr (float): the new learning rate.
+            lr (float, torch.Tensor): the new learning rate.
 
         """
         for m in self._models:

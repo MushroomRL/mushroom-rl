@@ -209,7 +209,7 @@ def test_abstract():
              lambda: container.get_view(0), container.column, lambda: container.n_episodes(0),
              lambda: container.data, lambda: container.n_columns, lambda: container.n_envs,
              lambda: container.capacity, lambda: Plain._allocate(None, None, None, None),
-             lambda: Plain._from_array_impl(None, None)]
+             lambda: Plain._from_array_impl(None, None, None)]
 
     assert Plain not in Container._by_backend.values()
     for call in calls:

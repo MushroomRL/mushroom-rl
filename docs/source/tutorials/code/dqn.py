@@ -8,6 +8,7 @@ from mushroom_rl.core import Core
 from mushroom_rl.environments import Atari
 from mushroom_rl.policy import EpsGreedy
 from mushroom_rl.rl_utils.parameters import LinearParameter, Parameter
+from mushroom_rl.rl_utils.replay_memory import ReplayMemory
 
 
 def print_epoch(epoch):
@@ -68,9 +69,7 @@ approximator = TorchApproximator
 algorithm_params = dict(
     batch_size=32,
     target_update_frequency=target_update_frequency // train_frequency,
-    replay_memory=None,
-    initial_replay_size=initial_replay_size,
-    max_replay_size=max_replay_size,
+    replay_memory=ReplayMemory(initial_replay_size, max_replay_size),
     history_length=history_length
 )
 

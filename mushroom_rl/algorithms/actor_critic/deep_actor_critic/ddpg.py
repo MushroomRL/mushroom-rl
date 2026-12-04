@@ -65,8 +65,8 @@ class DDPG(OffPolicyDeepAC):
         self._policy_delay = Parameter.make(policy_delay, backend='torch', device=device)
         self._fit_count = 0
 
-        self._replay_memory = ReplayMemory(mdp_info, self.info, initial_replay_size, max_replay_size,
-                                           history_manager=self.history_manager)
+        self._replay_memory = ReplayMemory(initial_replay_size, max_replay_size)
+        self._replay_memory.bind(mdp_info, self.info, self.history_manager)
 
         self._add_save_attr(
             _critic_fit_params='pickle',

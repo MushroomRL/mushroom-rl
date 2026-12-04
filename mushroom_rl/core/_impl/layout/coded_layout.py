@@ -1,53 +1,30 @@
 from mushroom_rl.core.array_backend import ArrayBackend
 
 from ..containers import Container
-from .episode_layout import EpisodeLayout
+from .flat_layout import FlatLayout
 
 
-class CodedLayout(EpisodeLayout):
+class CodedLayout(FlatLayout):
     """
     Class for the row structure of a dataset storing the boundary code of every row.
 
     """
-    def __init__(self, backend, shape=(), device=None, n_envs=None):
-        """
-        Constructor. Builds an empty layout.
-
-        Args:
-            backend (str): the array backend;
-            shape (tuple, ()): the shape of the boundary column, capacity included;
-            device (str, None): the device;
-            n_envs (int, None): the number of parallel environments of each row, or ``None``.
-
-        """
-        super().__init__(backend, shape, device, n_envs)
-        self._boundary = Container.create(backend, [shape], [self.dtype], device, n_envs)
-
-        self._add_save_attr(
-            _boundary='mushroom'
-        )
-
     def __len__(self):
         return len(self._boundary)
 
-    def append(self, value=None):
+    def append(self):
         """
-        Append one row.
-
-        Args:
-            value (None): its boundary code; by default the first-row code on an empty layout and ``NONE`` otherwise.
+        Append one row: the first-row code on an empty layout and ``NONE`` otherwise.
 
         """
-        if value is None:
-            value = self._first if len(self) == 0 else int(self.Boundary.NONE)
-        self._boundary.append(value)
+        self._boundary.append(self._first if len(self) == 0 else int(self.Boundary.NONE))
 
     def append_rows(self, other):
         """
         Append the rows of another layout with their boundary codes.
 
         Args:
-            other (EpisodeLayout): the layout to append.
+            other (FlatLayout): the layout to append.
 
         Returns:
             This layout.
@@ -56,19 +33,6 @@ class CodedLayout(EpisodeLayout):
         if len(other) > 0:
             self._boundary.append_batch(other._rows())
         return self
-
-    def join_rows(self, other):
-        """
-        Join the rows of this layout and of another one, without pairing their episodes.
-
-        Returns:
-            A layout with the rows of this layout followed by the rows of ``other``, with their boundary codes.
-
-        """
-        result = CodedLayout.from_container(self._boundary + other._rows(), self.backend_name,
-                                            self._resized(len(self) + len(other)), self._device, self._n_envs)
-        result._n_joins = self._n_joins + other._n_joins
-        return result
 
     def reserve(self, capacity):
         """
@@ -79,16 +43,6 @@ class CodedLayout(EpisodeLayout):
 
         """
         self._boundary.reserve(capacity)
-
-    def compact(self, start):
-        """
-        Keep the rows from ``start`` on, moved to the front.
-
-        Args:
-            start (int): the first row kept.
-
-        """
-        self._boundary.compact(start)
 
     def view(self, index):
         """
@@ -101,17 +55,8 @@ class CodedLayout(EpisodeLayout):
             A layout with a copy of the selected rows and their boundary codes.
 
         """
-        return CodedLayout.from_container(self._boundary.get_view(index, copy=True),
-                                          self.backend_name, self._shape, self._device,
-                                          self._n_envs)
-
-    def column(self):
-        """
-        Returns:
-            The stored boundary codes.
-
-        """
-        return self._boundary.column()
+        return CodedLayout.from_container(self._boundary.get_view(index, copy=True), self.backend_name, self._shape,
+                                          self._device)
 
     def array(self):
         """
@@ -176,33 +121,13 @@ class CodedLayout(EpisodeLayout):
         boundary = self.array()
         return (boundary & int(self.Boundary.FRESH) > 0) | ((boundary & int(self.Boundary.BREAK) == 0) & after_last)
 
-    def continues(self, last):
+    def breaks(self):
         """
-        Find the rows that continue the episode of the previous row.
-
-        Args:
-            last: the ``last`` flags of the rows.
-
         Returns:
-            For every row but the first, whether it continues the episode of the previous row.
+            Whether each row does not follow the previous row.
 
         """
-        return (self.array()[1:] & int(self.Boundary.BREAK) == 0) & ~(last[:-1] > 0)
-
-    def has_inner_break(self, last):
-        """
-        Check whether an open episode is followed by a row that does not continue it.
-
-        Args:
-            last: the ``last`` flags of the rows.
-
-        Returns:
-            Whether a row after the first breaks from a previous row whose episode is open.
-
-        """
-        if len(self) <= 1:
-            return False
-        return bool(((self.array()[1:] > 0) & ~(last[:-1] > 0)).any())
+        return self.array() & int(self.Boundary.BREAK) > 0
 
     def glue(self, last):
         """
@@ -289,10 +214,12 @@ class CodedLayout(EpisodeLayout):
         """
         target = ArrayBackend.get_array_backend(backend)
         column = target.zeros(len(self), dtype=target.to_backend_dtype('int8'), device=device)
-        column[:] = ArrayBackend.convert(self._boundary.column(), to=backend,
-                                         backend=self._backend, device=device)
-        layout = CodedLayout.from_array(column, backend, device)
-        return self._converted_state(layout, backend, device)
+        if len(self) > 0:
+            column[:] = ArrayBackend.convert(self._boundary.column(), to=backend, backend=self._backend, device=device)
+        container = Container.from_array([column], device=device, backend=backend)
+        shape = (len(self),) if backend != 'list' else ()
+        layout = CodedLayout.from_container(container, backend, shape=shape, device=device)
+        return self._convert_state(layout, backend, device)
 
     @classmethod
     def from_array(cls, boundary, backend, device=None, open_heads=None, open_tails=None):
@@ -319,7 +246,7 @@ class CodedLayout(EpisodeLayout):
         return layout
 
     @classmethod
-    def from_container(cls, container, backend, shape=(), device=None, n_envs=None):
+    def from_container(cls, container, backend, shape=(), device=None):
         """
         Build a layout holding the boundary codes of a container.
 
@@ -327,15 +254,14 @@ class CodedLayout(EpisodeLayout):
             container (Container): the single-column container of the boundary codes;
             backend (str): the array backend of ``container``;
             shape (tuple, ()): the shape of the boundary column, capacity included;
-            device (str, None): the device of ``container``;
-            n_envs (int, None): the number of parallel environments of each row, or ``None``.
+            device (str, None): the device of ``container``.
 
         Returns:
             The layout.
 
         """
         layout = cls.__new__(cls)
-        EpisodeLayout.__init__(layout, backend, shape, device, n_envs)
+        FlatLayout.__init__(layout, backend, shape, device)
         layout._boundary = container
         layout._add_save_attr(_boundary='mushroom')
         return layout
@@ -349,8 +275,7 @@ class CodedLayout(EpisodeLayout):
     def _joined(self, other, stitched, glued, last):
         n = len(self)
         return CodedLayout.from_container(self._boundary + other._rows(), self.backend_name,
-                                          self._resized(n + len(other)), self._device,
-                                          self._n_envs)._marked(n, stitched, glued)
+                                          self._resized(n + len(other)), self._device)._marked(n, stitched, glued)
 
     def _marked(self, n, stitched, glued):
         self._mark_join(self._boundary, n, stitched, glued)

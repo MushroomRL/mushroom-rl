@@ -135,8 +135,9 @@ class ListContainer(Container, backend='list'):
         return cls(len(shapes), n_envs=n_envs)
 
     @classmethod
-    def _from_array_impl(cls, arrays, device):
+    def _from_array_impl(cls, arrays, device, n_envs):
         dataset = cls.create_new_instance()
+        dataset._n_envs = n_envs
 
         dataset._columns = [list(array) for array in arrays]
 

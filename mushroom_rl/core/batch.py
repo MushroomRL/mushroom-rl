@@ -30,6 +30,7 @@ class Batch:
     next_policy_state: Any = None
     critic_state: Any = None
     critic_next_state: Any = None
+    mask: Any = None
 
     def __post_init__(self):
         if self.critic_state is None:
@@ -86,6 +87,14 @@ class Batch:
 
         """
         return () if self.policy_state is None else (self.policy_state, self.next_policy_state)
+
+    @property
+    def is_vectorized(self):
+        """
+        Whether the batch holds the active steps of a grid of parallel environments, row by row, with its ``mask``.
+
+        """
+        return self.mask is not None
 
 
 @batch_dataclass

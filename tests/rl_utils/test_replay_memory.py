@@ -4,6 +4,7 @@ import torch
 
 from helper.arrays import assert_backend, make_array, to_numpy
 from helper.cases import backend_devices
+from helper.utils import TestUtils
 from mushroom_rl.core import MDPInfo, AgentInfo, Dataset
 from mushroom_rl.core.dataset_info import DatasetInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
@@ -16,10 +17,10 @@ from mushroom_rl.utils import TorchUtils
 from mushroom_rl.utils.priority_sampler import PrioritySampler, SumTree, PrefixSumSampler
 
 
-def make_mdp_info(obs_shape, act_shape, backend='numpy', gamma=0.99):
+def make_mdp_info(obs_shape, act_shape, backend='numpy', gamma=0.99, n_envs=1):
     obs_space = Box(np.full(obs_shape, -1.0), np.full(obs_shape, 1.0), obs_shape)
     act_space = Box(np.full(act_shape, -1.0), np.full(act_shape, 1.0), act_shape)
-    return MDPInfo(obs_space, act_space, gamma=gamma, horizon=100, backend=backend)
+    return MDPInfo(obs_space, act_space, gamma=gamma, horizon=100, backend=backend, n_envs=n_envs)
 
 
 def make_agent_info(policy_state_shape=None, backend='numpy'):
@@ -56,8 +57,9 @@ def prioritized_cases():
             if not (impl is SumTree and case.id == 'torch-cuda')]
 
 
-def make_scalar_mdp_info():
-    return MDPInfo(Box(np.full(1, -1000.), np.full(1, 1000.), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.5, 100)
+def make_scalar_mdp_info(n_envs=1):
+    return MDPInfo(Box(np.full(1, -1000.), np.full(1, 1000.), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.5, 100,
+                   n_envs=n_envs)
 
 
 def make_block(states, lasts, absorbings=None, continuing=False):
@@ -76,24 +78,33 @@ def make_grid(n_envs, policy_state_shape=None):
     return VectorizedDataset(info, n_steps=40)
 
 
-def fill_grid(grid, steps, policy_state_shape=None):
+def fill_grid(grid, steps, policy_state_shape=None, ends=()):
     n_envs = 2
     for t in steps:
         values = 10. * np.arange(n_envs) + t
+        lasts = np.array([(t, env) in ends for env in range(n_envs)])
         step = (values[:, None], np.zeros((n_envs, 1)), 100. * np.arange(n_envs) + t, values[:, None] + 0.5,
-                np.zeros(n_envs, dtype=bool), np.zeros(n_envs, dtype=bool))
+                np.zeros(n_envs, dtype=bool), lasts)
         if policy_state_shape is not None:
             step = step + (np.zeros((n_envs, *policy_state_shape)), np.zeros((n_envs, *policy_state_shape)))
-        grid.append_vectorized(step, [{}] * n_envs, np.ones(n_envs, dtype=bool))
+        grid.append_vectorized(step, {}, np.ones(n_envs, dtype=bool))
 
 
-def vectorized_blocks(first_steps, second_steps, policy_state_shape=None):
+def vectorized_blocks(first_steps, second_steps, policy_state_shape=None, ends=()):
     grid = make_grid(2, policy_state_shape)
-    fill_grid(grid, first_steps, policy_state_shape)
-    first = grid.flatten()
+    fill_grid(grid, first_steps, policy_state_shape, ends)
+    first = grid.consume().flatten()
     grid.clear(keep_leftovers=True)
-    fill_grid(grid, second_steps, policy_state_shape)
+    fill_grid(grid, second_steps, policy_state_shape, ends)
     return first, grid.flatten()
+
+
+def add_fits(rm, fits, n_steps=None, policy_state_shape=None):
+    grid = make_grid(2, policy_state_shape)
+    for steps in fits:
+        fill_grid(grid, steps, policy_state_shape)
+        rm.add(grid.consume(n_steps))
+        grid.clear(keep_leftovers=True)
 
 
 def windows(rm, anchors):
@@ -111,7 +122,8 @@ def test_add():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info()
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=5, max_size=50)
+    rm = ReplayMemory(initial_size=5, max_size=50)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset)
 
     assert rm.size == 10
@@ -139,7 +151,8 @@ def test_add():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info()
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=1, max_size=20)
+    rm = ReplayMemory(initial_size=1, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset)
 
     assert rm.size == 10
@@ -151,7 +164,7 @@ def test_add():
     assert rm._dataset.write_head == 0
 
 
-def test_initialization():
+def test_initialization(tmpdir):
     obs_shape = (4,)
     act_shape = (2,)
 
@@ -160,7 +173,8 @@ def test_initialization():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info()
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=20, max_size=100)
+    rm = ReplayMemory(initial_size=20, max_size=100)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset)
 
     assert rm.size == 10
@@ -174,7 +188,8 @@ def test_initialization():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info()
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=10, max_size=100)
+    rm = ReplayMemory(initial_size=10, max_size=100)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset)
 
     assert rm.size == 10
@@ -183,18 +198,54 @@ def test_initialization():
     mdp_info = make_mdp_info((4,), (2,))
     agent_info = make_agent_info()
 
-    with pytest.raises(AssertionError):
-        ReplayMemory(mdp_info, agent_info, initial_size=2, max_size=50, n_steps_return=3)
-    with pytest.raises(AssertionError):
-        PrioritizedReplayMemory(mdp_info, agent_info, initial_size=2, max_size=50, alpha=0.6,
-                                beta=LinearParameter(1.0, threshold_value=0.0, n=100), n_steps_return=3)
-    with pytest.raises(AssertionError):
-        ReplayMemory(mdp_info, agent_info, initial_size=2, max_size=50, store_policy_state=True)
-    with pytest.raises(AssertionError):
-        PrioritizedReplayMemory(mdp_info, agent_info, initial_size=2, max_size=50, alpha=0.6,
-                                beta=LinearParameter(1.0, threshold_value=0.0, n=100), store_policy_state=True)
+    history_manager = HistoryManager.default_streams(mdp_info, agent_info)
+    beta = LinearParameter(1.0, threshold_value=0.0, n=100)
 
-    assert not ReplayMemory(mdp_info, agent_info, initial_size=3, max_size=50, n_steps_return=3).initialized
+    with pytest.raises(AssertionError):
+        ReplayMemory(initial_size=2, max_size=50).bind(mdp_info, agent_info, history_manager, 3)
+    with pytest.raises(AssertionError):
+        rm = PrioritizedReplayMemory(initial_size=2, max_size=50, alpha=0.6, beta=beta)
+        rm.bind(mdp_info, agent_info, history_manager, 3)
+    with pytest.raises(AssertionError):
+        ReplayMemory(initial_size=2, max_size=50, store_policy_state=True).bind(mdp_info, agent_info, history_manager)
+    with pytest.raises(AssertionError):
+        rm = PrioritizedReplayMemory(initial_size=2, max_size=50, alpha=0.6, beta=beta, store_policy_state=True)
+        rm.bind(mdp_info, agent_info, history_manager)
+    with pytest.raises(AssertionError):
+        ReplayMemory(initial_size=3, max_size=50).get(1)
+
+    unbound = PrioritizedReplayMemory(initial_size=2, max_size=50, alpha=0.6, beta=beta)
+    with pytest.raises(AssertionError, match='bound'):
+        unbound.size
+    with pytest.raises(AssertionError, match='bound'):
+        unbound.initialized
+    with pytest.raises(AssertionError, match='bound'):
+        unbound.max_priority
+    with pytest.raises(AssertionError, match='bound'):
+        unbound.reset()
+    with pytest.raises(AssertionError, match='bound'):
+        unbound.update(np.ones(1), np.zeros(1, dtype=int))
+
+    vectorized_info = make_mdp_info((4,), (2,), n_envs=8)
+    with pytest.raises(AssertionError):
+        ReplayMemory(initial_size=16, max_size=50).bind(vectorized_info, agent_info, history_manager, 3)
+    ReplayMemory(initial_size=17, max_size=50).bind(vectorized_info, agent_info, history_manager, 3)
+
+    rm = ReplayMemory(initial_size=3, max_size=50)
+    rm.bind(mdp_info, agent_info, history_manager, 3)
+
+    assert not rm.initialized
+    with pytest.raises(AssertionError):
+        rm.bind(mdp_info, agent_info, history_manager)
+
+    rm.save(tmpdir / 'replay_memory.msh', full_save=True)
+    with pytest.raises(AssertionError):
+        ReplayMemory.load(tmpdir / 'replay_memory.msh').get(1)
+
+    rm = ReplayMemory(initial_size=3, max_size=50)
+    rm.bind(mdp_info, agent_info, None)
+    with pytest.raises(AssertionError):
+        rm.add(dataset)
 
 
 def test_wrap():
@@ -209,7 +260,8 @@ def test_wrap():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info()
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=5, max_size=max_size)
+    rm = ReplayMemory(initial_size=5, max_size=max_size)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(ds_a)
     rm.add(ds_b)
 
@@ -233,7 +285,8 @@ def test_wrap():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info()
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=5, max_size=max_size)
+    rm = ReplayMemory(initial_size=5, max_size=max_size)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(ds_a)
     rm.add(ds_b)
     rm.add(ds_c)
@@ -257,7 +310,8 @@ def test_wrap():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info(policy_state_shape=policy_state_shape)
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=5, max_size=max_size, store_policy_state=True)
+    rm = ReplayMemory(initial_size=5, max_size=max_size, store_policy_state=True)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(ds_a)
     rm.add(ds_b)
     rm.add(ds_c)
@@ -287,7 +341,8 @@ def test_n_steps():
 
     mdp_info = make_mdp_info(obs_shape, act_shape, gamma=gamma)
     agent_info = make_agent_info()
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=n_steps, max_size=50, n_steps_return=n_steps)
+    rm = ReplayMemory(initial_size=n_steps, max_size=50)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info), n_steps)
     rm.add(dataset)
 
     assert rm.size == n
@@ -322,8 +377,8 @@ def test_n_steps():
     mdp_info = make_mdp_info(obs_shape, act_shape, gamma=gamma)
     agent_info = make_agent_info()
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=history_length)
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=n_steps, max_size=50,
-                      history_manager=history_manager, n_steps_return=n_steps)
+    rm = ReplayMemory(initial_size=n_steps, max_size=50)
+    rm.bind(mdp_info, agent_info, history_manager, n_steps)
     rm.add(dataset)
 
     np.random.seed(0)
@@ -357,7 +412,8 @@ def test_n_steps():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info()
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=n_steps, max_size=50, n_steps_return=n_steps)
+    rm = ReplayMemory(initial_size=n_steps, max_size=50)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info), n_steps)
     rm.add(dataset)
 
     np.random.seed(0)
@@ -379,7 +435,8 @@ def test_policy_state():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info(policy_state_shape=policy_state_shape)
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=5, max_size=50, store_policy_state=True)
+    rm = ReplayMemory(initial_size=5, max_size=50, store_policy_state=True)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
 
     assert rm._dataset.is_stateful
 
@@ -406,7 +463,8 @@ def test_policy_state():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info(policy_state_shape=policy_state_shape)
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=5, max_size=50)
+    rm = ReplayMemory(initial_size=5, max_size=50)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
 
     assert not rm._dataset.is_stateful
 
@@ -426,7 +484,8 @@ def test_torch():
 
     mdp_info = make_mdp_info(obs_shape, act_shape, backend='torch')
     agent_info = make_agent_info(backend='torch')
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=5, max_size=50)
+    rm = ReplayMemory(initial_size=5, max_size=50)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset)
 
     assert rm.size == 10
@@ -449,7 +508,8 @@ def test_torch():
     mdp_info = MDPInfo(obs_space, act_space, gamma=0.99, horizon=100)
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='torch')
 
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=5, max_size=50)
+    rm = ReplayMemory(initial_size=5, max_size=50)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
 
     states = np.random.randint(0, 256, (10, *obs_shape), dtype=np.uint8)
     actions = np.random.randint(0, 3, (10, 1))
@@ -482,8 +542,10 @@ def test_sequence():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info(policy_state_shape=policy_state_shape)
-    rm = SequenceReplayMemory(mdp_info, agent_info, initial_size=10, max_size=100,
-                              truncation_length=truncation_length)
+    rm = SequenceReplayMemory(initial_size=10, max_size=100, truncation_length=truncation_length)
+    with pytest.raises(NotImplementedError):
+        rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info), 3)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset)
 
     n_samples = 2
@@ -522,8 +584,8 @@ def test_sequence_history():
 
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info(policy_state_shape=policy_state_shape)
-    rm = SequenceReplayMemory(mdp_info, agent_info, initial_size=5, max_size=100,
-                              truncation_length=10)
+    rm = SequenceReplayMemory(initial_size=5, max_size=100, truncation_length=10)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset)
 
     for seed in range(20):
@@ -546,8 +608,8 @@ def test_sequence_history():
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info(policy_state_shape=policy_state_shape)
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=history_length)
-    rm = SequenceReplayMemory(mdp_info, agent_info, initial_size=5, max_size=100,
-                              truncation_length=truncation_length, history_manager=history_manager)
+    rm = SequenceReplayMemory(initial_size=5, max_size=100, truncation_length=truncation_length)
+    rm.bind(mdp_info, agent_info, history_manager)
     rm.add(dataset)
 
     np.random.seed(5)
@@ -589,8 +651,8 @@ def test_sequence_history():
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info(policy_state_shape=policy_state_shape)
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, action_history_length=action_history_length)
-    rm = SequenceReplayMemory(mdp_info, agent_info, initial_size=5, max_size=100,
-                              truncation_length=truncation_length, history_manager=history_manager)
+    rm = SequenceReplayMemory(initial_size=5, max_size=100, truncation_length=truncation_length)
+    rm.bind(mdp_info, agent_info, history_manager)
     rm.add(dataset)
 
     np.random.seed(7)
@@ -624,8 +686,8 @@ def test_sequence_critic():
     mdp_info = make_mdp_info((4,), (2,))
     agent_info = make_agent_info(policy_state_shape=(3,))
     hm = AsymmetricHistoryManager.default_streams(mdp_info, agent_info, actor_indices=[0], critic_indices=[1, 2, 3])
-    rm = SequenceReplayMemory(mdp_info, agent_info, initial_size=5, max_size=100, truncation_length=3,
-                              history_manager=hm)
+    rm = SequenceReplayMemory(initial_size=5, max_size=100, truncation_length=3)
+    rm.bind(mdp_info, agent_info, hm)
     rm.add(dataset)
 
     np.random.seed(0)
@@ -640,8 +702,8 @@ def test_sequence_critic():
             else:
                 assert not batch.critic_state[i, t].any() and not batch.state[i, t].any()
 
-    rm = SequenceReplayMemory(mdp_info, agent_info, initial_size=5, max_size=100, truncation_length=3,
-                              history_manager=AsymmetricHistoryManager.default_streams(mdp_info, agent_info))
+    rm = SequenceReplayMemory(initial_size=5, max_size=100, truncation_length=3)
+    rm.bind(mdp_info, agent_info, AsymmetricHistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset)
     batch = rm.get(2)
     assert batch.critic_state is batch.state and batch.critic_next_state is batch.next_state
@@ -651,8 +713,9 @@ def test_sequence_critic():
 def test_sequence_lengths(backend, device):
     TorchUtils.set_default_device(device or 'cpu')
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=(2,), backend=backend, device=device)
-    rm = SequenceReplayMemory(make_mdp_info((1,), (1,), backend=backend), agent_info, initial_size=1, max_size=20,
-                              truncation_length=3)
+    mdp_info = make_mdp_info((1,), (1,), backend=backend)
+    rm = SequenceReplayMemory(initial_size=1, max_size=20, truncation_length=3)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     dataset, *_ = make_dataset(10, np.random.RandomState(0), (1,), (1,), policy_state_shape=(2,), backend=backend)
     rm.add(dataset)
 
@@ -676,8 +739,8 @@ def test_sequence_write_head():
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info(policy_state_shape=policy_state_shape)
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=history_length)
-    rm = SequenceReplayMemory(mdp_info, agent_info, initial_size=1, max_size=max_size,
-                              truncation_length=truncation_length, history_manager=history_manager)
+    rm = SequenceReplayMemory(initial_size=1, max_size=max_size, truncation_length=truncation_length)
+    rm.bind(mdp_info, agent_info, history_manager)
 
     # one continuous episode (no last flags) longer than the buffer, so it wraps around the write head
     for v in range(9):
@@ -783,7 +846,8 @@ def test_streams():
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
     history_manager.add_stream('command', length=2, shape=(1,), dtype=float)
 
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=5, max_size=50, history_manager=history_manager)
+    rm = ReplayMemory(initial_size=5, max_size=50)
+    rm.bind(mdp_info, agent_info, history_manager)
     rm.add(dataset)
 
     np.random.seed(0)
@@ -801,8 +865,10 @@ def test_prioritized():
     dataset, states, actions, rewards, next_states, _, _ = make_dataset(n, rng, obs_shape, act_shape)
 
     beta = LinearParameter(1.0, threshold_value=0.0, n=100)
-    rm = PrioritizedReplayMemory(make_mdp_info(obs_shape, act_shape), make_agent_info(),
-                                 initial_size=5, max_size=50, alpha=0.6, beta=beta)
+    mdp_info = make_mdp_info(obs_shape, act_shape)
+    agent_info = make_agent_info()
+    rm = PrioritizedReplayMemory(initial_size=5, max_size=50, alpha=0.6, beta=beta)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset, np.ones(n))
 
     assert rm.initialized
@@ -830,8 +896,10 @@ def test_prioritized():
     dataset2, *_ = make_dataset(n, rng, obs_shape, act_shape)
 
     beta = LinearParameter(1.0, threshold_value=0.0, n=100)
-    rm = PrioritizedReplayMemory(make_mdp_info(obs_shape, act_shape), make_agent_info(),
-                                 initial_size=1, max_size=50, alpha=0.6, beta=beta)
+    mdp_info = make_mdp_info(obs_shape, act_shape)
+    agent_info = make_agent_info()
+    rm = PrioritizedReplayMemory(initial_size=1, max_size=50, alpha=0.6, beta=beta)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset)
 
     assert np.isclose(rm.max_priority, 1.0)
@@ -858,8 +926,10 @@ def test_prioritized():
     dataset, *_ = make_dataset(n, rng, obs_shape, act_shape)
 
     beta = LinearParameter(1.0, threshold_value=0.0, n=100)
-    rm = PrioritizedReplayMemory(make_mdp_info(obs_shape, act_shape), make_agent_info(),
-                                 initial_size=1, max_size=50, alpha=0.6, beta=beta)
+    mdp_info = make_mdp_info(obs_shape, act_shape)
+    agent_info = make_agent_info()
+    rm = PrioritizedReplayMemory(initial_size=1, max_size=50, alpha=0.6, beta=beta)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(dataset, np.ones(n))
 
     np.random.seed(3)
@@ -876,8 +946,10 @@ def test_prioritized():
     act_shape = (2,)
 
     beta = LinearParameter(1.0, threshold_value=0.0, n=100)
-    rm = PrioritizedReplayMemory(make_mdp_info(obs_shape, act_shape), make_agent_info(),
-                                 initial_size=10, max_size=50, alpha=0.6, beta=beta)
+    mdp_info = make_mdp_info(obs_shape, act_shape)
+    agent_info = make_agent_info()
+    rm = PrioritizedReplayMemory(initial_size=10, max_size=50, alpha=0.6, beta=beta)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
 
     assert rm.max_priority == 1.0
 
@@ -885,8 +957,10 @@ def test_prioritized():
     act_shape = (2,)
 
     beta = LinearParameter(1.0, threshold_value=0.0, n=100)
-    rm = PrioritizedReplayMemory(make_mdp_info(obs_shape, act_shape), make_agent_info(),
-                                 initial_size=1, max_size=50, alpha=0.6, beta=beta)
+    mdp_info = make_mdp_info(obs_shape, act_shape)
+    agent_info = make_agent_info()
+    rm = PrioritizedReplayMemory(initial_size=1, max_size=50, alpha=0.6, beta=beta)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
 
     rng = np.random.RandomState(99)
     dataset, *_ = make_dataset(5, rng, obs_shape, act_shape)
@@ -907,8 +981,8 @@ def test_prioritized_history():
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=history_length)
 
     beta = LinearParameter(1.0, threshold_value=0.0, n=100)
-    rm = PrioritizedReplayMemory(mdp_info, agent_info, initial_size=1, max_size=max_size,
-                                 alpha=0.6, beta=beta, history_manager=history_manager)
+    rm = PrioritizedReplayMemory(initial_size=1, max_size=max_size, alpha=0.6, beta=beta)
+    rm.bind(mdp_info, agent_info, history_manager)
 
     # one continuous episode (no last flags) longer than the buffer, so it wraps around the write head
     for v in range(8):
@@ -950,8 +1024,8 @@ def test_prioritized_backends(impl, backend, device, monkeypatch):
     mdp_info = make_mdp_info((1,), (1,), backend=backend)
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend=backend, device=device)
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=history_length)
-    rm = PrioritizedReplayMemory(mdp_info, agent_info, initial_size=1, max_size=max_size, alpha=0.6, beta=1.,
-                                 history_manager=history_manager)
+    rm = PrioritizedReplayMemory(initial_size=1, max_size=max_size, alpha=0.6, beta=1.)
+    rm.bind(mdp_info, agent_info, history_manager)
 
     assert type(rm._sampler) is impl
 
@@ -992,7 +1066,8 @@ def test_history():
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info()
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=history_length)
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=5, max_size=50, history_manager=history_manager)
+    rm = ReplayMemory(initial_size=5, max_size=50)
+    rm.bind(mdp_info, agent_info, history_manager)
     rm.add(dataset)
 
     np.random.seed(7)
@@ -1014,7 +1089,8 @@ def test_history():
     mdp_info = make_mdp_info(obs_shape, act_shape)
     agent_info = make_agent_info()
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=history_length)
-    rm = ReplayMemory(mdp_info, agent_info, initial_size=1, max_size=max_size, history_manager=history_manager)
+    rm = ReplayMemory(initial_size=1, max_size=max_size)
+    rm.bind(mdp_info, agent_info, history_manager)
 
     # one continuous episode (no last flags) longer than the buffer, so it wraps around the write head
     for v in range(8):
@@ -1036,17 +1112,27 @@ def test_history():
     anchors = s[:, history_length - 1, 0]
     assert not np.any(np.isin(anchors, [3.0, 4.0]))
 
+    idxs = np.arange(max_size)
+    for v in (8., 9.):
+        rm.add(Dataset.from_array(np.array([[v]]), np.zeros((1, 1)), np.zeros(1), np.array([[v + .5]]), np.zeros(1),
+                                  np.zeros(1), backend='numpy', continuing=True))
+        np.random.seed(1)
+        drawn = rm._sample_idxs(50)
+        np.random.seed(1)
+        allowed = idxs[~rm._compute_mask(idxs)]
+
+        assert np.array_equal(drawn, allowed[np.random.randint(0, len(allowed), 50)])
+
 
 def test_blocks():
     history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=3, max_size=100,
-                      history_manager=history_manager, n_steps_return=3)
+    rm = ReplayMemory(initial_size=3, max_size=100)
+    rm.bind(make_scalar_mdp_info(), make_agent_info(), history_manager, 3)
 
     rm.add(make_block([1, 2, 3, 4, 5, 7, 8], [False, False, False, False, True, False, False],
                       absorbings=[False, False, False, False, True, False, False]))
     rm.add(make_block([10, 11, 12, 13, 14], [False] * 5))
 
-    assert rm._dataset.links is None
     assert np.array_equal(rm._dataset.last, np.array([False, False, False, False, True, False, True,
                                                       False, False, False, False, False]))
     assert np.array_equal(windows(rm, [5, 7])[:, :, 0], np.array([[0., 0., 7.], [0., 0., 10.]]))
@@ -1054,19 +1140,18 @@ def test_blocks():
                           np.array([False, False, False, False, False, True, True, False, False, False, True, True]))
 
     history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=1, max_size=100,
-                      history_manager=history_manager)
+    rm = ReplayMemory(initial_size=1, max_size=100)
+    rm.bind(make_scalar_mdp_info(), make_agent_info(), history_manager)
 
     rm.add(make_block([1, 2, 3], [False, False, False]))
     rm.add(make_block([4, 5], [False, False], continuing=True))
 
-    assert rm._dataset.links is None
     assert not rm._dataset.last[2]
     assert np.array_equal(windows(rm, [3])[:, :, 0], np.array([[2., 3., 4.]]))
 
     history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=1, max_size=100,
-                      history_manager=history_manager)
+    rm = ReplayMemory(initial_size=1, max_size=100)
+    rm.bind(make_scalar_mdp_info(), make_agent_info(), history_manager)
 
     rm.add(make_block([1, 2, 3], [False, False, False]))
     rm.add(make_block([], []))
@@ -1075,22 +1160,23 @@ def test_blocks():
     assert rm.size == 5 and not rm._dataset.last[2]
     assert np.array_equal(windows(rm, [3])[:, :, 0], np.array([[2., 3., 4.]]))
 
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=2, max_size=100,
-                      history_manager=history_manager, n_steps_return=2)
-    first, second = vectorized_blocks([0, 1], [2])
+    mdp_info = make_scalar_mdp_info(n_envs=2)
+    history_manager = HistoryManager.default_streams(mdp_info, make_agent_info(), history_length=3)
+    rm = ReplayMemory(initial_size=3, max_size=100)
+    rm.bind(mdp_info, make_agent_info(), history_manager, 2)
+    add_fits(rm, [[0, 1], [2]])
+    state, action, reward, *_ = rm._assemble_batch(np.array([2, 3]))
 
-    rm.add(first)
-    rm.add(second)
-    state, action, reward, *_ = rm._assemble_batch(np.array([1, 3]))
-
-    assert np.array_equal(rm._dataset.links[0], np.concatenate([[0, 1, 0, 1, 3, 2], np.zeros(94, dtype=int)]))
-    assert np.array_equal(windows(rm, [2, 4, 5])[:, :, 0], np.array([[0., 0., 10.], [0., 1., 2.], [10., 11., 12.]]))
+    assert np.array_equal(rm._dataset.state[:6, 0], np.array([0., 10., 1., 11., 2., 12.]))
+    assert np.array_equal(windows(rm, [1, 4, 5])[:, :, 0], np.array([[0., 0., 10.], [0., 1., 2.], [10., 11., 12.]]))
     assert np.array_equal(rm._compute_mask(np.arange(6)), np.array([False, False, False, False, True, True]))
     assert np.array_equal(reward, np.array([2., 152.]))
     assert np.array_equal(state[:, :, 0], np.array([[0., 0., 1.], [0., 10., 11.]]))
 
-    rm = ReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=1, max_size=5)
+    mdp_info = make_scalar_mdp_info()
+    agent_info = make_agent_info()
+    rm = ReplayMemory(initial_size=1, max_size=5)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
 
     rm.add(make_block([0, 1, 2], [False, False, False]))
     with pytest.raises(ValueError):
@@ -1100,110 +1186,105 @@ def test_blocks():
     assert np.array_equal(rm._dataset.state[:3, 0], np.array([0., 1., 2.]))
 
 
-def test_links():
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=1, max_size=6,
-                      history_manager=history_manager)
-    first, second = vectorized_blocks([0, 1], [2, 3])
+def test_vectorized(tmpdir):
+    mdp_info = make_scalar_mdp_info(n_envs=2)
+    agent_info = make_agent_info()
+    rm = ReplayMemory(initial_size=1, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    grid = make_grid(2)
+    fill_grid(grid, [0, 1])
+    rm.add(grid.consume(3))
+    grid.clear(keep_leftovers=True)
+    np.random.seed(0)
 
-    rm.add(first)
-    rm.add(second)
+    assert rm.size == 4 and np.array_equal(rm._dataset._layout.valid[:4], np.array([True, True, True, False]))
+    assert set(rm._sample_idxs(100).tolist()) == {0, 1}
+
+    fill_grid(grid, [2])
+    rm.add(grid.consume())
+    positions, valid = rm._dataset.walk_back(np.array([5]), 2)
+
+    assert rm.size == 6 and np.array_equal(rm._dataset.state[:6, 0], np.array([0., 10., 1., 11., 2., 12.]))
+    assert np.array_equal(positions, np.array([[5, 3, 1]])) and valid.all()
+    assert set(rm._sample_idxs(200).tolist()) == set(range(6))
+
+    rm = ReplayMemory(initial_size=1, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    grid = make_grid(2)
+    for t, mask in enumerate([[True, True], [True, False]]):
+        step = (np.array([[t], [10. + t]]), np.zeros((2, 1)), np.zeros(2), np.array([[t], [10. + t]]) + .5,
+                np.zeros(2, dtype=bool), np.array([False, False]))
+        grid.append_vectorized(step, {}, np.array(mask))
+    rm.add(grid.consume())
+
+    assert rm._dataset.sample(5) is None
+    assert np.array_equal(rm._compute_mask(np.arange(4)), np.array([False, False, False, True]))
+    assert not set(rm._sample_idxs(100).tolist()) & {3}
+
+    fresh = make_grid(2)
+    fill_grid(fresh, [5])
+    rm.add(fresh.consume())
+
+    assert np.array_equal(rm._dataset.last[:6], np.array([False, True, True, False, False, False]))
+
+    history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    rm = ReplayMemory(initial_size=1, max_size=6)
+    rm.bind(mdp_info, agent_info, history_manager)
+    add_fits(rm, [[0, 1], [2, 3]])
 
     assert rm._dataset.full and rm._dataset.write_head == 2
-    assert np.array_equal(windows(rm, [4, 0])[:, :, 0], np.array([[0., 0., 2.], [10., 11., 12.]]))
+    assert np.array_equal(rm._dataset.state[:, 0], np.array([3., 13., 1., 11., 2., 12.]))
+    assert np.array_equal(windows(rm, [0, 1])[:, :, 0], np.array([[1., 2., 3.], [11., 12., 13.]]))
+    assert np.array_equal(rm._compute_mask(np.arange(6)), np.array([False, False, True, True, True, True]))
+    assert np.array_equal(rm._dataset.history_cut(np.arange(6), 2),
+                          np.array([False, False, True, True, True, True]))
+    assert set(rm._sample_idxs(200).tolist()) == {0, 1}
 
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=1, max_size=6,
-                      history_manager=history_manager)
-    first, second = vectorized_blocks([0, 1], [2, 3])
+    rm = ReplayMemory(initial_size=3, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info), 2)
+    add_fits(rm, [[0, 1, 2], [3, 4, 5, 6]])
+    _, _, reward, *_ = rm._assemble_batch(np.array([4, 5]))
 
-    rm.add(first)
-    rm.add(second)
+    assert np.array_equal(reward, np.array([3.5, 153.5]))
 
-    assert np.array_equal(rm._dataset.state[:, 0], np.array([12., 13., 10., 11., 2., 3.]))
-    assert np.array_equal(rm._compute_mask(np.arange(6)), np.array([False, False, False, False, True, True]))
-    assert np.array_equal(windows(rm, [0, 1, 2, 3])[:, :, 0],
-                          np.array([[10., 11., 12.], [11., 12., 13.], [0., 0., 10.], [0., 10., 11.]]))
+    rm = PrioritizedReplayMemory(initial_size=1, max_size=20, alpha=1., beta=1.)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    grid = make_grid(2)
+    fill_grid(grid, [0, 1])
+    rm.add(grid.consume(3))
+    grid.clear(keep_leftovers=True)
 
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    beta = LinearParameter(1.0, threshold_value=0.0, n=100)
-    rm = PrioritizedReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=1, max_size=6, alpha=0.6,
-                                 beta=beta, history_manager=history_manager)
-    first, second = vectorized_blocks([0, 1], [2, 3])
+    assert np.array_equal(rm._sampler._masked_priorities[:4], np.array([1., 1., 1., 0.]))
 
-    rm.add(first)
-    rm.add(second)
+    rm.update(np.array([5.]), np.array([2]))
+    fill_grid(grid, [2])
+    rm.add(grid.consume())
 
-    assert np.array_equal(rm._sampler._masked_priorities != rm._sampler._priorities,
-                          np.array([False, False, False, False, True, True]))
-
-    rm = ReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=2, max_size=10, n_steps_return=2)
-    first, second = vectorized_blocks([0, 1, 2], [3, 4, 5, 6])
-
-    rm.add(first)
-    rm.add(second)
-    state, _, reward, *_ = rm._assemble_batch(np.arange(10))
-
-    assert np.array_equal(rm._dataset.state[:, 0], np.array([13., 14., 15., 16., 11., 12., 3., 4., 5., 6.]))
-    assert rm._dataset.links[1][2] == 1
-    assert np.array_equal(state[:, 0], np.array([13., 14., 15., 11., 12., 3., 4., 5.]))
-    assert np.array_equal(reward, np.array([155., 156.5, 158., 152., 153.5, 5., 6.5, 8.]))
+    assert np.allclose(rm._sampler._priorities[:6], np.array([1., 1., 5.01, 5.01, 5.01, 5.01]))
 
     policy_state_shape = (1,)
     agent_info = make_agent_info(policy_state_shape)
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), agent_info, history_length=2)
-    rm = SequenceReplayMemory(make_scalar_mdp_info(), agent_info, initial_size=1, max_size=6, truncation_length=2,
-                              history_manager=history_manager)
-    grid = make_grid(2, policy_state_shape)
-    for steps in ([0, 1], [2], [3]):
-        fill_grid(grid, steps, policy_state_shape)
-        rm.add(grid.flatten())
-        grid.clear(keep_leftovers=True)
-
+    rm = SequenceReplayMemory(initial_size=1, max_size=100, truncation_length=3)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    add_fits(rm, [[0, 1], [2]], policy_state_shape=policy_state_shape)
     np.random.seed(1)
     batch = rm.get(40)
-    s, a, r, ss, ab, last = batch
-    lengths = batch.lengths
 
-    sequences = {tuple(tuple(window) for window in s[k, :length, :, 0]) for k, length in enumerate(lengths)}
-    assert np.array_equal(rm._dataset.state[:, 0], np.array([3., 13., 10., 11., 2., 12.]))
-    assert sequences == {((2., 3.),), ((0., 10.),), ((0., 10.), (10., 11.)), ((10., 11.), (11., 12.)),
-                         ((11., 12.), (12., 13.))}
+    sequences = {tuple(batch.state[k, :length, 0]) for k, length in enumerate(batch.lengths)}
+    assert sequences == {(0.,), (0., 1.), (0., 1., 2.), (10.,), (10., 11.), (10., 11., 12.)}
 
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=2, max_size=6,
-                      history_manager=history_manager)
+    agent_info = make_agent_info()
+    rm = ReplayMemory(initial_size=1, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    add_fits(rm, [[0, 1], [2]], n_steps=3)
+    rm.save(tmpdir / 'vectorized.msh', full_save=True)
+    loaded = ReplayMemory.load(tmpdir / 'vectorized.msh')
+    loaded.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
 
-    rm.add(make_block([0, 1, 2, 3], [0, 0, 1, 0]))
-    rm.add(make_block([4, 5, 6], [0, 1, 0], continuing=True))
-    positions, valid = rm._dataset.walk_back(np.arange(6), 2)
-
-    assert np.array_equal(rm._dataset.state[:, 0], np.array([6., 1., 2., 3., 4., 5.]))
-    assert np.array_equal(rm._dataset.history_cut(np.arange(6), 2),
-                          np.array([False, True, True, False, False, False]))
-    assert np.array_equal(positions, np.array([[0, 0, 0], [1, 1, 1], [2, 1, 1], [3, 3, 3], [4, 3, 3], [5, 4, 3]]))
-    assert np.array_equal(valid, np.array([[True, False, False], [True, False, False], [True, True, False],
-                                           [True, False, False], [True, True, False], [True, True, True]]))
+    assert TestUtils.eq_replay_memory(rm, loaded)
 
 
 def test_joined_blocks():
-    policy_state_shape = (1,)
-    agent_info = make_agent_info(policy_state_shape)
-    history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), agent_info)
-    rm = SequenceReplayMemory(make_scalar_mdp_info(), agent_info, initial_size=1, max_size=100, truncation_length=3,
-                              history_manager=history_manager)
-    first, second = vectorized_blocks([0, 1], [2], policy_state_shape)
-
-    rm.add(first)
-    rm.add(second)
-    np.random.seed(1)
-    batch = rm.get(40)
-    s, a, r, ss, ab, last = batch
-    lengths = batch.lengths
-
-    sequences = {tuple(s[k, :length, 0]) for k, length in enumerate(lengths)}
-    assert sequences == {(0.,), (0., 1.), (0., 1., 2.), (10.,), (10., 11.), (10., 11., 12.)}
-
     first, second = vectorized_blocks([0, 1], [2, 3])
 
     joined = first + second
@@ -1217,16 +1298,13 @@ def test_joined_blocks():
     assert glued._layout.open_tails.tolist() == [3, 7]
 
     history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
-    rm = ReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=2, max_size=100,
-                      history_manager=history_manager)
+    rm = ReplayMemory(initial_size=2, max_size=100)
+    rm.bind(make_scalar_mdp_info(), make_agent_info(), history_manager)
     first, second = vectorized_blocks([0, 1], [2, 3])
 
-    rm.add(first + second)
-
-    assert np.array_equal(rm._dataset.state[:rm.size, 0], np.array([0., 1., 2., 3., 10., 11., 12., 13.]))
-    assert np.array_equal(windows(rm, np.arange(8))[:, :, 0],
-                          np.array([[0., 0., 0.], [0., 0., 1.], [0., 1., 2.], [1., 2., 3.],
-                                    [0., 0., 10.], [0., 10., 11.], [10., 11., 12.], [11., 12., 13.]]))
+    with pytest.raises(AssertionError):
+        rm.add(first + second)
+    assert rm.size == 0
 
     grid = make_grid(2)
     fill_grid(grid, [0, 1, 2])
@@ -1245,18 +1323,23 @@ def test_joined_blocks():
     assert np.array_equal(joined.mask, np.array([[True, True], [False, False], [False, False],
                                                  [False, False], [True, True], [True, True]]))
 
-    rm = PrioritizedReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=2, max_size=100, alpha=1.,
-                                 beta=1.)
-    first, second = vectorized_blocks([0, 1], [2, 3])
+    mdp_info = make_scalar_mdp_info()
+    agent_info = make_agent_info()
+    rm = PrioritizedReplayMemory(initial_size=2, max_size=100, alpha=1., beta=1.)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    first, second = vectorized_blocks([0, 1], [2, 3], ends={(1, 0), (3, 0)})
     joined = first + second
 
     rm.add(joined, p=joined.state[:, 0] + 1.)
 
-    assert np.array_equal(rm._dataset.state[:rm.size, 0], np.array([0., 1., 2., 3., 10., 11., 12., 13.]))
-    assert np.array_equal(rm._sampler._priorities[:8], np.array([1., 2., 3., 4., 11., 12., 13., 14.]))
+    assert np.array_equal(rm._dataset.state[:rm.size, 0], np.array([0., 1., 10., 11., 12., 13., 2., 3.]))
+    assert np.array_equal(rm._sampler._priorities[:8], np.array([1., 2., 11., 12., 13., 14., 3., 4.]))
+    assert rm._dataset.last[5] and len(rm._dataset._layout.ring_tails) == 0
 
-    rm = PrioritizedReplayMemory(make_scalar_mdp_info(), make_agent_info(), initial_size=2, max_size=100, alpha=1.,
-                                 beta=1.)
+    mdp_info = make_scalar_mdp_info()
+    agent_info = make_agent_info()
+    rm = PrioritizedReplayMemory(initial_size=2, max_size=100, alpha=1., beta=1.)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     rm.add(make_block([1, 2, 3], [False, False, False]), p=np.array([1., 2., 3.]))
     priorities, masked_priorities = rm._sampler._priorities.copy(), rm._sampler._masked_priorities.copy()
 

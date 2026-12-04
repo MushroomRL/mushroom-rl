@@ -40,23 +40,24 @@ class IdentifiableEnv(Environment):
 
 class IdentifiableVecEnv(VectorizedEnvironment):
     def __init__(self, lengths=(4, 6, 8), horizon=100):
-        mdp_info = MDPInfo(Box(0, 1000, shape=(1,)), Box(-1, 1, shape=(1,)), 0.99, horizon, backend='numpy')
+        mdp_info = MDPInfo(Box(0, 1000, shape=(1,)), Box(-1, 1, shape=(1,)), 0.99, horizon, backend='numpy',
+                           n_envs=len(lengths))
 
         self._lengths = np.array(lengths)
         self._counter = np.zeros(len(lengths), dtype=int)
         self._next_id = 0
         self.terminal_ids = set()
 
-        super().__init__(mdp_info, len(lengths))
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         self._counter[env_mask] = self._lengths[env_mask]
 
-        return self._counter.reshape(-1, 1).astype(float), [{}] * self._n_envs
+        return self._counter.reshape(-1, 1).astype(float), {}
 
     def step_all(self, env_mask, action):
-        reward = -np.ones(self._n_envs)
-        for e in np.arange(self._n_envs)[env_mask]:
+        reward = -np.ones(self.info.n_envs)
+        for e in np.arange(self.info.n_envs)[env_mask]:
             reward[e] = self._next_id
             self._next_id += 1
 
@@ -64,7 +65,7 @@ class IdentifiableVecEnv(VectorizedEnvironment):
         absorbing = (self._counter <= 0) & env_mask
         self.terminal_ids |= set(reward[absorbing].tolist())
 
-        return self._counter.reshape(-1, 1).astype(float), reward, absorbing, [{}] * self._n_envs
+        return self._counter.reshape(-1, 1).astype(float), reward, absorbing, {}
 
 
 def run(env, **budget):
@@ -105,9 +106,9 @@ def test_vectorized(budget):
     assert len(fit) == len(set(fit))
     assert sorted(rewards) == sorted(fit)
     assert all(last for reward, last in zip(rewards, lasts) if reward in env.terminal_ids)
-    assert sum(last and reward not in env.terminal_ids for reward, last in zip(rewards, lasts)) <= env.number
+    assert sum(last and reward not in env.terminal_ids for reward, last in zip(rewards, lasts)) <= env.info.n_envs
     if 'n_steps' in budget:
-        assert len(set(seen) - set(fit)) < budget['n_steps_per_fit'] + env.number
+        assert len(set(seen) - set(fit)) < budget['n_steps_per_fit'] + env.info.n_envs
 
 
 @pytest.mark.parametrize('budget', [dict(n_episodes=7, n_episodes_per_fit=3), dict(n_episodes=11, n_episodes_per_fit=4),

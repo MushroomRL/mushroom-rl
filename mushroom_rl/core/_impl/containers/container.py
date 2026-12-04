@@ -140,7 +140,7 @@ class Container(MushroomBackendObject):
         return cls._by_backend[backend]._allocate(shapes, dtypes, device, n_envs)
 
     @classmethod
-    def from_array(cls, arrays, device=None, backend=None):
+    def from_array(cls, arrays, device=None, backend=None, n_envs=None):
         """
         Wrap existing equal-length arrays into a container.
 
@@ -148,14 +148,15 @@ class Container(MushroomBackendObject):
             arrays (list): one array per column;
             device (str, None): device of the columns, torch only;
             backend (str, None): ``'numpy'``, ``'torch'`` or ``'list'``; required when called on this base class,
-                ignored when called on a subclass.
+                ignored when called on a subclass;
+            n_envs (int, None): number of parallel environments the columns are batched over, or ``None``.
 
         Returns:
             The container.
 
         """
         target = cls._by_backend[backend] if cls is Container else cls
-        return target._from_array_impl(arrays, device)
+        return target._from_array_impl(arrays, device, n_envs)
 
     @property
     def data(self):
@@ -207,5 +208,5 @@ class Container(MushroomBackendObject):
         raise NotImplementedError
 
     @classmethod
-    def _from_array_impl(cls, arrays, device):
+    def _from_array_impl(cls, arrays, device, n_envs):
         raise NotImplementedError

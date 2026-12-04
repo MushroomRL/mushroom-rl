@@ -22,14 +22,18 @@ class RudinPPO(PPO):
 
         self._schedule = schedule
         self._desired_kl = desired_kl
-        self._actor_learning_rate = actor_optimizer['params']['lr']
-        self._critic_learning_rate = critic_params['optimizer']['params']['lr']
+        if self._adaptive:
+            assert all(params.get('capturable') or params.get('fused')
+                       for params in (actor_optimizer['params'], critic_params['optimizer']['params'])), \
+                "The adaptive schedule requires actor and critic optimizers built with capturable=True or fused=True."
+        self._actor_learning_rate = torch.tensor(actor_optimizer['params']['lr'], device=self._info.device)
+        self._critic_learning_rate = torch.tensor(critic_params['optimizer']['params']['lr'], device=self._info.device)
 
         self._add_save_attr(
             _schedule='primitive',
             _desired_kl='primitive',
-            _actor_learning_rate='primitive',
-            _critic_learning_rate='primitive',
+            _actor_learning_rate='torch',
+            _critic_learning_rate='torch',
         )
 
     def fit(self, dataset):
@@ -84,15 +88,22 @@ class RudinPPO(PPO):
         return torch.stack(kls).mean(), torch.stack(entropies).mean()
 
     def _adapt_learning_rate(self, kl):
-        if self._schedule == 'adaptive' and self._desired_kl:
-            if kl > 2.0 * self._desired_kl:
-                self._actor_learning_rate = max(1e-5, self._actor_learning_rate / 1.5)
-                self._critic_learning_rate = max(1e-5, self._critic_learning_rate / 1.5)
-            elif 0.0 < kl < 0.5 * self._desired_kl:
-                self._actor_learning_rate = min(1e-2, self._actor_learning_rate * 1.5)
-                self._critic_learning_rate = min(1e-2, self._critic_learning_rate * 1.5)
+        if self._adaptive:
+            decrease = kl > 2.0 * self._desired_kl
+            increase = (kl > 0.0) & (kl < 0.5 * self._desired_kl)
+            self._actor_learning_rate = self._adapted(self._actor_learning_rate, decrease, increase)
+            self._critic_learning_rate = self._adapted(self._critic_learning_rate, decrease, increase)
 
             for param_group in self._optimizer.param_groups:
                 param_group['lr'] = self._actor_learning_rate
 
             self._V.set_learning_rate(self._critic_learning_rate)
+
+    @staticmethod
+    def _adapted(learning_rate, decrease, increase):
+        return torch.where(decrease, torch.clamp(learning_rate / 1.5, min=1e-5),
+                           torch.where(increase, torch.clamp(learning_rate * 1.5, max=1e-2), learning_rate))
+
+    @property
+    def _adaptive(self):
+        return self._schedule == 'adaptive' and bool(self._desired_kl)

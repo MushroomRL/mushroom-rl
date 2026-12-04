@@ -3,7 +3,7 @@ from copy import deepcopy
 import torch
 
 from mushroom_rl.core import Agent
-from mushroom_rl.rl_utils.replay_memory import PrioritizedReplayMemory, ReplayMemory
+from mushroom_rl.rl_utils.replay_memory import PrioritizedReplayMemory
 from mushroom_rl.rl_utils.parameters import Parameter
 
 
@@ -14,8 +14,8 @@ class AbstractDQN(Agent):
     """
 
     def __init__(self, mdp_info, policy, approximator, approximator_params, batch_size, target_update_frequency,
-                 replay_memory=None, initial_replay_size=500, max_replay_size=5000, fit_params=None,
-                 predict_params=None, clip_reward=False, history_length=1, device=None):
+                 replay_memory, n_steps_return=1, fit_params=None, predict_params=None, clip_reward=False,
+                 history_length=1, device=None):
         """
         Constructor.
 
@@ -24,11 +24,9 @@ class AbstractDQN(Agent):
             approximator_params (dict): parameters of the approximator to build;
             batch_size ([int, Parameter]): the number of samples in a batch;
             target_update_frequency (int): the number of samples collected between each update of the target network;
-            replay_memory ([dict, ReplayMemory, PrioritizedReplayMemory, None]): if a dict, must have keys 'class' and
-                'params' and the class will be instantiated with mdp_info and agent_info; if already an instance, it is
-                used directly; if None a default ReplayMemory is created;
-            initial_replay_size (int): the number of samples to collect before starting the learning;
-            max_replay_size (int): the maximum number of samples in the replay memory;
+            replay_memory (ReplayMemory): the replay memory storing the transitions; a
+                :class:`PrioritizedReplayMemory` enables prioritized experience replay;
+            n_steps_return (int, 1): number of steps used for the n-step return;
             fit_params (dict, None): parameters of the fitting algorithm of the approximator;
             predict_params (dict, None): parameters for the prediction with the approximator;
             clip_reward (bool, False): whether to clip the reward or not;
@@ -56,22 +54,13 @@ class AbstractDQN(Agent):
         self._clip_reward = clip_reward
         self._target_update_frequency = target_update_frequency
 
-        if replay_memory is not None:
-            if isinstance(replay_memory, dict):
-                self._replay_memory = replay_memory["class"](
-                    mdp_info, self.info, initial_replay_size, max_replay_size,
-                    history_manager=self.history_manager, **replay_memory["params"])
-            else:
-                self._replay_memory = replay_memory
+        self._n_steps_return = n_steps_return
+        self._replay_memory = replay_memory
+        self._replay_memory.bind(mdp_info, self.info, self.history_manager, n_steps_return)
 
-            if isinstance(self._replay_memory, PrioritizedReplayMemory):
-                self._fit = self._fit_prioritized
-            else:
-                self._fit = self._fit_standard
+        if isinstance(self._replay_memory, PrioritizedReplayMemory):
+            self._fit = self._fit_prioritized
         else:
-            self._replay_memory = ReplayMemory(
-                mdp_info, self.info, initial_replay_size, max_replay_size,
-                history_manager=self.history_manager)
             self._fit = self._fit_standard
 
         self._n_updates = 0
@@ -88,6 +77,7 @@ class AbstractDQN(Agent):
             _batch_size='mushroom',
             _clip_reward='primitive',
             _target_update_frequency='primitive',
+            _n_steps_return='primitive',
             _replay_memory='mushroom',
             _n_updates='primitive',
             approximator='mushroom',
@@ -175,7 +165,7 @@ class AbstractDQN(Agent):
 
         """
         q_next = self._next_q(next_state, absorbing)
-        return reward + self.mdp_info.gamma * q_next
+        return reward + self.mdp_info.gamma ** self._n_steps_return * q_next
 
     def _compute_priority(self, state, action, target):
         """
@@ -209,7 +199,7 @@ class AbstractDQN(Agent):
         raise NotImplementedError
 
     def _post_load(self, device):
-        self._replay_memory._history_manager = self._history_manager
+        self._replay_memory.bind(self.mdp_info, self.info, self._history_manager, self._n_steps_return)
         if isinstance(self._replay_memory, PrioritizedReplayMemory):
             self._fit = self._fit_prioritized
         else:

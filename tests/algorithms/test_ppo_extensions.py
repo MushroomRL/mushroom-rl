@@ -7,10 +7,13 @@ import torch.nn.functional as F
 import torch.optim as optim
 
 from helper.cases import devices
+from helper.dummies import PointVecEnv
 from helper.utils import TestUtils as tu
 
 from mushroom_rl.core import Batch, Core
 from mushroom_rl.core.asymmetric_history_manager import AsymmetricHistoryManager
+from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.algorithms.actor_critic.deep_actor_critic import PPO_BPTT, RudinPPO
 from mushroom_rl.environments import InvertedPendulum, LQR
 from mushroom_rl.policy import GaussianTorchPolicy, RecurrentGaussianTorchPolicy
@@ -19,11 +22,11 @@ from mushroom_rl.approximators.parametric.networks import (
 )
 
 
-def learn(alg, policy, alg_params, mdp, n_steps=50, asymmetric=None):
+def learn(alg, policy, alg_params, mdp, n_steps=50, asymmetric=None, n_steps_per_fit=None):
     make = alg if asymmetric is None else partial(alg.asymmetric, **asymmetric)
     agent = make(mdp.info, policy, **alg_params)
     core = Core(agent, mdp)
-    core.learn(n_steps=n_steps, n_steps_per_fit=n_steps)
+    core.learn(n_steps=n_steps, n_steps_per_fit=n_steps_per_fit or n_steps)
     return agent
 
 
@@ -75,11 +78,11 @@ def make_rudin_setup(desired_kl=0.01, input_shape=(2,)):
     )
 
     alg_params = dict(
-        actor_optimizer={'class': optim.Adam, 'params': {'lr': 3e-4},
+        actor_optimizer={'class': optim.Adam, 'params': {'lr': 3e-4, 'fused': True},
                          'clipping': {'method': torch.nn.utils.clip_grad_norm_, 'params': {'max_norm': 1.}}},
         critic_params=dict(
             network=FeedForwardNetwork,
-            optimizer={'class': optim.Adam, 'params': {'lr': 3e-4}},
+            optimizer={'class': optim.Adam, 'params': {'lr': 3e-4, 'fused': True}},
             loss=F.mse_loss,
             n_features=None, n_layers=0,
             input_shape=(2,), output_shape=(),
@@ -103,11 +106,11 @@ def make_rudin_history_setup(history_length):
     )
 
     alg_params = dict(
-        actor_optimizer={'class': optim.Adam, 'params': {'lr': 3e-4},
+        actor_optimizer={'class': optim.Adam, 'params': {'lr': 3e-4, 'fused': True},
                          'clipping': {'method': torch.nn.utils.clip_grad_norm_, 'params': {'max_norm': 1.}}},
         critic_params=dict(
             network=FeedForwardNetwork,
-            optimizer={'class': optim.Adam, 'params': {'lr': 3e-4}},
+            optimizer={'class': optim.Adam, 'params': {'lr': 3e-4, 'fused': True}},
             loss=F.mse_loss,
             input_shape=window_shape, output_shape=(),
             n_features=None, n_layers=0,
@@ -133,11 +136,11 @@ def make_rudin_action_history_setup(action_history_length):
     )
 
     alg_params = dict(
-        actor_optimizer={'class': optim.Adam, 'params': {'lr': 3e-4},
+        actor_optimizer={'class': optim.Adam, 'params': {'lr': 3e-4, 'fused': True},
                          'clipping': {'method': torch.nn.utils.clip_grad_norm_, 'params': {'max_norm': 1.}}},
         critic_params=dict(
             network=FeedForwardNetwork,
-            optimizer={'class': optim.Adam, 'params': {'lr': 3e-4}},
+            optimizer={'class': optim.Adam, 'params': {'lr': 3e-4, 'fused': True}},
             loss=F.mse_loss,
             n_features=None, n_layers=0,
             input_shape=(dim_env_state,), output_shape=(),
@@ -205,6 +208,13 @@ def test_RudinPPO(device, tmpdir):
     w = learn(RudinPPO, *make_rudin_setup(2e-4), InvertedPendulum(horizon=50), n_steps=150).policy.get_weights()
     tu.assert_recorded(w, 'test_RudinPPO_1', device)
 
+    policy, alg_params = make_rudin_setup()
+    alg_params['critic_params']['optimizer'] = {'class': optim.Adam, 'params': {'lr': 3e-4}}
+    with pytest.raises(AssertionError, match='capturable=True or fused=True'):
+        RudinPPO(InvertedPendulum(horizon=50).info, policy, **alg_params)
+    alg_params['schedule'] = 'fixed'
+    assert RudinPPO(InvertedPendulum(horizon=50).info, policy, **alg_params)._actor_learning_rate == 3e-4
+
 
 @pytest.mark.parametrize('device', devices())
 def test_RudinPPO_history_length(device):
@@ -261,6 +271,17 @@ def test_asymmetric(device, tmpdir):
     tu.assert_save_load(agent, tmpdir / 'bptt.msh')
 
 
+@pytest.mark.parametrize('device', devices())
+def test_vectorized(device):
+    np.random.seed(1)
+    torch.manual_seed(1)
+    torch.cuda.manual_seed(1)
+
+    for alg, (policy, alg_params) in ((RudinPPO, make_rudin_setup()), (PPO_BPTT, make_bptt_setup())):
+        agent = learn(alg, policy, alg_params, PointVecEnv(4, device), n_steps=210, n_steps_per_fit=70)
+        tu.assert_recorded(agent.policy.get_weights(), f'test_vectorized_{alg.__name__}', device)
+
+
 def test_PPO_BPTT_lstm():
     np.random.seed(1)
     torch.manual_seed(1)
@@ -307,3 +328,43 @@ def test_PPO_BPTT_sequence_cut():
     assert torch.equal(sequences.lengths, torch.tensor([1, 2, 3, 1, 2, 3, 4, 5]))
     assert torch.equal(sequences.state[4][:2], states[3:5])
     assert torch.equal(sequences.policy_state[4], policy_states[3])
+
+
+@pytest.mark.parametrize('device', devices())
+def test_PPO_BPTT_grid(device):
+    torch.manual_seed(1)
+    policy, alg_params = make_bptt_setup(use_prev_action=True, action_history_length=2)
+    agent = PPO_BPTT(LQR.generate(s_dim=2, a_dim=1, horizon=50).info, policy, truncation_length=3, **alg_params)
+    info = DatasetInfo(env_backend='torch', agent_backend='torch', env_device=device, agent_device=device,
+                       horizon=50, gamma=.9, state_shape=(2,), state_dtype=torch.float32, action_shape=(1,),
+                       action_dtype=torch.float32, policy_state_shape=policy.policy_state_shape, n_envs=3)
+    grid = VectorizedDataset(info, n_steps=30)
+    mask = torch.tensor([[0, 1, 1], [1, 1, 1], [1, 0, 1], [1, 1, 1], [1, 1, 0], [1, 1, 1], [1, 0, 1]], dtype=torch.bool)
+    last = torch.tensor([[0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], [0, 0, 0]], dtype=torch.bool)
+    absorbing = torch.tensor([[0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
+                             dtype=torch.bool)
+    for t in range(len(mask)):
+        step = (torch.randn(3, 2), torch.randn(3, 1), torch.randn(3), torch.randn(3, 2), absorbing[t], last[t],
+                torch.randn(3, *policy.policy_state_shape), torch.randn(3, *policy.policy_state_shape))
+        grid.append_vectorized(tuple(x.to(device) for x in step), {}, mask[t].to(device))
+    rows, envs = torch.nonzero(mask, as_tuple=True)
+    order = torch.argsort(envs * len(mask) + rows, stable=True)
+
+    def V(state, policy_state, lengths=None, action_history=None):
+        return state[:, 0, 0] - .5 * state[:, -1, 1] + action_history[:, 0, -1, 0] + policy_state[:, 0, 0]
+
+    results = list()
+    for dataset in (grid, grid.flatten()):
+        batch = agent.history_manager.parse_history(dataset, get_policy_state=True)
+        sequences, state_old = agent._transform_to_sequences(batch, batch.state)
+        results.append((sequences, state_old, *agent.compute_gae(V, sequences, .9, .95)))
+    (grid_sequences, *grid_values), (flat_sequences, *flat_values) = results
+
+    assert grid_sequences.is_vectorized and not flat_sequences.is_vectorized
+    assert torch.equal(grid_sequences.lengths[order], torch.tensor([1, 2, 1, 2, 3, 1, 1, 2, 1, 2, 3, 1, 2, 3, 3, 1, 2]))
+    for name in ('state', 'next_state', 'action', 'action_history', 'next_action_history', 'policy_state',
+                 'next_policy_state', 'lengths'):
+        value = getattr(grid_sequences, name)
+        assert torch.equal(value[order.to(value.device)], getattr(flat_sequences, name))
+    for grid_value, flat_value in zip(grid_values, flat_values):
+        assert grid_value.device.type == device and torch.equal(grid_value[order.to(device)], flat_value)

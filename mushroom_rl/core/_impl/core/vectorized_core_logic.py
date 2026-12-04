@@ -1,14 +1,10 @@
-from mushroom_rl.core.array_backend import ArrayBackend
-
 from .core_logic import CoreLogic
 
 
 class VectorizedCoreLogic(CoreLogic):
-    def __init__(self, backend, n_envs, device=None):
-        self._backend = ArrayBackend.get_array_backend(backend)
-        self._n_envs = n_envs
-        self._device = device
-        self._running_envs = self._backend.zeros(n_envs, dtype=bool, device=device)
+    def __init__(self, mdp_info):
+        self._info = mdp_info
+        self._running_envs = self._info.backend.zeros(self._info.n_envs, dtype=bool, device=self._info.device)
         self._n_active_envs = 0
         self._n_reset_envs = 0
         self._n_completed_episodes = 0
@@ -17,7 +13,7 @@ class VectorizedCoreLogic(CoreLogic):
         super().__init__()
 
     def initialize_learn(self, n_steps_per_fit, n_episodes_per_fit):
-        assert n_steps_per_fit is None or n_steps_per_fit >= self._n_envs, \
+        assert n_steps_per_fit is None or n_steps_per_fit >= self._info.n_envs, \
             "n_steps_per_fit cannot be lower than the number of environments."
 
         super().initialize_learn(n_steps_per_fit, n_episodes_per_fit)
@@ -29,8 +25,8 @@ class VectorizedCoreLogic(CoreLogic):
         first_batch = running_episodes == 0 and terminated_episodes == 0
 
         if first_batch:
-            mask = self._backend.ones(self._n_envs, dtype=bool, device=self._device)
-            terminated_episodes = self._n_envs
+            mask = self._info.backend.ones(self._info.n_envs, dtype=bool, device=self._info.device)
+            terminated_episodes = self._info.n_envs
         else:
             mask = self._running_envs
 
@@ -50,20 +46,18 @@ class VectorizedCoreLogic(CoreLogic):
             n_continuing = min(missing_steps, n_continuing)
             max_runs = min(missing_steps - n_continuing, max_runs)
 
-        new_mask = self._backend.ones(terminated_episodes, dtype=bool, device=self._device)
-        new_mask[max_runs:] = False
-
         if first_batch:
-            mask = new_mask
+            mask[max_runs:] = False
         else:
-            mask[last & self._running_envs] = new_mask
+            backend = self._info.backend
+            restarting = last & self._running_envs
+            mask = backend.where(restarting, backend.cumsum(restarting) <= max_runs, mask)
 
             if n_continuing < running_episodes:
-                continuing_mask = self._backend.ones(running_episodes, dtype=bool, device=self._device)
-                continuing_mask[n_continuing:] = False
-                mask[~last & self._running_envs] = continuing_mask
+                continuing = ~last & self._running_envs
+                mask = backend.where(continuing, backend.cumsum(continuing) <= n_continuing, mask)
 
-        self._running_envs = self._backend.copy(mask)
+        self._running_envs = self._info.backend.copy(mask)
         self._n_active_envs = n_continuing + max_runs
         self._n_reset_envs = max_runs
 
@@ -77,7 +71,7 @@ class VectorizedCoreLogic(CoreLogic):
         selected = initial_states[self._started_counter:self._started_counter + n_reset]
         self._started_counter += n_reset
 
-        return self._backend.masked_init(reset_mask, selected, device=self._device)
+        return self._info.backend.masked_init(reset_mask, selected, device=self._info.device)
 
     def after_step(self, last):
         self._total_steps_counter += self._n_active_envs
@@ -95,17 +89,17 @@ class VectorizedCoreLogic(CoreLogic):
     def after_fit_vectorized(self, last, n_carry_forward_steps):
         super().after_fit(n_carry_forward_steps)
         if self._n_episodes_per_fit is not None:
-            self._running_envs = self._backend.zeros(self._n_envs, dtype=bool, device=self._device)
+            self._running_envs = self._info.backend.zeros(self._info.n_envs, dtype=bool, device=self._info.device)
             self._n_active_envs = 0
             self._n_reset_envs = 0
             self._n_completed_episodes = 0
-            return self._backend.ones(self._n_envs, dtype=bool, device=self._device)
+            return self._info.backend.ones(self._info.n_envs, dtype=bool, device=self._info.device)
         else:
             return last
 
     @property
     def converter(self):
-        return self._backend
+        return self._info.backend
 
     @property
     def n_active_envs(self):
@@ -117,7 +111,7 @@ class VectorizedCoreLogic(CoreLogic):
 
     def _reset_counters(self):
         super()._reset_counters()
-        self._running_envs = self._backend.zeros(self._n_envs, dtype=bool, device=self._device)
+        self._running_envs = self._info.backend.zeros(self._info.n_envs, dtype=bool, device=self._info.device)
         self._n_active_envs = 0
         self._n_reset_envs = 0
         self._n_completed_episodes = 0

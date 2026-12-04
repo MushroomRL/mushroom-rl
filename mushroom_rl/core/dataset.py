@@ -1,5 +1,4 @@
 import numpy as np
-import math
 
 from enum import IntEnum
 
@@ -98,7 +97,7 @@ class Dataset(MushroomObject):
             raise IndexError
 
     def __add__(self, other):
-        other = other._time_ordered()
+        assert not other.is_circular, "Cannot join a circular dataset."
         if len(other) == 0:
             return self.copy()
         if len(self) == 0:
@@ -106,7 +105,7 @@ class Dataset(MushroomObject):
 
         layout, stitched = self._layout.concatenate(other._layout, self.last)
 
-        result = self.create_raw_instance(dataset=self)
+        result = self.create_raw_instance(self._dataset_info)
 
         result._extras = self._extras + other._extras
         result._data = self._data + other._data
@@ -117,7 +116,7 @@ class Dataset(MushroomObject):
         return result
 
     def __iadd__(self, other):
-        other = other._time_ordered()
+        assert not other.is_circular, "Cannot join a circular dataset."
         if len(other) == 0:
             return self
         if len(self) == 0:
@@ -153,7 +152,7 @@ class Dataset(MushroomObject):
             AssertionError: if ``other`` is a circular dataset.
 
         """
-        assert not other.is_circular, "Cannot append a circular dataset, join it with + or += instead."
+        assert not other.is_circular, "Cannot append a circular dataset."
         n = len(self)
         self._layout, stitched = self._layout.append_batch(other._layout, self.last)
         self._history_state = self._history_state.concatenate(other._history_state, n, stitched)
@@ -176,16 +175,17 @@ class Dataset(MushroomObject):
             self._agent_data.reserve(capacity)
         self._layout.reserve(capacity)
 
-    def append_episode_info(self, info, mask=None):
+    def append_episode_info(self, info, mask=None, n_reset=None):
         """
         Append the information an environment reported when resetting.
 
         Args:
-            info (dict or list): the information the reset reported;
-            mask (Array, None): boolean mask selecting the environments that were reset.
+            info (dict): the information the reset reported;
+            mask (Array, None): boolean mask selecting the environments that were reset;
+            n_reset (int, None): number of environments reset in ``mask``, counted from ``mask`` when ``None``.
 
         """
-        self._extras.append_episode(info, mask)
+        self._extras.append_episode(info, mask, n_reset)
 
     def append_theta(self, theta):
         """
@@ -237,6 +237,14 @@ class Dataset(MushroomObject):
         dataset._history_state = HistoryState(self._dataset_info.agent_backend_name, self._dataset_info.agent_device)
 
         return dataset
+
+    def flatten(self):
+        """
+        Returns:
+            The dataset as a flat :class:`Dataset`: the dataset itself.
+
+        """
+        return self
 
     def item(self):
         assert len(self) == 1
@@ -449,30 +457,10 @@ class Dataset(MushroomObject):
             The cumulative discounted reward of each episode in the dataset.
 
         """
-        backend = self._dataset_info.env_backend
-        device = self._dataset_info.env_device
-
         last = self._last_array()
-        reward = backend.as_array(self.reward, device=device)
+        reward = self._dataset_info.env_backend.as_array(self.reward, device=self._dataset_info.env_device)
 
-        if len(last) == 0:
-            return backend.zeros(0, device=device)
-
-        ends_ep, r_ep, last_ep = split_episodes(self._segment_ends(last), reward, last)
-
-        if len(r_ep.shape) == 1:
-            ends_ep, r_ep, last_ep = (backend.expand_dims(array, 0) for array in (ends_ep, r_ep, last_ep))
-        if skip_incomplete:
-            r_ep = r_ep[last_ep[ends_ep > 0] > 0]
-        if self._dataset_info.env_backend_name == 'torch':
-            js = backend.zeros(r_ep.shape[0], dtype=r_ep.dtype, device=r_ep.device)
-        else:
-            js = backend.zeros(r_ep.shape[0], dtype=r_ep.dtype)
-
-        for k in range(r_ep.shape[1]):
-            js += gamma ** k * r_ep[..., k]
-
-        return js
+        return self._episode_returns(self._segment_ends(last), reward, last, gamma, skip_incomplete)
 
     def compute_metrics(self, gamma=1.):
         """
@@ -496,18 +484,32 @@ class Dataset(MushroomObject):
             return dict(n_episodes=0)
 
     @classmethod
-    def generate(cls, mdp_info, agent_info, n_steps=None, n_episodes=None, n_envs=1, core_counts_episodes=False):
-        dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info, n_envs)
+    def generate(cls, mdp_info, agent_info, n_steps=None, n_episodes=None, core_counts_episodes=False):
+        """
+        Build an empty dataset collecting the steps of one environment of the given MDP.
+
+        Args:
+            mdp_info (MDPInfo): information about the MDP;
+            agent_info (AgentInfo): information about the agent;
+            n_steps (int, None): the number of steps to preallocate;
+            n_episodes (int, None): the number of episodes to preallocate;
+            core_counts_episodes (bool, False): whether the collection is counted in episodes.
+
+        Returns:
+            The empty dataset.
+
+        """
+        dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info).flat()
 
         return cls(dataset_info, n_steps, n_episodes, core_counts_episodes)
 
     @classmethod
-    def create_raw_instance(cls, dataset=None):
+    def create_raw_instance(cls, dataset_info=None):
         """
         Creates an empty instance of the Dataset and populates essential data structures
 
         Args:
-            dataset (Dataset, None): a template dataset to be used to create the new instance.
+            dataset_info (DatasetInfo, None): the static information of the new instance.
 
         Returns:
             A new empty instance of the dataset.
@@ -515,7 +517,7 @@ class Dataset(MushroomObject):
         """
         new_dataset = cls.__new__(cls)
 
-        new_dataset._dataset_info = dataset._dataset_info if dataset is not None else None
+        new_dataset._dataset_info = dataset_info
 
         new_dataset._base_shape = None
         new_dataset._extras = None
@@ -613,8 +615,8 @@ class Dataset(MushroomObject):
     def info(self):
         """
         Returns:
-            A flat dictionary holding an array per key of the step information. It describes the dataset as of
-            this call and does not update as further steps are collected.
+            An :class:`InfoBatch` holding an array per key of the step information and the mask of the reported
+            entries. It describes the dataset as of this call and does not update as further steps are collected.
 
         """
         return self._extras.parse_steps()
@@ -623,8 +625,9 @@ class Dataset(MushroomObject):
     def episode_info(self):
         """
         Returns:
-            A flat dictionary holding an array per key of the episode information. It describes the dataset as
-            of this call and does not update as further episodes are collected.
+            An :class:`InfoBatch` holding an array per key of the episode information and the mask of the
+            reported entries. It describes the dataset as of this call and does not update as further episodes are
+            collected.
 
         """
         return self._extras.parse_episodes()
@@ -648,20 +651,25 @@ class Dataset(MushroomObject):
             An array with the length of each episode in the dataset.
 
         """
-        backend = self._dataset_info.env_backend
-        device = self._dataset_info.env_device
-
         last = self._last_array()
-        if len(last) == 0:
-            return backend.as_array(list(), device=device)
-
-        end = backend.where(self._segment_ends(last) > 0)[0]
-        start = backend.concatenate([backend.zeros(1, dtype=int, device=device), end[:-1] + 1])
-        return (end - start + 1)[last[end] > 0]
+        return self._episodes_length(self._segment_ends(last), last)
 
     @property
     def n_episodes(self):
         return self._data.n_episodes(self._Field.LAST)
+
+    @property
+    def n_absorbing_episodes(self):
+        return self._data.n_episodes(self._Field.ABSORBING)
+
+    @property
+    def n_steps(self):
+        """
+        Returns:
+            The number of steps stored in the dataset.
+
+        """
+        return len(self)
 
     @property
     def undiscounted_return(self):
@@ -688,6 +696,14 @@ class Dataset(MushroomObject):
         return False
 
     @property
+    def is_vectorized(self):
+        """
+        Whether the dataset holds the steps of parallel environments on a grid, with a mask of the active steps.
+
+        """
+        return False
+
+    @property
     def capacity(self):
         """
         The number of transitions the dataset can hold, or ``None`` when it grows without bound (list backend).
@@ -709,11 +725,42 @@ class Dataset(MushroomObject):
         return ArrayBackend.convert(rows, to=self._dataset_info.agent_backend_name,
                                     device=self._dataset_info.agent_device)
 
+    def _episode_returns(self, ends, reward, last, gamma, skip_incomplete):
+        backend = self._dataset_info.env_backend
+        device = self._dataset_info.env_device
+
+        if len(last) == 0:
+            return backend.zeros(0, device=device)
+
+        ends_ep, r_ep, last_ep = split_episodes(ends, reward, last)
+
+        if len(r_ep.shape) == 1:
+            ends_ep, r_ep, last_ep = (backend.expand_dims(array, 0) for array in (ends_ep, r_ep, last_ep))
+        if skip_incomplete:
+            r_ep = r_ep[last_ep[ends_ep > 0] > 0]
+        js = backend.zeros(r_ep.shape[0], dtype=r_ep.dtype, device=device)
+
+        for k in range(r_ep.shape[1]):
+            js += gamma ** k * r_ep[..., k]
+
+        return js
+
+    def _episodes_length(self, ends, last):
+        backend = self._dataset_info.env_backend
+        device = self._dataset_info.env_device
+
+        if len(last) == 0:
+            return backend.as_array(list(), device=device)
+
+        end = backend.where(ends > 0)[0]
+        start = backend.concatenate([backend.zeros(1, dtype=int, device=device), end[:-1] + 1])
+        return (end - start + 1)[last[end] > 0]
+
     def _last_array(self):
         return self._dataset_info.env_backend.as_array(self.last, device=self._dataset_info.env_device)
 
-    def _boundary_dtype(self):
-        return self._dataset_info.env_backend.to_backend_dtype(np.int8)
+    def _absorbing_array(self):
+        return self._dataset_info.env_backend.as_array(self.absorbing, device=self._dataset_info.env_device)
 
     def _segment_ends(self, last):
         return self._layout.segment_ends(last)
@@ -721,14 +768,11 @@ class Dataset(MushroomObject):
     def _walk_last(self):
         return self._segment_ends(self._last_array())
 
-    def _time_ordered(self):
-        return self
-
     def _glued(self):
         if self._layout.n_joins == 0:
             return self, None
         order, layout, glued = self._layout.glue(self._last_array())
-        dataset = self.create_raw_instance(dataset=self)
+        dataset = self.create_raw_instance(self._dataset_info)
         dataset._extras = self._extras.reorder_steps(order)
         dataset._data = self._data.get_view(order, copy=True)
         dataset._agent_data = (self._agent_data.get_view(self._agent_rows(order), copy=True)
@@ -738,14 +782,15 @@ class Dataset(MushroomObject):
         return dataset, order
 
     def _create_layout(self, dataset_info, n_steps, n_envs):
+        assert dataset_info.n_envs == 1, "A flat dataset holds one environment: use VectorizedDataset."
         boundary_shape = self._base_shape if self._base_shape is not None else ()
-        return StreamLayout(dataset_info.env_backend_name, boundary_shape, dataset_info.env_device, n_envs)
+        return StreamLayout(dataset_info.env_backend_name, boundary_shape, dataset_info.env_device)
 
     def _segment_starts(self, last):
         return self._layout.segment_starts(last)
 
     def _view_rows(self, index, copy, layout):
-        dataset = self._view_class().create_raw_instance(dataset=self)
+        dataset = self.create_raw_instance(self._dataset_info)
 
         dataset._extras = self._extras.get_view(index, copy)
         dataset._data = self._data.get_view(index, copy)
@@ -766,12 +811,6 @@ class Dataset(MushroomObject):
         dataset = self._view_rows(rows, False, self._layout.episodes_view(rows, self._last_array()))
         dataset._history_state = HistoryState(self._dataset_info.agent_backend_name, self._dataset_info.agent_device)
         return dataset
-
-    def _append_rows(self, other):
-        self._data.append_batch(other._data)
-        if self._agent_data is not None:
-            self._agent_data.append_batch(other._agent_data)
-        self._layout = self._layout.append_rows(other._layout)
 
     def _store_step(self, step):
         self._data.append(*step[:len(self._Field)])
@@ -806,10 +845,6 @@ class Dataset(MushroomObject):
             _base_shape='primitive',
             _dataset_info='mushroom'
         )
-
-    @classmethod
-    def _view_class(cls):
-        return cls
 
     @classmethod
     def _from_components(cls, states, actions, rewards, next_states, absorbings, lasts, layout, policy_state=None,
@@ -859,22 +894,9 @@ class Dataset(MushroomObject):
             return None
 
         if n_steps is not None:
-            n_samples = n_steps
-        else:
-            horizon = dataset_info.horizon
-            assert np.isfinite(horizon)
-            n_samples = horizon * n_episodes
-
-        if dataset_info.n_envs == 1:
-            return (n_samples,)
-        elif n_episodes:
-            horizon = dataset_info.horizon
-            x = math.ceil(n_episodes / dataset_info.n_envs)
-            return x * horizon, min(n_episodes, dataset_info.n_envs)
-        elif core_counts_episodes:
-            return math.ceil(n_samples / dataset_info.n_envs) + 1 + dataset_info.horizon, dataset_info.n_envs
-        else:
-            return math.ceil(n_samples / dataset_info.n_envs) + 1, dataset_info.n_envs
+            return (n_steps,)
+        assert np.isfinite(dataset_info.horizon)
+        return (dataset_info.horizon * n_episodes,)
 
     @staticmethod
     def _env_specs(dataset_info, base_shape):

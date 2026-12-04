@@ -233,15 +233,20 @@ class HistoryManager(MushroomBackendObject):
         """
         Update the statistics of every preprocessor from the observations of a dataset, counting each of them once.
         Takes the dataset rather than an array so that the flat observation stream, and never a stacked window, is
-        used for the update.
+        used for the update. Only the active steps of a vectorized dataset are counted.
 
         Args:
             dataset (Dataset): the dataset whose observations update the statistics.
 
         """
         state = self._backend.convert(dataset.state, device=self._device)
+        mask, n_samples = None, None
+        if dataset.is_vectorized:
+            state = state.reshape((-1,) + tuple(state.shape[2:]))
+            mask = self._backend.convert(dataset.mask, device=self._device).reshape(-1)
+            n_samples = dataset.n_steps
         for i, p in enumerate(self._preprocessors, 1):
-            p.update(state)
+            p.update(state, mask, n_samples)
             if i < len(self._preprocessors):
                 state = p(state)
 
@@ -259,7 +264,13 @@ class HistoryManager(MushroomBackendObject):
             value.
 
         """
-        if 'obs_history' in self._stream_specs:
+        if dataset.is_vectorized:
+            dataset = dataset.to_backend(self.backend_name, device=self._device)
+            batch = dataset.parse(to=self.backend_name, device=self._device)
+            state = self._select(self.preprocess(batch.state), self._observation_streams()['obs_history'])
+            if 'obs_history' in self._stream_specs:
+                state = self._stack_parsed('obs_history', state, batch, dataset)
+        elif 'obs_history' in self._stream_specs:
             states, last = self._backend.convert(dataset.state, dataset.last_or_boundary, device=self._device)
             state = self.build_history('obs_history', states, last, attachment=dataset.history_state)
         else:
@@ -319,7 +330,7 @@ class HistoryManager(MushroomBackendObject):
         if dataset.is_circular:
             dataset = dataset.to_backend(self.backend_name, device=self._device)
             if anchor_idxs is None:
-                anchor_idxs = self._backend.arange(0, len(dataset), device=self._device)
+                anchor_idxs = self._backend.arange(0, dataset.size, device=self._device)
             state, next_state, action_history, next_action_history, critic_state, critic_next_state = \
                 self._transition_history(dataset.state, dataset.next_state, dataset.action, dataset.last, anchor_idxs,
                                          self._backend, dataset=dataset)
@@ -330,15 +341,18 @@ class HistoryManager(MushroomBackendObject):
                                         action_history, next_action_history, policy_state, next_policy_state,
                                         critic_state, critic_next_state)
 
-        states, actions, reward, next_states, absorbing, last = dataset.parse(
-            to=self.backend_name, device=self._device)
+        grid = dataset.is_vectorized
+        if grid:
+            dataset = dataset.to_backend(self.backend_name, device=self._device)
+        batch = dataset.parse(to=self.backend_name, device=self._device, get_policy_state=get_policy_state and grid)
+        states, actions, reward, next_states, absorbing, last = batch
 
         obs, next_obs = self.preprocess(states), self.preprocess(next_states)
         windows = list()
         for name, selection in self._observation_streams().items():
             window, next_window = self._select(obs, selection), self._select(next_obs, selection)
             if name in self._stream_specs:
-                window = self._stack_history(name, window, last, attachment=dataset.history_state)
+                window = self._stack_parsed(name, window, batch, dataset)
                 next_window = self._next_window(name, window, next_window, self._backend)
             windows.append((window, next_window))
         (state, next_state), *critic = windows
@@ -346,22 +360,21 @@ class HistoryManager(MushroomBackendObject):
 
         action_history = next_action_history = None
         if self.uses_action:
-            action_history = self.build_history('action_history', actions, last, attachment=dataset.history_state)
+            action_history = self._stack_parsed('action_history', actions, batch, dataset)
             next_action_history = self._next_window('action_history', action_history, actions, self._backend)
 
+        policy_state, next_policy_state = None, None
+        if get_policy_state:
+            policy_state, next_policy_state = (batch.policy_state, batch.next_policy_state) if grid else \
+                self._select_policy_state(dataset, None, None)
+        fields = (state, actions, reward, next_state, absorbing, last, action_history, next_action_history,
+                  policy_state, next_policy_state, critic_state, critic_next_state)
+        mask = batch.mask
         if anchor_idxs is not None:
-            state, actions, reward = state[anchor_idxs], actions[anchor_idxs], reward[anchor_idxs]
-            next_state, absorbing, last = next_state[anchor_idxs], absorbing[anchor_idxs], last[anchor_idxs]
-            if self.uses_action:
-                action_history, next_action_history = action_history[anchor_idxs], next_action_history[anchor_idxs]
-            if critic_state is not None:
-                critic_state, critic_next_state = critic_state[anchor_idxs], critic_next_state[anchor_idxs]
+            fields = [None if field is None else field[anchor_idxs] for field in fields]
+            mask = None
 
-        policy_state, next_policy_state = self._select_policy_state(dataset, anchor_idxs, anchor_idxs) \
-            if get_policy_state else (None, None)
-        return self._convert_parsed(to, state, actions, reward, next_state, absorbing, last, action_history,
-                                    next_action_history, policy_state, next_policy_state, critic_state,
-                                    critic_next_state)
+        return self._convert_parsed(to, *fields, mask)
 
     def parse_nstep_history(self, dataset, gamma=1., n_steps_return=1, anchor_idxs=None, to=None,
                             get_policy_state=False):
@@ -392,7 +405,7 @@ class HistoryManager(MushroomBackendObject):
         if dataset.is_circular:
             dataset = dataset.to_backend(self.backend_name, device=self._device)
             if anchor_idxs is None:
-                anchor_idxs = self._backend.arange(0, len(dataset), device=self._device)
+                anchor_idxs = self._backend.arange(0, dataset.size, device=self._device)
             reduced_reward, anchor, endpoint = self.build_nstep_return(dataset.reward, dataset.absorbing,
                                                                        dataset.last, anchor_idxs, gamma,
                                                                        n_steps_return, dataset=dataset)
@@ -651,12 +664,15 @@ class HistoryManager(MushroomBackendObject):
         return ArrayBackend.get_array_backend(to).convert(*arrays, backend=self._backend)
 
     def _convert_parsed(self, to, state, action, reward, next_state, absorbing, last, action_history,
-                        next_action_history, policy_state, next_policy_state, critic_state, critic_next_state):
+                        next_action_history, policy_state, next_policy_state, critic_state, critic_next_state,
+                        mask=None):
         """
         Convert a whole parse result, as in :meth:`_convert_output`, and assemble it into a batch.
 
         """
         converted = self._convert_output(to, state, action, reward, next_state, absorbing, last)
+        if mask is not None:
+            mask = self._convert_output(to, mask)
         if action_history is not None:
             action_history, next_action_history = self._convert_output(to, action_history, next_action_history)
         if policy_state is not None:
@@ -666,7 +682,7 @@ class HistoryManager(MushroomBackendObject):
 
         return Batch(*converted, action_history=action_history, next_action_history=next_action_history,
                      policy_state=policy_state, next_policy_state=next_policy_state, critic_state=critic_state,
-                     critic_next_state=critic_next_state)
+                     critic_next_state=critic_next_state, mask=mask)
 
     def _allocate_buffers(self, n_envs):
         self._n_envs = n_envs
@@ -723,6 +739,44 @@ class HistoryManager(MushroomBackendObject):
             if len(windows.shape) == len(spec['shape']) + 1:
                 windows = backend.expand_dims(windows, 1)
             out = self._attach(out, windows, attachment.positions, last, length, offset, backend, device)
+        if length == 1:
+            out = out[:, 0]
+        return out
+
+    def _stack_parsed(self, name, entries, batch, dataset):
+        if batch.is_vectorized:
+            return self._stack_grid(name, entries, batch.mask, dataset)
+        else:
+            return self._stack_history(name, entries, batch.last, attachment=dataset.history_state)
+
+    def _stack_grid(self, name, entries, mask, dataset):
+        """
+        Stack the windows of the active steps of a vectorized dataset, row by row, walking back along the steps of
+        each environment and taking the entries preceding the first stored step of an environment from the ones the
+        dataset retains.
+
+        """
+        spec = self._stream_specs[name]
+        length, offset = spec['length'], spec['offset']
+        backend = self._backend
+        n_samples = len(entries)
+        cells = backend.nonzero(mask, size=n_samples)
+        row_of = backend.cumsum(mask.reshape(-1) * 1) - 1
+        positions, valid = dataset.walk_back(cells, offset + length - 1)
+        reached = backend.sum(valid * 1, dim=1) - 1
+        mask_shape = (n_samples,) + (1,) * (len(entries.shape) - 1)
+
+        out = backend.zeros(n_samples, length, *entries.shape[1:], dtype=entries.dtype, device=self._device)
+        for t in range(length):
+            hop = offset + t
+            column = backend.where(valid[:, hop].reshape(mask_shape), entries[row_of[positions[:, hop]]],
+                                   out[:, length - 1 - t])
+            retained = dataset.history_entries(name, positions[:, -1], hop - reached)
+            if retained is not None:
+                retained_entries, exists = retained
+                use = exists & ~valid[:, hop]
+                column = backend.where(use.reshape(mask_shape), retained_entries, column)
+            out[:, length - 1 - t] = column
         if length == 1:
             out = out[:, 0]
         return out

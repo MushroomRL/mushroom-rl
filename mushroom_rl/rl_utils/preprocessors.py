@@ -32,15 +32,16 @@ class Preprocessor(MushroomBackendObject):
         # TODO: Support vectorized environment and batch preprocessing.
         raise NotImplementedError
 
-    def update(self, obs):
+    def update(self, obs, mask=None, n_samples=None):
         """
         Update internal state of the preprocessor using the current observations.
 
         Args:
-            obs (Array): observations to be preprocessed.
+            obs (Array): observations to be preprocessed;
+            mask (Array, None): which observations update the preprocessor, all by default;
+            n_samples (int, None): the number of observations selected by ``mask``.
 
         """
-        # TODO: Support vectorized environment and batch update.
         pass
 
 
@@ -91,8 +92,8 @@ class StandardizationPreprocessor(Preprocessor):
 
         return norm_obs
 
-    def update(self, obs):
-        self._obs_runstand.update_stats(obs)
+    def update(self, obs, mask=None, n_samples=None):
+        self._obs_runstand.update_stats(obs, mask, n_samples)
 
 
 class MinMaxPreprocessor(StandardizationPreprocessor):

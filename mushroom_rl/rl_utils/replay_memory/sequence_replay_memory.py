@@ -14,28 +14,42 @@ class SequenceReplayMemory(ReplayMemory):
     ``(n_samples, truncation_length, *obs_shape)`` when no stacking is used.
 
     """
-    def __init__(self, mdp_info, agent_info, initial_size, max_size, truncation_length, history_manager=None):
+    def __init__(self, initial_size, max_size, truncation_length):
         """
         Constructor.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
-            agent_info (AgentInfo): information about the agent;
             initial_size (int): initial size of the replay buffer;
             max_size (int): maximum size of the replay buffer;
-            truncation_length (int): truncation length to be sampled;
-            history_manager (HistoryManager, None): the manager used by the agent to assemble the stacked observation
-                online, reused to rebuild the same stacked observation for every timestep of a sequence.
+            truncation_length (int): truncation length to be sampled.
 
         """
         self._truncation_length = truncation_length
 
-        super().__init__(mdp_info, agent_info, initial_size, max_size,
-                         history_manager=history_manager, store_policy_state=True)
+        super().__init__(initial_size, max_size, store_policy_state=True)
 
         self._add_save_attr(
             _truncation_length='primitive'
         )
+
+    def bind(self, mdp_info, agent_info, history_manager, n_steps_return=1):
+        """
+        Connect the replay memory to the agent that owns it, allocating the buffer if none is stored.
+
+        Args:
+            mdp_info (MDPInfo): information about the MDP;
+            agent_info (AgentInfo): information about the agent;
+            history_manager (HistoryManager): the history manager of the agent;
+            n_steps_return (int, 1): number of steps used for the n-step return; only 1 is supported.
+
+        Raises:
+            NotImplementedError: if ``n_steps_return`` is greater than 1.
+
+        """
+        if n_steps_return != 1:
+            raise NotImplementedError("The sequence replay memory does not support n-step returns.")
+
+        super().bind(mdp_info, agent_info, history_manager, n_steps_return)
 
     def get(self, n_samples):
         """
@@ -50,6 +64,8 @@ class SequenceReplayMemory(ReplayMemory):
             active.
 
         """
+        assert self._dataset is not None and self._history_manager is not None, \
+            "The replay memory must be bound to an agent first."
         backend = self._dataset.backend
 
         ds = self._dataset
@@ -64,7 +80,7 @@ class SequenceReplayMemory(ReplayMemory):
                                 device='cpu' if self._agent_info.backend_name == 'torch' else None)
 
         stored = backend.arange(0, size, device=self._agent_info.device)
-        cut = ds.history_cut(stored, self._history_manager.max_reach)
+        cut = ds.history_cut(stored, self._history_manager.max_reach) | ~ds.stored(stored)
         candidates = stored[~cut]
         anchors = candidates[backend.randint(0, len(candidates), (n_samples,), device=self._agent_info.device)]
 

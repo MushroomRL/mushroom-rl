@@ -163,8 +163,9 @@ class NumpyContainer(Container, backend='numpy'):
         return cls(shapes, dtypes, n_envs=n_envs)
 
     @classmethod
-    def _from_array_impl(cls, arrays, device):
+    def _from_array_impl(cls, arrays, device, n_envs):
         dataset = cls.create_new_instance()
+        dataset._n_envs = n_envs
 
         dataset._arrays = [array if isinstance(array, np.ndarray) else array.numpy() for array in arrays]
         dataset._len = len(dataset._arrays[0])

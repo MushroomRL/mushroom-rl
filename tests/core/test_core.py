@@ -126,29 +126,29 @@ class RenderingVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs, horizon):
         observation_space = Box(0, 1, shape=(1,))
         action_space = Box(0, 1, shape=(1,))
-        mdp_info = MDPInfo(observation_space, action_space, 0.99, horizon, dt=0.02, backend='numpy')
+        mdp_info = MDPInfo(observation_space, action_space, 0.99, horizon, dt=0.02, backend='numpy', n_envs=n_envs)
 
         self._steps = np.zeros(n_envs, dtype=int)
 
-        super().__init__(mdp_info, n_envs)
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         self._steps[env_mask] = 0
 
-        return np.zeros((self._n_envs, 1)), [{}] * self._n_envs
+        return np.zeros((self.info.n_envs, 1)), {}
 
     def step_all(self, env_mask, action):
         self._steps[env_mask] += 1
 
-        return (np.zeros((self._n_envs, 1)), np.zeros(self._n_envs), np.zeros(self._n_envs, dtype=bool),
-                [{}] * self._n_envs)
+        return (np.zeros((self.info.n_envs, 1)), np.zeros(self.info.n_envs), np.zeros(self.info.n_envs, dtype=bool),
+                {})
 
     def render_all(self, env_mask, record=False):
         if not record:
             return None
 
-        return np.stack([np.full((100, 100, 3), 10 * (self._n_envs * env + self._steps[env]), dtype=np.uint8)
-                         for env in range(self._n_envs) if env_mask[env]])
+        return np.stack([np.full((100, 100, 3), 10 * (self.info.n_envs * env + self._steps[env]), dtype=np.uint8)
+                         for env in range(self.info.n_envs) if env_mask[env]])
 
 
 def test_vectorized_record(tmpdir):
@@ -244,23 +244,29 @@ class InfoEnv(Environment):
 
 
 class InfoVecEnv(VectorizedEnvironment):
-    def __init__(self, n_envs=2):
+    def __init__(self, n_envs=2, partial=False):
         mdp_info = MDPInfo(Box(np.full((2,), -10.), np.full((2,), 10.), (2,)), Discrete(2), gamma=.99, horizon=10,
-                           backend='numpy')
+                           backend='numpy', n_envs=n_envs)
         self._t = np.zeros(n_envs)
         self._episode = np.zeros(n_envs)
-        super().__init__(mdp_info, n_envs)
+        self._partial = partial
+        super().__init__(mdp_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[env_mask] = 0.
         self._episode[env_mask] += 1.
-        return np.tile(self._t, (2, 1)).T.copy(), [{'episode': e} for e in self._episode]
+        info = {'episode': self._episode.copy()}
+        if self._partial:
+            info['_episode'] = np.arange(self.info.n_envs) == 0
+        return np.tile(self._t, (2, 1)).T.copy(), info
 
     def step_all(self, env_mask, action):
         self._t[env_mask] += 1
         absorbing = self._t >= 4
-        return (np.tile(self._t, (2, 1)).T.copy(), np.ones(self._n_envs), absorbing & env_mask,
-                [{'t': t} for t in self._t])
+        info = {'t': self._t.copy()}
+        if self._partial:
+            info['_t'] = self._t % 2 == 1
+        return np.tile(self._t, (2, 1)).T.copy(), np.ones(self.info.n_envs), absorbing & env_mask, info
 
 
 def test_info():
@@ -295,4 +301,15 @@ def test_info():
     vec_dataset = Core(vec_agent, InfoVecEnv()).evaluate(n_steps=8, quiet=True)
 
     assert np.array_equal(vec_dataset.episode_info['episode'], np.array([1., 1.]))
-    assert np.array_equal(np.asarray(vec_dataset.info['t']), np.array([1., 2., 3., 4., 1., 2., 3., 4.]))
+    assert np.array_equal(np.asarray(vec_dataset.flatten().info['t']), np.array([1., 2., 3., 4., 1., 2., 3., 4.]))
+    assert vec_dataset.info.mask == {} and vec_dataset.episode_info.mask == {}
+
+    np.random.seed(42)
+    vec_agent = DummyAgent(InfoVecEnv().info, RandomDiscretePolicy(InfoVecEnv().info.action_space.n))
+    flat = Core(vec_agent, InfoVecEnv(partial=True)).evaluate(n_steps=8, quiet=True).flatten()
+
+    assert set(flat.info) == {'t'} and set(flat.episode_info) == {'episode'}
+    assert np.array_equal(flat.info.mask['t'], np.array([True, False, True, False] * 2))
+    assert np.array_equal(flat.info['t'][flat.info.mask['t']], np.array([1., 3., 1., 3.]))
+    assert np.array_equal(flat.episode_info.mask['episode'], np.array([True, False]))
+    assert flat.episode_info['episode'][0] == 1.

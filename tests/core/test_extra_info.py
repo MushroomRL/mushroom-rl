@@ -1,37 +1,26 @@
 from mushroom_rl.core import ArrayBackend
-from mushroom_rl.core._impl.extra_info import StepInfo, EpisodeInfoReset, EpisodeInfoParameters
-from mushroom_rl.core._impl.extra_info.episode_info import EpisodeInfo
+from mushroom_rl.core._impl.extra_info import StepInfo, EpisodeInfo
 import pytest
 import torch
 import numpy as np
 
 
-def test_list_of_dict():
+def test_dict_of_numpy():
     info = StepInfo(6, 'numpy')
 
-    data = []
-    for i in range(6):
-        single_step_data = {
-            'prop1': 100 + i,
-            'prop2': np.arange(300 + i, 300 + i + 0.5, 0.1),
-            'prop3': {
-                'x': 400 + i,
-                'y': 500 + i
-            }
-        }
-        data.append(single_step_data)
-
-    data2 = []
-    for i in range(6):
-        single_step_data = {
-            'prop1': 110 + i,
-            'prop2': np.arange(310 + i, 310 + i + 0.5, 0.1),
-            'prop3': {
-                'x': 410 + i,
-                'y': 510 + i
-            }
-        }
-        data2.append(single_step_data)
+    envs = np.arange(6)
+    data = {
+        'prop1': 100 + envs,
+        'prop2': np.stack([np.arange(300 + i, 300 + i + 0.5, 0.1) for i in range(6)]),
+        'prop3_x': 400 + envs,
+        'prop3_y': 500 + envs
+    }
+    data2 = {
+        'prop1': 110 + envs,
+        'prop2': np.stack([np.arange(310 + i, 310 + i + 0.5, 0.1) for i in range(6)]),
+        'prop3_x': 410 + envs,
+        'prop3_y': 510 + envs
+    }
 
     info.append(data)
     info.append(data2)
@@ -88,16 +77,12 @@ def test_dict_of_torch():
     data1 = {
         'prop1': torch.arange(100, 104),
         'prop2': torch.tensor([[200.0, 200.5], [201.0, 201.5], [202.0, 202.5], [203.0, 203.5]]),
-        'prop3': {
-            'x': torch.arange(300, 304)
-        }
+        'prop3_x': torch.arange(300, 304)
     }
     data2 = {
         'prop1': torch.arange(110, 114),
         'prop2': torch.tensor([[210.0, 210.5], [211.0, 211.5], [212.0, 212.5], [213.0, 213.5]]),
-        'prop3': {
-            'x': torch.arange(310, 314)
-        }
+        'prop3_x': torch.arange(310, 314)
     }
     info.append(data1)
     info.append(data2)
@@ -141,36 +126,12 @@ def test_dict_of_torch():
     assert content["prop2"].ndim == 2 and content["prop2"].shape[0] == 8 and content["prop2"].shape[1] == 2
     assert content["prop3_x"].ndim == 1 and content["prop3_x"].shape[0] == 8
 
+    info = StepInfo(2, 'torch')
+    info.append({'x': torch.tensor([1., 2.])})
+    info.append({})
 
-def test_empty_dict_in_list():
-    info = StepInfo(3, 'torch')
-
-    data1 = {
-        'prop1': 100,
-        'prop2': 200
-    }
-    data2 = {}
-    data3 = {
-        'prop1': 102,
-        'prop2': 202
-    }
-    info.append([data1, data2, data3])
-    info = info.flatten()
-    content = info.parse()
-    assert len(content) == 2
-
-    assert "prop1" in content
-    assert "prop2" in content
-
-    assert torch.is_tensor(content["prop1"])
-    assert torch.is_tensor(content["prop2"])
-
-    assert content["prop1"].dim() == 1 and content["prop1"].size(0) == 3
-    assert content["prop2"].dim() == 1 and content["prop2"].size(0) == 3
-
-    assert content["prop1"][0] == 100 and content["prop2"][0] == 200
-    assert torch.isnan(content["prop1"][1]) and torch.isnan(content["prop2"][1])
-    assert content["prop1"][2] == 102 and content["prop2"][2] == 202
+    assert torch.equal(info.parse()['x'][0], torch.tensor([1., 2.]))
+    assert torch.equal(info.parse().mask['x'], torch.tensor([[True, True], [False, False]]))
 
 
 def test_empty_dict():
@@ -194,11 +155,10 @@ def test_empty_dict():
     assert content["prop1"].ndim == 1 and content["prop1"].shape[0] == 6
 
     assert content["prop1"][0] == 100
-    assert np.isnan(content["prop1"][1])
     assert content["prop1"][2] == 120
     assert content["prop1"][3] == 101
-    assert np.isnan(content["prop1"][4])
     assert content["prop1"][5] == 121
+    assert np.array_equal(info.parse().mask["prop1"], np.array([True, False, True, True, False, True]))
 
 
 def test_changing_keys():
@@ -236,12 +196,17 @@ def test_changing_keys():
     assert content["prop3"].dim() == 1 and content["prop3"].size(0) == 6
     assert content["prop4"].dim() == 1 and content["prop4"].size(0) == 6
 
-    assert content["prop2"][0] == 200 and content["prop3"][0] == 300 and torch.isnan(content["prop4"][0])
-    assert content["prop2"][1] == 210 and torch.isnan(content["prop3"][1]) and content["prop4"][1] == 410
-    assert content["prop2"][2] == 220 and content["prop3"][2] == 320 and torch.isnan(content["prop4"][2])
-    assert content["prop2"][3] == 201 and content["prop3"][3] == 301 and torch.isnan(content["prop4"][3])
-    assert content["prop2"][4] == 211 and torch.isnan(content["prop3"][4]) and content["prop4"][4] == 411
-    assert content["prop2"][5] == 221 and content["prop3"][5] == 321 and torch.isnan(content["prop4"][5])
+    assert content["prop2"][0] == 200 and content["prop3"][0] == 300
+    assert content["prop2"][1] == 210 and content["prop4"][1] == 410
+    assert content["prop2"][2] == 220 and content["prop3"][2] == 320
+    assert content["prop2"][3] == 201 and content["prop3"][3] == 301
+    assert content["prop2"][4] == 211 and content["prop4"][4] == 411
+    assert content["prop2"][5] == 221 and content["prop3"][5] == 321
+
+    mask = info.parse().mask
+    assert "prop2" not in mask
+    assert torch.equal(mask["prop3"], torch.tensor([True, False, True, True, False, True]))
+    assert torch.equal(mask["prop4"], torch.tensor([False, True, False, False, True, False]))
 
 
 def test_one_environment():
@@ -286,7 +251,7 @@ def test_copy():
     info = StepInfo(1, 'numpy')
 
     for i in range(4):
-        info.append({'a': 10 + i, 'b': {'x': 20 + i}})
+        info.append({'a': 10 + i, 'b_x': 20 + i})
 
     info.parse()
 
@@ -534,13 +499,16 @@ def test_add():
         for j in range(10):
             assert content["prop1"][i][j] == 100 + i*10 + j
             assert content["prop2"][i][j] == 200 + i*10 + j
-            assert torch.isnan(content["prop3"][i][j])
 
     for i in range(2):
         for j in range(10):
             assert content["prop1"][2 + i][j] == 100 + i*10 + j
-            assert torch.isnan(content["prop2"][2 + i][j])
             assert content["prop3"][2 + i][j] == 300 + i*10 + j
+
+    mask = info.parse().mask
+    assert "prop1" not in mask
+    assert torch.equal(mask["prop2"], torch.tensor([[True] * 10] * 2 + [[False] * 10] * 2))
+    assert torch.equal(mask["prop3"], torch.tensor([[False] * 10] * 2 + [[True] * 10] * 2))
 
 
 def test_clear():
@@ -573,7 +541,7 @@ def test_flatten_with_mask():
     }
     info.append(data1)
     info.append(data2)
-    mask = np.array([True, True, False, False, False, True, False, False, True, False])
+    mask = np.array([True, True, False, False, False, True, False, False, True, False]).reshape((2, 5), order='F')
     info = info.flatten(mask)
 
     content = info.parse()
@@ -611,9 +579,9 @@ def test_flatten_with_mask():
 def test_list_backend():
     info = StepInfo(1, 'list')
 
-    info.append({'a': 1.0, 'nested': {'v': np.array([1.0, 2.0])}})
-    info.append({'a': 2.0, 'nested': {'v': np.array([3.0, 4.0])}})
-    info.append({'a': 3.0, 'nested': {'v': np.array([5.0, 6.0])}})
+    info.append({'a': 1.0, 'nested_v': np.array([1.0, 2.0])})
+    info.append({'a': 2.0, 'nested_v': np.array([3.0, 4.0])})
+    info.append({'a': 3.0, 'nested_v': np.array([5.0, 6.0])})
 
     content = info.parse()
 
@@ -633,8 +601,8 @@ def test_list_backend():
 
     info = StepInfo(2, 'list', vectorized=True)
 
-    info.append([{'a': 1.0}, {'a': 2.0}])
-    info.append([{'a': 3.0}, {'a': 4.0}])
+    info.append({'a': [1.0, 2.0]})
+    info.append({'a': [3.0, 4.0]})
 
     content = info.parse()
 
@@ -649,32 +617,34 @@ def test_list_backend():
     content = flat_masked.parse()
     assert content['a'] == [1.0, 3.0, 2.0]
 
+    info = StepInfo(2, 'list', vectorized=True)
+
+    info.append({'a': [1.0, 2.0]})
+    info.append({})
+    info.append({'b': [3.0, 4.0]})
+    info.append({'a': [5.0, 6.0]})
+
+    content = info.parse()
+    mask = info.parse().mask
+
+    assert len(content['a']) == 4 and content['a'][0] == [1.0, 2.0] and content['a'][3] == [5.0, 6.0]
+    assert len(content['b']) == 4 and content['b'][2] == [3.0, 4.0]
+    assert mask['a'] == [[True, True], [False, False], [False, False], [True, True]]
+    assert mask['b'] == [[False, False], [False, False], [True, True], [False, False]]
+
 
 def test_layout():
     info = StepInfo(2, 'numpy')
 
     for t in range(3):
-        info.append([{'a': float(10 * t + j)} for j in range(2)])
+        info.append({'a': np.array([10. * t, 10. * t + 1]), 'nested_x': np.array([float(t), float(t)])})
 
-    assert info._layout == 'records'
-    assert len(info._records) == 3
-    assert not info._columns
+    assert info._keys == [] and len(info._pending) == 3
 
     content = info.parse()
 
-    assert np.array_equal(content['a'], np.array([[0., 1.], [10., 11.], [20., 21.]]))
-
-    info = StepInfo(2, 'numpy')
-
-    for t in range(3):
-        info.append({'a': np.array([10. * t, 10. * t + 1]), 'nested': {'x': np.array([float(t), float(t)])}})
-
-    assert info._layout == 'columns'
-    assert not info._records
-    assert sorted(info._columns.keys()) == ['a', 'nested_x']
-    assert info._column_rows['a'] == [0, 1, 2]
-
-    content = info.parse()
+    assert sorted(info._keys) == ['a', 'nested_x'] and info._pending == []
+    assert info._last_row['a'] == 2
 
     assert np.array_equal(content['a'], np.array([[0., 1.], [10., 11.], [20., 21.]]))
     assert np.array_equal(content['nested_x'], np.array([[0., 0.], [1., 1.], [2., 2.]]))
@@ -685,14 +655,15 @@ def test_layout():
     info.append({'a': np.array([3., 4.]), 'rare': np.array([5., 6.])})
     info.append({'a': np.array([7., 8.])})
 
-    assert info._column_rows['rare'] == [1]
-
     content = info.parse()
 
+    assert info._last_row['rare'] == 1
+
     assert np.array_equal(content['a'], np.array([[1., 2.], [3., 4.], [7., 8.]]))
-    assert np.all(np.isnan(content['rare'][0]))
     assert np.array_equal(content['rare'][1], np.array([5., 6.]))
-    assert np.all(np.isnan(content['rare'][2]))
+    assert 'a' not in info.parse().mask
+    assert np.array_equal(info.parse().mask['rare'], np.array([[False, False], [True, True], [False, False]]))
+    assert info._masked == ['rare']
 
 
 def test_lazy():
@@ -713,14 +684,14 @@ def test_lazy():
     info = StepInfo(2, 'numpy')
 
     for t in range(3):
-        info.append([{'a': float(10 * t + j)} for j in range(2)])
+        info.append({'a': np.array([10. * t, 10. * t + 1])})
 
     flat = info.flatten()
     copied = flat.copy()
 
     assert flat._source is not None
 
-    info.append([{'a': 99.}, {'a': 98.}])
+    info.append({'a': np.array([99., 98.])})
     info.clear()
 
     assert np.array_equal(flat.parse()['a'], np.array([0., 10., 20., 1., 11., 21.]))
@@ -736,8 +707,15 @@ def test_lazy():
     content = info.parse()
 
     assert np.array_equal(content['x'], np.array([1., 2.]))
-    assert np.isnan(content['y'][0])
     assert content['y'][1] == 3.
+    assert np.array_equal(info.parse().mask['y'], np.array([False, True]))
+
+    info.append({})
+    content = info.parse()
+
+    assert np.array_equal(content['x'][:2], np.array([1., 2.]))
+    assert np.array_equal(info.parse().mask['x'], np.array([True, True, False]))
+    assert info._last_row == {'x': 1, 'y': 1}
 
     info = StepInfo(2, 'numpy')
     info.append({'t': np.array([1., 2.])})
@@ -747,16 +725,16 @@ def test_lazy():
     content = flat.parse()
 
     assert np.array_equal(content['t'], np.array([1., 2., 5.]))
-    assert np.isnan(content['final'][0])
-    assert np.isnan(content['final'][1])
     assert content['final'][2] == 7.
+    assert 't' not in flat.parse().mask
+    assert np.array_equal(flat.parse().mask['final'], np.array([False, False, True]))
 
 
 def test_save_and_load(tmpdir):
     info = StepInfo(3, 'numpy')
 
-    info.append([{'a': float(j), 'nested': {'b': float(10 + j)}} for j in range(3)])
-    info.append([{'a': float(100 + j), 'nested': {'b': float(110 + j)}} for j in range(3)])
+    info.append({'a': np.arange(3.), 'nested_b': 10. + np.arange(3.)})
+    info.append({'a': 100. + np.arange(3.), 'nested_b': 110. + np.arange(3.)})
 
     path = str(tmpdir / 'info.msh')
     info.save(path)
@@ -770,9 +748,9 @@ def test_save_and_load(tmpdir):
 
 
 def test_episode_info():
-    info = EpisodeInfoReset(3, 'numpy')
+    info = EpisodeInfo(3, 'numpy')
 
-    info.append([{'ep': float(j)} for j in range(3)], np.ones(3, dtype=bool))
+    info.append({'ep': np.arange(3.)}, np.ones(3, dtype=bool))
     info.append({'ep': np.array([10., 11., 12.])}, np.array([True, False, True]))
 
     assert len(info) == 5
@@ -780,8 +758,31 @@ def test_episode_info():
     content = info.parse()
 
     assert np.array_equal(content['ep'], np.array([0., 10., 1., 2., 12.]))
+    assert 'ep' not in info.parse().mask
 
-    info = EpisodeInfoReset(1, 'numpy')
+    info = EpisodeInfo(3, 'numpy')
+
+    info.append({'ep': np.arange(3.), '_ep': np.array([True, False, True])}, np.ones(3, dtype=bool))
+    info.append({'ep': np.array([10., 11., 12.]), 'other': np.ones(3)}, np.array([True, False, True]))
+
+    content = info.parse()
+    mask = info.parse().mask
+
+    assert set(content) == {'ep', 'other'}
+    assert np.array_equal(content['ep'], np.array([0., 10., 1., 2., 12.]))
+    assert np.array_equal(content['other'][[1, 4]], np.array([1., 1.]))
+    assert np.array_equal(mask['ep'], np.array([True, True, False, True, True]))
+    assert np.array_equal(mask['other'], np.array([False, True, False, False, True]))
+
+    info = EpisodeInfo(1, 'list')
+
+    info.append({'ep': 1.})
+    info.append({'ep': 2., 'even': 5., '_even': True})
+
+    assert info.parse()['ep'] == [1., 2.] and info.parse()['even'][1] == 5.
+    assert info.parse().mask == {'even': [False, True]}
+
+    info = EpisodeInfo(1, 'numpy')
 
     info.append({'ep': 1.})
     info.append({'ep': 2.})
@@ -790,68 +791,68 @@ def test_episode_info():
 
     assert np.array_equal(content['ep'], np.array([1., 2.]))
 
-    info = EpisodeInfoReset(2, 'numpy')
+    info = EpisodeInfo(2, 'numpy')
 
-    info.append([{'ep': 0.}, {'ep': 1.}], np.ones(2, dtype=bool))
-    info.append([{'ep': 2.}, {'ep': 3.}], np.array([True, False]))
+    info.append({'ep': np.array([0., 1.])}, np.ones(2, dtype=bool))
+    info.append({'ep': np.array([2., 3.])}, np.array([True, False]))
 
     flat = info.flatten()
 
     assert flat.n_envs == 1
     assert np.array_equal(flat.parse()['ep'], np.array([0., 2., 1.]))
 
-    info = EpisodeInfoParameters(3, 'numpy')
+    info = EpisodeInfo(3, 'numpy')
 
-    info.append(np.arange(3.)[:, None], np.array([True, False, True]))
-    info.append(np.arange(3.)[:, None] + 10, np.array([True, True, False]))
+    info.append({'theta': np.arange(3.)[:, None]}, np.array([True, False, True]))
+    info.append({'theta': np.arange(3.)[:, None] + 10}, np.array([True, True, False]))
 
     assert info.n_envs == 3
     assert len(info) == 4
-    assert np.array_equal(info.parse(), np.array([[0.], [10.], [11.], [2.]]))
-    assert np.array_equal(info.flatten().parse(), np.array([[0.], [10.], [11.], [2.]]))
+    assert np.array_equal(info.parse()['theta'], np.array([[0.], [10.], [11.], [2.]]))
+    assert np.array_equal(info.flatten().parse()['theta'], np.array([[0.], [10.], [11.], [2.]]))
 
-    info = EpisodeInfoParameters(1, 'numpy')
+    info = EpisodeInfo(1, 'numpy')
 
-    info.append(np.array([1.]))
-    info.append(np.array([2.]))
+    info.append({'theta': np.array([1.])})
+    info.append({'theta': np.array([2.])})
 
     assert info.n_envs == 1
-    assert np.array_equal(info.parse(), np.array([[1.], [2.]]))
-    assert np.array_equal(info.flatten().parse(), np.array([[1.], [2.]]))
+    assert np.array_equal(info.parse()['theta'], np.array([[1.], [2.]]))
+    assert np.array_equal(info.flatten().parse()['theta'], np.array([[1.], [2.]]))
 
-    first = EpisodeInfoParameters(2, 'numpy')
-    first.append(np.array([[0.], [1.]]), np.ones(2, dtype=bool))
+    first = EpisodeInfo(2, 'numpy')
+    first.append({'theta': np.array([[0.], [1.]])}, np.ones(2, dtype=bool))
 
-    second = EpisodeInfoParameters(2, 'numpy')
-    second.append(np.array([[2.], [3.]]), np.ones(2, dtype=bool))
-    second.append(np.array([[4.], [5.]]), np.array([False, True]))
+    second = EpisodeInfo(2, 'numpy')
+    second.append({'theta': np.array([[2.], [3.]])}, np.ones(2, dtype=bool))
+    second.append({'theta': np.array([[4.], [5.]])}, np.array([False, True]))
 
     merged = first + second
 
-    assert np.array_equal(merged.parse(), np.array([[0.], [2.], [1.], [3.], [5.]]))
-    assert np.array_equal(first.parse(), np.array([[0.], [1.]]))
+    assert np.array_equal(merged.parse()['theta'], np.array([[0.], [2.], [1.], [3.], [5.]]))
+    assert np.array_equal(first.parse()['theta'], np.array([[0.], [1.]]))
 
     first += second
 
-    assert np.array_equal(first.parse(), np.array([[0.], [2.], [1.], [3.], [5.]]))
+    assert np.array_equal(first.parse()['theta'], np.array([[0.], [2.], [1.], [3.], [5.]]))
 
-    info = EpisodeInfoParameters(2, 'numpy')
-    info.append(np.array([[1.], [2.]]), np.ones(2, dtype=bool))
+    info = EpisodeInfo(2, 'numpy')
+    info.append({'theta': np.array([[1.], [2.]])}, np.ones(2, dtype=bool))
 
     copied = info.copy()
     empty = info.empty()
     info.clear()
 
-    assert np.array_equal(copied.parse(), np.array([[1.], [2.]]))
-    assert empty.parse() is None
+    assert np.array_equal(copied.parse()['theta'], np.array([[1.], [2.]]))
+    assert empty.parse() == {} and empty.parse().mask == {}
     assert empty.n_envs == 2
-    assert info.parse() is None
+    assert info.parse() == {}
 
 
 @pytest.mark.parametrize('backend', ['numpy', 'torch'])
 def test_episode_info_masked(backend):
     array = ArrayBackend.get_array_backend(backend)
-    info = EpisodeInfoReset(3, backend)
+    info = EpisodeInfo(3, backend)
 
     info.append({'ep': array.from_list([0., 1., 2.])}, array.from_list([True, False, True]))
     info.append({'ep': array.from_list([10., 11., 12.])}, array.from_list([False, True, True]))
@@ -870,8 +871,8 @@ def test_merge_partial():
 
     first += second
 
-    assert first._pending_steps == 2
-    assert not first._parsed
+    assert first._n_steps == 2
+    assert first._parsed is None
     assert np.array_equal(first.parse()['x'], np.array([1., 2.]))
 
     first = StepInfo(1, 'numpy')
@@ -884,8 +885,9 @@ def test_merge_partial():
     content = first.parse()
 
     assert np.array_equal(content['x'], np.array([1., 2.]))
-    assert np.isnan(content['y'][0])
     assert content['y'][1] == 3.
+    assert 'x' not in first.parse().mask
+    assert np.array_equal(first.parse().mask['y'], np.array([False, True]))
 
     first = StepInfo(2, 'numpy')
     first.append({'x': np.array([0., 1.])})
@@ -923,25 +925,20 @@ def test_merge_partial():
     content = flat.parse()
 
     assert np.array_equal(content['t'], np.array([1., 2., 5.]))
-    assert np.isnan(content['final'][0])
-    assert np.isnan(content['final'][1])
     assert content['final'][2] == 7.
+    assert np.array_equal(flat.parse().mask['final'], np.array([False, False, True]))
 
 
 def test_drop_before():
-    for layout in ('records', 'columns'):
-        info = StepInfo(2, 'numpy')
-        for t in range(4):
-            if layout == 'records':
-                info.append([{'x': float(10 * t + j)} for j in range(2)])
-            else:
-                info.append({'x': np.array([float(10 * t), float(10 * t + 1)])})
+    info = StepInfo(2, 'numpy')
+    for t in range(4):
+        info.append({'x': np.array([float(10 * t), float(10 * t + 1)])})
 
-        info.drop_before(2)
+    info.drop_before(2)
 
-        assert not info._parsed
-        assert info._pending_steps == 2
-        assert np.array_equal(info.parse()['x'], np.array([[20., 21.], [30., 31.]]))
+    assert info._parsed is None
+    assert info._n_steps == 2
+    assert np.array_equal(info.parse()['x'], np.array([[20., 21.], [30., 31.]]))
 
     info = StepInfo(1, 'numpy')
     for t in range(4):
@@ -953,20 +950,16 @@ def test_drop_before():
 
     assert np.array_equal(info.parse()['x'], np.array([2., 3., 4.]))
 
-    for layout in ('records', 'columns'):
-        info = StepInfo(2, 'numpy')
-        for t in range(4):
-            entry = {'x': float(t)} if layout == 'records' else {'x': np.array([float(t), float(t)])}
-            if t == 0:
-                if layout == 'records':
-                    entry['rare'] = 1.
-                else:
-                    entry['rare'] = np.array([1., 1.])
-            info.append([entry, entry] if layout == 'records' else entry)
+    info = StepInfo(2, 'numpy')
+    for t in range(4):
+        entry = {'x': np.array([float(t), float(t)])}
+        if t == 0:
+            entry['rare'] = np.array([1., 1.])
+        info.append(entry)
 
-        info.drop_before(2)
+    info.drop_before(2)
 
-        assert 'rare' not in info.parse()
+    assert 'rare' not in info.parse()
 
     info = StepInfo(1, 'numpy')
     info.append({'x': 0., 'rare': 9.})
@@ -977,8 +970,8 @@ def test_drop_before():
     content = info.parse()
 
     assert np.array_equal(content['x'], np.array([1., 2.]))
-    assert np.isnan(content['rare'][0])
     assert content['rare'][1] == 8.
+    assert np.array_equal(info.parse().mask['rare'], np.array([False, True]))
 
     dropped = StepInfo(1, 'numpy')
     dropped.append({'x': 0., 'rare': 9.})
@@ -993,8 +986,8 @@ def test_drop_before():
     content = dropped.parse()
 
     assert np.array_equal(content['x'], np.array([1., 2.]))
-    assert np.isnan(content['rare'][0])
     assert content['rare'][1] == 8.
+    assert np.array_equal(dropped.parse().mask['rare'], np.array([False, True]))
 
     info = StepInfo(1, 'numpy')
     info.append({'x': 1.})
@@ -1041,8 +1034,8 @@ def test_no_keys():
     content = info.parse()
 
     assert content['episode_r'].shape == (8,)
-    assert np.isnan(content['episode_r'][:5]).all()
     assert np.array_equal(content['episode_r'][5:], np.array([0., 1., 2.]))
+    assert np.array_equal(info.parse().mask['episode_r'], np.array([False] * 5 + [True] * 3))
 
     info = StepInfo(1, 'numpy')
     for _ in range(4):
@@ -1092,18 +1085,21 @@ def test_to_backend():
 
     converted = info.to_backend('torch')
 
-    assert converted._parsed == {}
-    assert converted._pending_steps == 1
+    assert converted._parsed is None
+    assert converted._n_steps == 1
     assert isinstance(converted.parse()['x'], torch.Tensor)
     assert isinstance(info.parse()['x'], np.ndarray)
 
-    info = EpisodeInfoReset(1, 'numpy')
+    info = EpisodeInfo(1, 'numpy')
     info.append({'ep': np.array([3.])})
+    info.append({'ep': np.array([4.]), 'odd': 1.})
 
     converted = info.to_backend('torch')
 
     assert isinstance(converted.parse()['ep'], torch.Tensor)
     assert isinstance(info.parse()['ep'], np.ndarray)
+    assert 'ep' not in converted.parse().mask
+    assert torch.equal(converted.parse().mask['odd'], torch.tensor([False, True]))
 
     info = StepInfo(2, 'numpy')
     info.append({'x': np.array([1., 2.])})
@@ -1121,12 +1117,3 @@ def test_to_backend():
     content = info.parse(to='numpy')
 
     assert np.array_equal(content['x'], np.array([1.]))
-
-
-def test_episode_info_base():
-    info = EpisodeInfo(1, 'numpy')
-
-    with pytest.raises(NotImplementedError):
-        info.parse()
-    with pytest.raises(NotImplementedError):
-        info.copy()

@@ -6,8 +6,8 @@ from mushroom_rl.core.spaces import Box
 from mushroom_rl.environments import LQR
 
 
-def make_info():
-    return MDPInfo(Box(-1., 1., (3,)), Box(-1., 1., (2,)), 0.9, 10)
+def make_info(n_envs=1):
+    return MDPInfo(Box(-1., 1., (3,)), Box(-1., 1., (2,)), 0.9, 10, n_envs=n_envs)
 
 
 def test_register():
@@ -82,7 +82,7 @@ def test_interface():
     with pytest.raises(NotImplementedError):
         env.render()
 
-    vectorized = VectorizedEnvironment(info, 2)
+    vectorized = VectorizedEnvironment(make_info(2))
     env_mask = np.ones(2, dtype=bool)
 
     with pytest.raises(NotImplementedError):
@@ -98,7 +98,7 @@ def test_vectorized_render():
         def __init__(self, frame):
             self.frame = frame
             self.masks = list()
-            super().__init__(make_info(), 3)
+            super().__init__(make_info(3))
 
         def render_all(self, env_mask, record=False):
             self.masks.append(env_mask.copy())
