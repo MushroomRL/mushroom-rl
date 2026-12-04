@@ -1,0 +1,35 @@
+<mujoco model="AirHockeySingleIIWA">
+
+    <include file="iiwa1.xml"/>
+    <include file="table_paolo.xml"/>
+
+    <asset>
+        <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512"
+            height="3072"/>
+        <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4"
+            rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8" width="300" height="300"/>
+        <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5"
+            reflectance="0.2"/>
+    </asset>
+
+    <contact>
+        <exclude body1="table" body2="iiwa_1/base"/>
+        <exclude body1="table" body2="iiwa_1/link_1"/>
+        <exclude body1="table" body2="iiwa_1/link_2"/>
+        <exclude body1="table" body2="iiwa_1/link_3"/>
+        <exclude body1="table" body2="iiwa_1/link_4"/>
+        <exclude body1="table" body2="iiwa_1/link_5"/>
+        <exclude body1="table" body2="iiwa_1/link_6"/>
+        <exclude body1="table" body2="iiwa_1/link_7"/>
+        <exclude body1="table" body2="iiwa_1/striker_joint_link"/>
+        <exclude body1="table" body2="iiwa_1/striker_mallet"/>
+
+        <exclude body1="world" body2="iiwa_1/striker_mallet"/>
+    </contact>
+
+    <worldbody>
+        <light pos="0 0 3" dir="0 0 -1" directional="true"/>
+        <geom pos="0 0 -0.1" name="floor" size="0 0 0.05" type="plane" material="groundplane"/>
+    </worldbody>
+
+</mujoco>
