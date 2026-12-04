@@ -57,12 +57,12 @@ class CountingVecEnv(VectorizedEnvironment):
     def reset_all(self, env_mask, state=None):
         self._t[env_mask] += 1
         self._ep_t[env_mask] = 0
-        return self._obs(), [{}] * self.info.n_envs
+        return self._obs(), {}
 
     def step_all(self, env_mask, action):
         self._t[env_mask] += 1
         self._ep_t[env_mask] += 1
-        return self._obs(), np.zeros(self.info.n_envs), np.zeros(self.info.n_envs, dtype=bool), [{}] * self.info.n_envs
+        return self._obs(), np.zeros(self.info.n_envs), np.zeros(self.info.n_envs, dtype=bool), {}
 
     def _obs(self):
         return np.stack([np.arange(self.info.n_envs), self._t, self._ep_t], axis=1).astype(float)
@@ -78,12 +78,12 @@ class ChainVecEnv(VectorizedEnvironment):
     def reset_all(self, env_mask, state=None):
         self._state[env_mask] = torch.rand(self.info.n_envs, 2, device=self._state.device)[env_mask]
         self._t[env_mask] = 0
-        return self._state.clone(), [{}] * self.info.n_envs
+        return self._state.clone(), {}
 
     def step_all(self, env_mask, action):
         self._state[env_mask] += .1 * (action[env_mask].float() - 1.)
         self._t[env_mask] += 1
-        return self._state.clone(), (action[:, 0] == 2).float(), (self._t >= 10) & env_mask, [{}] * self.info.n_envs
+        return self._state.clone(), (action[:, 0] == 2).float(), (self._t >= 10) & env_mask, {}
 
 
 class PointVecEnv(VectorizedEnvironment):
@@ -94,7 +94,7 @@ class PointVecEnv(VectorizedEnvironment):
 
     def reset_all(self, env_mask, state=None):
         self._state[env_mask] = 2 * torch.rand(self.info.n_envs, 2, device=self._state.device)[env_mask] - 1
-        return self._state.clone(), [{}] * self.info.n_envs
+        return self._state.clone(), {}
 
     def step_all(self, env_mask, action):
         velocity = self._state[:, 1] + .1 * torch.clamp(action[:, 0], -1., 1.)
@@ -102,7 +102,7 @@ class PointVecEnv(VectorizedEnvironment):
         self._state = torch.where(env_mask[:, None], state, self._state)
         reward = -torch.sum(self._state ** 2, dim=1)
         absorbing = (torch.abs(self._state[:, 0]) > 1.05) & env_mask
-        return self._state.clone(), reward, absorbing, [{}] * self.info.n_envs
+        return self._state.clone(), reward, absorbing, {}
 
 
 class FixedQ:

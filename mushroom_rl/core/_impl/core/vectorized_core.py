@@ -29,8 +29,8 @@ class VectorizedCore(Core):
             if need_reset:
                 current_theta, reset_mask = self._reset(dataset, initial_states, last, mask, greedy)
 
-                if self.agent.info.is_episodic and reset_mask.any():
-                    dataset.append_theta_vectorized(current_theta, reset_mask)
+                if self.agent.info.is_episodic and self._core_logic.n_reset_envs > 0:
+                    dataset.append_theta_vectorized(current_theta, reset_mask, self._core_logic.n_reset_envs)
 
             samples, step_infos = self._step(draw_action, render, record, mask)
 
@@ -120,7 +120,7 @@ class VectorizedCore(Core):
         initial_state = self._core_logic.get_initial_state(initial_states, reset_mask)
 
         state, episode_info = self.env.reset_all(reset_mask, initial_state)
-        dataset.append_episode_info(episode_info, reset_mask)
+        dataset.append_episode_info(episode_info, reset_mask, self._core_logic.n_reset_envs)
 
         self._state = self._preprocess_masked(state, reset_mask, self._core_logic.n_reset_envs)
 

@@ -130,6 +130,7 @@ def test_list_backend():
     assert ListBackend.empty((3,)) == [None, None, None]
     assert ListBackend.empty((2, 2)) == [[None, None], [None, None]]
     assert ListBackend.none() is None
+    assert np.isnan(NumpyBackend.none()) and np.isnan(TorchBackend.none())
     assert ListBackend.shape([[1, 2], [3, 4]]) == (2, 2)
     assert ListBackend.full((2,), 5) == [5, 5]
     assert ListBackend.full((2, 2), 0) == [[0, 0], [0, 0]]

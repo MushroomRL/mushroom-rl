@@ -124,7 +124,7 @@ class ListVecEnv(VectorizedEnvironment):
         return [np.array([float(t), float(t)]) for t in self._t]
 
     def _step_info(self):
-        return [{'v': float(t)} for t in self._t] if self._with_info else [{} for _ in self._t]
+        return {'v': [float(t) for t in self._t]} if self._with_info else {}
 
 
 class StaggeredListVecEnv(VectorizedEnvironment):
@@ -138,13 +138,13 @@ class StaggeredListVecEnv(VectorizedEnvironment):
 
     def reset_all(self, env_mask, state=None):
         self._t[np.asarray(env_mask)] = 0
-        return self._obs(), [{} for _ in self._t]
+        return self._obs(), {}
 
     def step_all(self, env_mask, action):
         self._t[np.asarray(env_mask)] += 1
         reward = np.ones(self.info.n_envs)
         absorbing = (self._t >= self._episode_lengths) & np.asarray(env_mask)
-        return self._obs(), reward, absorbing, [{} for _ in self._t]
+        return self._obs(), reward, absorbing, {}
 
     def render_all(self, env_mask, record=False):
         pass

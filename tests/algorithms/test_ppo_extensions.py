@@ -346,7 +346,7 @@ def test_PPO_BPTT_grid(device):
     for t in range(len(mask)):
         step = (torch.randn(3, 2), torch.randn(3, 1), torch.randn(3), torch.randn(3, 2), absorbing[t], last[t],
                 torch.randn(3, *policy.policy_state_shape), torch.randn(3, *policy.policy_state_shape))
-        grid.append_vectorized(tuple(x.to(device) for x in step), [{}] * 3, mask[t].to(device))
+        grid.append_vectorized(tuple(x.to(device) for x in step), {}, mask[t].to(device))
     rows, envs = torch.nonzero(mask, as_tuple=True)
     order = torch.argsort(envs * len(mask) + rows, stable=True)
 

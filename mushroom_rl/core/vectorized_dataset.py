@@ -112,16 +112,17 @@ class VectorizedDataset(Dataset):
         self._layout.append(n_active == self._data.n_envs)
         self._extras.append_step(info)
 
-    def append_theta_vectorized(self, theta, mask):
+    def append_theta_vectorized(self, theta, mask, n_reset=None):
         """
         Append the policy parameters of the active environments to their per-environment ``theta`` lists.
 
         Args:
             theta (Array): the policy parameters, one entry per environment;
-            mask (Array): boolean mask selecting the environments that are currently active.
+            mask (Array): boolean mask selecting the environments that are currently active;
+            n_reset (int, None): number of environments selected by ``mask``, counted from ``mask`` when ``None``.
 
         """
-        self._extras.append_theta_vectorized(theta, mask)
+        self._extras.append_theta_vectorized(theta, mask, n_reset)
 
     def consume(self, n_steps=None):
         """
@@ -720,7 +721,7 @@ class VectorizedDataset(Dataset):
             policy_state = agent_backend.pack_padded_sequence(policy_state, policy_mask)
             policy_next_state = agent_backend.pack_padded_sequence(policy_next_state, policy_mask)
 
-        flat_extras = self._extras.flatten(mask)
+        flat_extras = self._extras.flatten(mask, self.n_steps)
 
         layout = CodedLayout.from_array(boundary, self._dataset_info.env_backend_name, device, open_heads=open_heads,
                                         open_tails=open_tails)

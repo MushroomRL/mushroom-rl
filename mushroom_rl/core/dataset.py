@@ -175,16 +175,17 @@ class Dataset(MushroomObject):
             self._agent_data.reserve(capacity)
         self._layout.reserve(capacity)
 
-    def append_episode_info(self, info, mask=None):
+    def append_episode_info(self, info, mask=None, n_reset=None):
         """
         Append the information an environment reported when resetting.
 
         Args:
-            info (dict or list): the information the reset reported;
-            mask (Array, None): boolean mask selecting the environments that were reset.
+            info (dict): the information the reset reported;
+            mask (Array, None): boolean mask selecting the environments that were reset;
+            n_reset (int, None): number of environments reset in ``mask``, counted from ``mask`` when ``None``.
 
         """
-        self._extras.append_episode(info, mask)
+        self._extras.append_episode(info, mask, n_reset)
 
     def append_theta(self, theta):
         """
@@ -614,8 +615,8 @@ class Dataset(MushroomObject):
     def info(self):
         """
         Returns:
-            A flat dictionary holding an array per key of the step information. It describes the dataset as of
-            this call and does not update as further steps are collected.
+            An :class:`InfoBatch` holding an array per key of the step information and the mask of the reported
+            entries. It describes the dataset as of this call and does not update as further steps are collected.
 
         """
         return self._extras.parse_steps()
@@ -624,8 +625,9 @@ class Dataset(MushroomObject):
     def episode_info(self):
         """
         Returns:
-            A flat dictionary holding an array per key of the episode information. It describes the dataset as
-            of this call and does not update as further episodes are collected.
+            An :class:`InfoBatch` holding an array per key of the episode information and the mask of the
+            reported entries. It describes the dataset as of this call and does not update as further episodes are
+            collected.
 
         """
         return self._extras.parse_episodes()

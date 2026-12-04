@@ -1,7 +1,7 @@
 from mushroom_rl.core.array_backend import ArrayBackend
 from mushroom_rl.core.mushroom_backend_object import MushroomBackendObject
 
-from ._impl.extra_info import StepInfo, EpisodeInfoReset, EpisodeInfoParameters
+from ._impl.extra_info import StepInfo, EpisodeInfo
 
 
 class ExtraInfo(MushroomBackendObject):
@@ -32,9 +32,8 @@ class ExtraInfo(MushroomBackendObject):
         self._theta_device = ArrayBackend.get_array_backend(self._theta_backend_name).check_device(theta_device)
 
         self._step_info = StepInfo(n_envs, backend, device, vectorized=self._vectorized)
-        self._episode_info = EpisodeInfoReset(n_envs, backend, device, vectorized=self._vectorized)
-        self._theta = EpisodeInfoParameters(n_envs, self._theta_backend_name, self._theta_device,
-                                            vectorized=self._vectorized)
+        self._episode_info = EpisodeInfo(n_envs, backend, device, vectorized=self._vectorized)
+        self._theta = EpisodeInfo(n_envs, self._theta_backend_name, self._theta_device, vectorized=self._vectorized)
 
         self._add_save_attr(
             _n_envs='primitive',
@@ -81,21 +80,22 @@ class ExtraInfo(MushroomBackendObject):
         Append the step information of one step.
 
         Args:
-            info (dict or list): the information the step reported.
+            info (dict): the information the step reported.
 
         """
         self._step_info.append(info)
 
-    def append_episode(self, info, mask=None):
+    def append_episode(self, info, mask=None, n_reset=None):
         """
         Append the information reported by a reset, keeping only the environments that were reset.
 
         Args:
-            info (dict or list): the information the reset reported;
-            mask (Array, None): boolean mask selecting the environments that were reset.
+            info (dict): the information the reset reported;
+            mask (Array, None): boolean mask selecting the environments that were reset;
+            n_reset (int, None): number of environments reset in ``mask``, counted from ``mask`` when ``None``.
 
         """
-        self._episode_info.append(info, mask)
+        self._episode_info.append(info, mask, n_reset)
 
     def append_theta(self, theta):
         """
@@ -105,23 +105,24 @@ class ExtraInfo(MushroomBackendObject):
             theta (Array): the policy parameters.
 
         """
-        self._theta.append(theta)
+        self._theta.append({'theta': theta})
 
-    def append_theta_vectorized(self, theta, mask):
+    def append_theta_vectorized(self, theta, mask, n_reset=None):
         """
         Append the policy parameters of the environments the mask selects.
 
         Args:
             theta (Array): the policy parameters, one entry per environment;
-            mask (Array): boolean mask selecting the environments that were reset.
+            mask (Array): boolean mask selecting the environments that were reset;
+            n_reset (int, None): number of environments reset in ``mask``, counted from ``mask`` when ``None``.
 
         """
-        self._theta.append(theta, mask)
+        self._theta.append({'theta': theta}, mask, n_reset)
 
     def parse_steps(self):
         """
         Returns:
-            A flat dictionary holding an array per key of the step information.
+            An InfoBatch holding an array per key of the step information and the mask of the reported entries.
 
         """
         return self._step_info.parse()
@@ -129,7 +130,8 @@ class ExtraInfo(MushroomBackendObject):
     def parse_episodes(self):
         """
         Returns:
-            A flat dictionary holding an array per key of the episode information.
+            An InfoBatch holding an array per key of the episode information and the mask of the reported
+            entries.
 
         """
         return self._episode_info.parse()
@@ -183,13 +185,14 @@ class ExtraInfo(MushroomBackendObject):
         self._episode_info.clear()
         self._theta.clear()
 
-    def flatten(self, mask=None):
+    def flatten(self, mask=None, n_steps=None):
         """
         Combine the environment dimension of the step information into the step one, keeping the entries the
         mask selects, and concatenate the episodes of every environment.
 
         Args:
-            mask (Array, None): boolean mask selecting, for every step, the environments to keep.
+            mask (Array, None): boolean mask selecting, for every step, the environments to keep;
+            n_steps (int, None): number of entries the mask selects, counted from ``mask`` when ``None``.
 
         Returns:
             A single-environment ExtraInfo.
@@ -197,7 +200,7 @@ class ExtraInfo(MushroomBackendObject):
         """
         extras = ExtraInfo(1, self.backend_name, self._device, vectorized=False,
                            theta_backend=self._theta_backend_name, theta_device=self._theta_device)
-        extras._step_info = self._step_info.flatten(mask)
+        extras._step_info = self._step_info.flatten(mask, n_steps)
         extras._episode_info = self._episode_info.flatten()
         extras._theta = self._theta.flatten()
 
@@ -258,7 +261,7 @@ class ExtraInfo(MushroomBackendObject):
             the other; ``None`` when there are none.
 
         """
-        return self._theta.parse()
+        return self._theta.parse().get('theta')
 
     def _post_load(self, device):
         theta_backend = ArrayBackend.get_array_backend(self._theta_backend_name)

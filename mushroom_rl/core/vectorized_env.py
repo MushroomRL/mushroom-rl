@@ -85,7 +85,9 @@ class VectorizedEnvironment(Environment):
             state: set of initial states to impose to the environment.
 
         Returns:
-            The initial states of all the selected environments, and a list of episode info dictionaries.
+            The initial states of all the selected environments, and the episode info: a flat dictionary of arrays
+            with the environment dimension first. An optional key ``'_<key>'`` holds the boolean mask of the
+            environments that reported ``'<key>'``.
 
         """
         raise NotImplementedError
@@ -99,8 +101,9 @@ class VectorizedEnvironment(Environment):
             action: set of actions to execute.
 
         Returns:
-            The next states of all the selected environments, the rewards obtained, the absorbing flags, and
-            a list of step info dictionaries.
+            The next states of all the selected environments, the rewards obtained, the absorbing flags, and the
+            step info: a flat dictionary of arrays with the environment dimension first. An optional key
+            ``'_<key>'`` holds the boolean mask of the environments that reported ``'<key>'``.
 
         """
         raise NotImplementedError
@@ -134,14 +137,10 @@ class VectorizedEnvironment(Environment):
     def _default_env_info(self, info):
         """
         Args:
-            info (dict, list): the information of every environment, either as a list of dictionaries, one per
-                environment, or as a dictionary of arrays.
+            info (dict): the information of every environment, one array per key.
 
         Returns:
             The information of the default environment, as a dictionary.
 
         """
-        if isinstance(info, dict):
-            return {key: value[self._default_env] for key, value in info.items()}
-
-        return info[self._default_env]
+        return {key: value[self._default_env] for key, value in info.items()}

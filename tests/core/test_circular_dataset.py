@@ -47,7 +47,7 @@ def make_flattened_block():
         values = 10. * np.arange(2) + t
         step = (values[:, None], np.zeros((2, 1)), np.zeros(2), values[:, None] + 0.5, np.zeros(2, dtype=bool),
                 np.zeros(2, dtype=bool))
-        grid.append_vectorized(step, [{}] * 2, np.ones(2, dtype=bool))
+        grid.append_vectorized(step, {}, np.ones(2, dtype=bool))
     return grid.flatten()
 
 
@@ -363,7 +363,7 @@ def append_grid_steps(grid, steps):
         values = 10. * np.arange(n_envs) + t
         step = (values[:, None], np.zeros((n_envs, 1)), np.zeros(n_envs), values[:, None] + .5,
                 np.zeros(n_envs, dtype=bool), np.zeros(n_envs, dtype=bool))
-        grid.append_vectorized(step, [{}] * n_envs, np.ones(n_envs, dtype=bool))
+        grid.append_vectorized(step, {}, np.ones(n_envs, dtype=bool))
 
 
 def test_vectorized():

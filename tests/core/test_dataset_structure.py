@@ -42,7 +42,7 @@ def fill_grid(dataset, active_steps, episode_ends):
         last = np.array([(t, e) in episode_ends for e in range(n_envs)])
         step = (np.full((n_envs, 1), float(t)), np.zeros((n_envs, 1)), np.arange(n_envs) + 10. * t,
                 np.full((n_envs, 1), t + 1.), np.zeros(n_envs, dtype=bool), last)
-        dataset.append_vectorized(step, [{}] * n_envs, mask)
+        dataset.append_vectorized(step, {}, mask)
 
 
 def make_block(lasts, start, continuing=False):

@@ -74,7 +74,7 @@ class CircularDataset(Dataset):
         """
         self.append_replay_batch(other)
 
-    def append_episode_info(self, info, mask=None):
+    def append_episode_info(self, info, mask=None, n_reset=None):
         """
         Raises:
             TypeError: always, a circular dataset does not store episode information.

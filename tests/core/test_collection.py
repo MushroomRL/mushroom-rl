@@ -53,7 +53,7 @@ class IdentifiableVecEnv(VectorizedEnvironment):
     def reset_all(self, env_mask, state=None):
         self._counter[env_mask] = self._lengths[env_mask]
 
-        return self._counter.reshape(-1, 1).astype(float), [{}] * self.info.n_envs
+        return self._counter.reshape(-1, 1).astype(float), {}
 
     def step_all(self, env_mask, action):
         reward = -np.ones(self.info.n_envs)
@@ -65,7 +65,7 @@ class IdentifiableVecEnv(VectorizedEnvironment):
         absorbing = (self._counter <= 0) & env_mask
         self.terminal_ids |= set(reward[absorbing].tolist())
 
-        return self._counter.reshape(-1, 1).astype(float), reward, absorbing, [{}] * self.info.n_envs
+        return self._counter.reshape(-1, 1).astype(float), reward, absorbing, {}
 
 
 def run(env, **budget):

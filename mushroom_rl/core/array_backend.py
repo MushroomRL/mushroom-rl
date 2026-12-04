@@ -378,11 +378,13 @@ class ArrayBackend(object):
         raise NotImplementedError
 
     @staticmethod
-    def empty(shape, device=None):
+    def empty(shape, device=None, dtype=None):
         """
         Args:
             shape: shape of the array to create;
-            device (None): device the array should be allocated on. Only meaningful for :class:`TorchBackend`.
+            device (None): device the array should be allocated on. Only meaningful for :class:`TorchBackend`;
+            dtype: data type of the array, or ``None`` for the backend's default one. Ignored by
+                :class:`ListBackend`.
 
         Returns:
             A new, uninitialized array of the given ``shape``.
@@ -1119,8 +1121,8 @@ class NumpyBackend(ArrayBackend):
         return np.dtype(dtype)
 
     @staticmethod
-    def empty(shape, device=None):
-        return np.empty(shape)
+    def empty(shape, device=None, dtype=None):
+        return np.empty(shape, dtype=dtype)
 
     @classmethod
     def full(cls, shape, value, device=None):
@@ -1416,9 +1418,9 @@ class TorchBackend(ArrayBackend):
         return cls._DTYPE_MAP[np.dtype(dtype)]
 
     @classmethod
-    def empty(cls, shape, device=None):
+    def empty(cls, shape, device=None, dtype=None):
         device = cls.check_device(device)
-        return torch.empty(shape, device=device)
+        return torch.empty(shape, dtype=dtype, device=device)
 
     @classmethod
     def full(cls, shape, value, device=None):
@@ -1690,7 +1692,7 @@ class ListBackend(ArrayBackend):
         return dtype
 
     @staticmethod
-    def empty(shape, device=None):
+    def empty(shape, device=None, dtype=None):
         if len(shape) == 0:
             return None
         return [ListBackend.empty(shape[1:]) for _ in range(shape[0])]

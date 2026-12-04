@@ -49,7 +49,7 @@ class CountdownVectorizedEnv(VectorizedEnvironment):
         return self._state.copy(), reward, absorbing & env_mask, self._step_info()
 
     def _step_info(self):
-        return [{'remaining': float(remaining)} for remaining in self._state[:, 0]]
+        return {'remaining': self._state[:, 0].astype(float)}
 
 
 class RecordFlattenedLast(Callback):

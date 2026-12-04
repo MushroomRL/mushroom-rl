@@ -1,9 +1,26 @@
 import numpy as np
 import pytest
 
-from mushroom_rl.core import MultiprocessEnvironment
+from mushroom_rl.core import Box, Environment, MDPInfo, MultiprocessEnvironment
 from mushroom_rl.core import multiprocess_environment
 from mushroom_rl.environments import Gymnasium, LQR, Segway
+
+
+class UnevenInfoEnv(Environment):
+    def __init__(self):
+        super().__init__(MDPInfo(Box(-10., 10., shape=(1,)), Box(-1., 1., shape=(1,)), gamma=.9, horizon=10))
+        self._x = 0.
+
+    def reset(self, state=None):
+        self._x = float(state[0])
+        info = {'x': self._x}
+        if self._x != 1.:
+            info['even'] = self._x
+        return np.array([self._x]), info
+
+    def step(self, action):
+        info = {'v': np.array([self._x, -self._x]), 'flag': None if self._x == 0. else 1.}
+        return np.array([self._x]), 0., False, info
 
 
 def reset_states(env, seed, n_envs=3, **kwargs):
@@ -101,3 +118,23 @@ def test_render():
 
     mdp.stop()
     mdp.close_all()
+
+
+def test_stacked_info():
+    mdp = MultiprocessEnvironment(UnevenInfoEnv, n_envs=3)
+
+    try:
+        _, info = mdp.reset_all(np.ones(3, dtype=bool), np.array([[0.], [1.], [2.]]))
+
+        assert np.array_equal(info['x'], np.array([0., 1., 2.])) and '_x' not in info
+        assert np.array_equal(info['even'], np.array([0., 0., 2.]))
+        assert np.array_equal(info['_even'], np.array([True, False, True]))
+
+        _, _, _, info = mdp.step_all(np.array([True, False, True]), np.zeros((3, 1)))
+
+        assert np.array_equal(info['v'], np.array([[0., 0.], [0., 0.], [2., -2.]]))
+        assert np.array_equal(info['_v'], np.array([True, False, True]))
+        assert np.array_equal(info['flag'], np.array([0., 0., 1.]))
+        assert np.array_equal(info['_flag'], np.array([False, False, True]))
+    finally:
+        mdp.close_all()

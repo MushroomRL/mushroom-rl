@@ -10,7 +10,7 @@ from mushroom_rl.core import Agent, MushroomObject, MDPInfo, AgentInfo, DatasetI
 from mushroom_rl.core.array_backend import NumpyBackend, TorchBackend
 from mushroom_rl.core.mushroom_backend_object import MushroomBackendObject
 from mushroom_rl.core.spaces import Box
-from mushroom_rl.core._impl.extra_info import StepInfo, EpisodeInfoParameters
+from mushroom_rl.core._impl.extra_info import StepInfo, EpisodeInfo
 from mushroom_rl.policy import EpsGreedy
 from mushroom_rl.rl_utils.preprocessors import StandardizationPreprocessor
 from mushroom_rl.rl_utils.running_stats import RunningStandardization, RunningAveragedWindow
@@ -103,14 +103,14 @@ def test_load_secondary_devices(tmpdir, device):
     assert loaded._target_device == device
     assert loaded.parse()['x'].device.type == device
 
-    params = EpisodeInfoParameters(1, 'numpy').to_backend('torch')
-    params.append(np.array([1., 2.]))
+    params = EpisodeInfo(1, 'numpy').to_backend('torch')
+    params.append({'theta': np.array([1., 2.])})
     params.save(tmpdir / 'params.msh')
     loaded = load(tmpdir / 'params.msh', device)
 
     assert loaded._target_device == device
-    assert loaded.parse().device.type == device
-    assert torch.equal(loaded.parse().cpu(), torch.tensor([[1., 2.]]))
+    assert loaded.parse()['theta'].device.type == device
+    assert torch.equal(loaded.parse()['theta'].cpu(), torch.tensor([[1., 2.]]))
 
 
 @pytest.mark.parametrize('device', devices())

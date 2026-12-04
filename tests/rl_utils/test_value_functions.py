@@ -177,7 +177,7 @@ def test_grid(device):
                              dtype=torch.bool)
     for t in range(len(mask)):
         step = (torch.randn(3, 2), torch.zeros(3, 1), torch.randn(3), torch.randn(3, 2), absorbing[t], last[t])
-        grid.append_vectorized(tuple(x.to(device) for x in step), [{}] * 3, mask[t].to(device))
+        grid.append_vectorized(tuple(x.to(device) for x in step), {}, mask[t].to(device))
     grid_batch, flat_batch = grid.parse(device=device), grid.flatten().parse(device=device)
     rows, envs = torch.nonzero(mask, as_tuple=True)
     order = torch.argsort(envs * len(mask) + rows, stable=True).to(device)

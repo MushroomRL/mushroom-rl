@@ -87,7 +87,7 @@ def fill_grid(grid, steps, policy_state_shape=None, ends=()):
                 np.zeros(n_envs, dtype=bool), lasts)
         if policy_state_shape is not None:
             step = step + (np.zeros((n_envs, *policy_state_shape)), np.zeros((n_envs, *policy_state_shape)))
-        grid.append_vectorized(step, [{}] * n_envs, np.ones(n_envs, dtype=bool))
+        grid.append_vectorized(step, {}, np.ones(n_envs, dtype=bool))
 
 
 def vectorized_blocks(first_steps, second_steps, policy_state_shape=None, ends=()):
@@ -1214,7 +1214,7 @@ def test_vectorized(tmpdir):
     for t, mask in enumerate([[True, True], [True, False]]):
         step = (np.array([[t], [10. + t]]), np.zeros((2, 1)), np.zeros(2), np.array([[t], [10. + t]]) + .5,
                 np.zeros(2, dtype=bool), np.array([False, False]))
-        grid.append_vectorized(step, [{}] * 2, np.array(mask))
+        grid.append_vectorized(step, {}, np.array(mask))
     rm.add(grid.consume())
 
     assert rm._dataset.sample(5) is None

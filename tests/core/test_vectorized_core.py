@@ -146,7 +146,7 @@ class DummyVecEnv(VectorizedEnvironment):
 
         next_state = self._state.clone() if self.info.backend_name == 'torch' else self._state.copy()
 
-        return next_state, [{}] * self.info.n_envs
+        return next_state, {}
 
     def step_all(self, env_mask, action):
         self._state[env_mask] -= 1
@@ -162,7 +162,7 @@ class DummyVecEnv(VectorizedEnvironment):
 
         next_state = self._state.clone() if self.info.backend_name == 'torch' else self._state.copy()
 
-        return next_state, reward, done & env_mask, [{}] * self.info.n_envs
+        return next_state, reward, done & env_mask, {}
 
 
 def run_exp(env_backend, agent_backend):
@@ -363,12 +363,12 @@ class StaleAbsorbingVecEnv(VectorizedEnvironment):
 
     def reset_all(self, env_mask, state=None):
         self._t[env_mask] = 0
-        return self._observation(), [{} for _ in range(self.info.n_envs)]
+        return self._observation(), {}
 
     def step_all(self, env_mask, action):
         self._t[env_mask] += 1
         absorbing = self._t >= self._episode_lengths
-        return self._observation(), np.zeros(self.info.n_envs), absorbing, [{} for _ in range(self.info.n_envs)]
+        return self._observation(), np.zeros(self.info.n_envs), absorbing, {}
 
     def render_all(self, env_mask, record=False):
         pass

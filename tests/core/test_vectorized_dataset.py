@@ -28,14 +28,14 @@ class StaggeredVecEnv(VectorizedEnvironment):
 
     def reset_all(self, env_mask, state=None):
         self._t[self._mask(env_mask)] = 0
-        return self._state(), [{}] * 3
+        return self._state(), {}
 
     def step_all(self, env_mask, action):
         env_mask = self._mask(env_mask)
         self._t[env_mask] += 1
         reward = 10. * np.arange(3) + self._t
         absorbing = (self._t >= self._lengths) & env_mask
-        return self._state(), self._convert(reward), self._convert(absorbing), [{}] * 3
+        return self._state(), self._convert(reward), self._convert(absorbing), {}
 
     def _mask(self, env_mask):
         return to_numpy(env_mask).astype(bool)
@@ -61,7 +61,7 @@ def append_steps(dataset, n_steps, n_envs=2):
         policy_state = torch.full((n_envs, 1), float(t))
         policy_next_state = policy_state + 1
         step = (state, action, reward, next_state, absorbing, last, policy_state, policy_next_state)
-        dataset.append_vectorized(step, [{}] * n_envs, mask)
+        dataset.append_vectorized(step, {}, mask)
 
 
 def test_flatten():
@@ -123,7 +123,7 @@ def make_episodes():
         last = np.full(2, t in (1, 4))
         step = (state, np.zeros((2, 1)), np.full(2, t + 1.), state + 1, np.zeros(2, dtype=bool), last,
                 torch.zeros(2, 1), torch.zeros(2, 1))
-        dataset.append_vectorized(step, [{}, {}], mask)
+        dataset.append_vectorized(step, {}, mask)
     return dataset.consume()
 
 
@@ -216,7 +216,7 @@ def test_flatten_lasts(episode_ends, lasts):
         last = np.array([(t, e) in episode_ends for e in range(3)])
         step = (np.full((3, 1), float(t)), np.zeros((3, 1)), np.arange(3) + 10. * t,
                 np.full((3, 1), t + 1.), np.zeros(3, dtype=bool), last)
-        dataset.append_vectorized(step, [{}] * 3, mask)
+        dataset.append_vectorized(step, {}, mask)
 
     flat = dataset.flatten()
 
@@ -236,7 +236,7 @@ def append_stateful_steps(dataset, n_steps):
         values = 10. * np.arange(2)[:, None] + t
         step = (values, np.zeros((2, 1)), np.ones(2), values + 1, np.zeros(2, dtype=bool), np.zeros(2, dtype=bool),
                 values, values + 0.5)
-        dataset.append_vectorized(step, [{}, {}], mask)
+        dataset.append_vectorized(step, {}, mask)
 
 
 def test_flatten_policy_state():

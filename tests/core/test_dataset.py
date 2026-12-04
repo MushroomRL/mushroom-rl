@@ -655,12 +655,12 @@ class CudaCountingVecEnv(VectorizedEnvironment):
     def reset_all(self, env_mask, state=None):
         self._s[env_mask] = 100. * (1 + torch.arange(3, device='cuda')[env_mask, None].float())
         self._t[env_mask] = 0
-        return self._s.clone(), [{}] * 3
+        return self._s.clone(), {}
 
     def step_all(self, env_mask, action):
         self._s[env_mask] += 1
         self._t[env_mask] += 1
-        return self._s.clone(), torch.ones(3, device='cuda'), (self._t >= 4) & env_mask, [{}] * 3
+        return self._s.clone(), torch.ones(3, device='cuda'), (self._t >= 4) & env_mask, {}
 
 
 class StateTrackingPolicy(StatefulPolicy):
@@ -726,9 +726,9 @@ class StaggeredCountingVecEnv(VectorizedEnvironment):
     def reset_all(self, env_mask, state=None):
         self._s[env_mask] = 100. * (1 + np.arange(3)[env_mask, None])
         self._t[env_mask] = 0
-        return self._s.copy(), [{}] * 3
+        return self._s.copy(), {}
 
     def step_all(self, env_mask, action):
         self._s[env_mask] += 1
         self._t[env_mask] += 1
-        return self._s.copy(), np.ones(3), (self._t >= 3 + np.arange(3)) & env_mask, [{}] * 3
+        return self._s.copy(), np.ones(3), (self._t >= 3 + np.arange(3)) & env_mask, {}

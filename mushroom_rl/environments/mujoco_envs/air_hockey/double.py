@@ -115,9 +115,9 @@ class AirHockeyDouble(AirHockeyBase):
         return np.append(obs, [self.robot_1_hit, self.robot_2_hit, self.has_bounce])
 
     def _create_info_dictionary(self, obs, action):
-        constraints = {"agent-1": {}, "agent-2": {}}
+        constraints = dict()
 
-        for i, key in enumerate(constraints.keys()):
+        for i, key in enumerate(["agent_1", "agent_2"]):
 
             q_pos = self.obs_helper.get_joint_pos_from_obs(obs)[i * 3: (i+1) * 3]
             q_vel = self.obs_helper.get_joint_vel_from_obs(obs)[i * 3: (i+1) * 3]
@@ -134,21 +134,21 @@ class AirHockeyDouble(AirHockeyBase):
             y_lb = - (self.env_spec['table']['width'] / 2 - self.env_spec['mallet']['radius'])
             y_ub = (self.env_spec['table']['width'] / 2 - self.env_spec['mallet']['radius'])
 
-            constraints[key]["ee_constraints"] = np.array([-ee_pos[0] + x_lb,
-                                                           -ee_pos[1] + y_lb, ee_pos[1] - y_ub])
+            constraints[key + "_ee_constraints"] = np.array([-ee_pos[0] + x_lb,
+                                                             -ee_pos[1] + y_lb, ee_pos[1] - y_ub])
 
             # joint_pos_constraint: stay within the robots joint position limits
-            constraints[key]["joint_pos_constraints"] = np.zeros(6)
-            constraints[key]["joint_pos_constraints"][:3] = \
+            constraints[key + "_joint_pos_constraints"] = np.zeros(6)
+            constraints[key + "_joint_pos_constraints"][:3] = \
                 q_pos - self.obs_helper.get_joint_pos_limits()[1][i * 3: (i+1) * 3]
-            constraints[key]["joint_pos_constraints"][3:] = \
+            constraints[key + "_joint_pos_constraints"][3:] = \
                 self.obs_helper.get_joint_pos_limits()[0][i * 3: (i+1) * 3] - q_pos
 
             # joint_vel_constraint: stay within the robots joint velocity limits
-            constraints[key]["joint_vel_constraints"] = np.zeros(6)
-            constraints[key]["joint_vel_constraints"][:3] = \
+            constraints[key + "_joint_vel_constraints"] = np.zeros(6)
+            constraints[key + "_joint_vel_constraints"][:3] = \
                 q_vel - self.obs_helper.get_joint_vel_limits()[1][i * 3: (i+1) * 3]
-            constraints[key]["joint_vel_constraints"][3:] = \
+            constraints[key + "_joint_vel_constraints"][3:] = \
                 self.obs_helper.get_joint_vel_limits()[0][i * 3: (i+1) * 3] - q_vel
 
         return constraints
