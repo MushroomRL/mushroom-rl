@@ -93,7 +93,7 @@ class AirHockeySingle(AirHockeyBase):
         for i in range(7):
             self._data.joint("iiwa_1/joint_" + str(i + 1)).qpos = self.init_state[i]
             self.q_pos_prev[i] = self.init_state[i]
-            self.q_vel_prev[i] = self._data.joint("iiwa_1/joint_" + str(i + 1)).qvel
+            self.q_vel_prev[i] = self._data.joint("iiwa_1/joint_" + str(i + 1)).qvel[0]  # PORT: [0], newer numpy rejects an array in a scalar slot
 
         self.universal_joint_plugin.reset()
 

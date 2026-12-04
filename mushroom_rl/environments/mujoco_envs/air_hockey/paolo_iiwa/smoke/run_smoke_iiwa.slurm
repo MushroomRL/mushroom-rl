@@ -3,7 +3,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
-#SBATCH --time=00:45:00
+#SBATCH --time=01:00:00
 #SBATCH --array=0-1
 #SBATCH --output=slurm_smoke_%A_%a.out
 #SBATCH --error=slurm_smoke_%A_%a.err
