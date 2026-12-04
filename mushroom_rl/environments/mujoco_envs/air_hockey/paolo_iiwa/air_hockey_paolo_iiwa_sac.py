@@ -98,7 +98,7 @@ def experiment(n_epochs, n_steps, n_episodes_test, render=True, use_cuda=False, 
     for n in trange(n_epochs, leave=False):
         core.learn(n_steps=n_steps, n_steps_per_fit=1, quiet=True)
         logger.log_evaluation(n + 1, **evaluate(core, n_episodes_test))
-        if (n + 1) % 20 == 0:
+        if (n + 1) % 50 == 0:
             agent.save(f'sac_results_iiwa/seed_{seed}/agent_{n + 1}.msh', full_save=True)
 
     if render:
