@@ -167,9 +167,9 @@ class VectorizedCore(Core):
 
         if n_selected > 0:
             converter = self._core_logic.converter
-            selected_state = converter.masked_select(state, mask)
+            selected_state = converter.masked_select(state, mask, size=n_selected)
             preprocessed_state = self._preprocess(selected_state)
             carried_state = converter.copy(carried_state)
-            converter.masked_assign(carried_state, mask, preprocessed_state)
+            converter.masked_assign(carried_state, mask, preprocessed_state, size=n_selected)
 
         return carried_state

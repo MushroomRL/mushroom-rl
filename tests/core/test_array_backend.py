@@ -238,6 +238,9 @@ def test_math(backend, device):
         assert_equal(ops.masked_select(values, selection_mask), [[1.0, 2.0], [5.0, 6.0]], out, device)
         ops.masked_assign(values, selection_mask, array([[7.0, 8.0], [9.0, 10.0]]))
         assert_equal(values, [[7.0, 8.0], [3.0, 4.0], [9.0, 10.0]], out, device)
+        assert_equal(ops.masked_select(values, selection_mask, size=2), [[7.0, 8.0], [9.0, 10.0]], out, device)
+        ops.masked_assign(values, selection_mask, array([[1.0, 2.0], [5.0, 6.0]]), size=2)
+        assert_equal(values, [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], out, device)
 
 
 @pytest.mark.parametrize('backend, device', backend_devices())

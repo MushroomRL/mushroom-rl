@@ -46,18 +46,16 @@ class VectorizedCoreLogic(CoreLogic):
             n_continuing = min(missing_steps, n_continuing)
             max_runs = min(missing_steps - n_continuing, max_runs)
 
-        new_mask = self._info.backend.ones(terminated_episodes, dtype=bool, device=self._info.device)
-        new_mask[max_runs:] = False
-
         if first_batch:
-            mask = new_mask
+            mask[max_runs:] = False
         else:
-            mask[last & self._running_envs] = new_mask
+            backend = self._info.backend
+            restarting = last & self._running_envs
+            mask = backend.where(restarting, backend.cumsum(restarting) <= max_runs, mask)
 
             if n_continuing < running_episodes:
-                continuing_mask = self._info.backend.ones(running_episodes, dtype=bool, device=self._info.device)
-                continuing_mask[n_continuing:] = False
-                mask[~last & self._running_envs] = continuing_mask
+                continuing = ~last & self._running_envs
+                mask = backend.where(continuing, backend.cumsum(continuing) <= n_continuing, mask)
 
         self._running_envs = self._info.backend.copy(mask)
         self._n_active_envs = n_continuing + max_runs
