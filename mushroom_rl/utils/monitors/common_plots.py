@@ -11,7 +11,7 @@ class RewardPerStep(PlotItemBuffer):
         Constructor.
 
         Args:
-            plot_buffer (DataBuffer): data buffer to be used.
+            plot_buffer (PlotBuffer): data buffer to be used.
 
         """
         title = "Step Reward"
@@ -29,7 +29,7 @@ class RewardPerEpisode(PlotItemBuffer):
         Constructor.
 
         Args:
-            plot_buffer (DataBuffer): data buffer to be used.
+            plot_buffer (PlotBuffer): data buffer to be used.
 
         """
         title = "Episode Reward"
@@ -47,7 +47,7 @@ class Actions(PlotItemBufferLimited):
         Constructor.
 
         Args:
-            plot_buffer (DataBuffer): data buffer to be used;
+            plot_buffer (PlotBuffer): data buffer to be used;
             maxs(list, None): list of max values of each data buffer plotted.
                 If an element is None, no max line is drawn;
             mins(list, None): list of min values of each data buffer plotted.
@@ -68,7 +68,7 @@ class Observations(PlotItemBufferLimited):
         Constructor.
 
         Args:
-            plot_buffer (DataBuffer): data buffer to be used;
+            plot_buffer (PlotBuffer): data buffer to be used;
             maxs(list, None): list of max values of each data buffer plotted.
                 If an element is None, no max line is drawn;
             mins(list, None): list of min values of each data buffer plotted.
@@ -93,7 +93,7 @@ class LenOfEpisodeTraining(PlotItemBuffer):
         Constructor.
 
         Args:
-            plot_buffer (DataBuffer): data buffer to be used;
+            plot_buffer (PlotBuffer): data buffer to be used;
 
         """
         title = "Episode Length"
