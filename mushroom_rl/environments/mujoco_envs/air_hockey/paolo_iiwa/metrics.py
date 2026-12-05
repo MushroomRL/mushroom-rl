@@ -35,6 +35,8 @@ def evaluate(core, n_episodes_test):
 
     data['success_rate'] = float(np.sum(info['success']) / len(lengths))
     data['joint_vel'] = float(np.mean(info['joint_vel']))
+    # PORT: fraction of evaluation episodes ended by the puck guard (not in Paolo's code)
+    data['puck_unstable_rate'] = float(np.sum(info['puck_unstable']) / len(lengths))
 
     # Puck velocity when it crosses the middle of the table (the paper's metric), value at the last step of each episode
     last = np.cumsum(lengths) - 1

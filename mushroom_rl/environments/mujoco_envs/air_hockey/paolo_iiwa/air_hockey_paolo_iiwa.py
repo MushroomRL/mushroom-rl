@@ -15,9 +15,12 @@ class AbsorbType(Enum):
     RIGHT = 3
     LEFT = 4
     BOTTOM = 5
+    UNSTABLE = 6  # PORT: not in Paolo's code, see AirHockeyPaoloIIWA._simulation_post_step
 
 
 class AirHockeyPaoloIIWA(AirHockeySingle):
+    PUCK_MAX_Z, PUCK_MAX_W, PUCK_MAX_V = 0.05, 100., 50.  # m, rad/s (roll, pitch), m/s: limits of the puck guard
+
     # PORT: Paolo's AirHockey (directional_atacom/envs/air_hockey_env.py) without the constraint machinery (ConstrEnv,
     # return_cost), which plain SAC does not use. The action filter lives in the environment instead of the agent.
     def __init__(self, action_filter_ratio=0.2, fix_right_absorb=True, viewer_params={}):
@@ -35,6 +38,8 @@ class AirHockeyPaoloIIWA(AirHockeySingle):
         # PORT: the puck is a free joint, its damping is set here [x, y, z, roll, pitch, yaw]
         puck_dof = self._model.joint("puck").dofadr[0]
         self._model.dof_damping[puck_dof:puck_dof + 6] = [0.005, 0.005, 0., 0., 0., 2e-6]
+        self._puck_dofadr = puck_dof
+        self._puck_qadr = self._model.joint("puck").qposadr[0]
 
         # Compute Link Constraint Bound
         x_l = - self.env_info['robot']['base_frame'][0][0, 3] - (
@@ -53,6 +58,24 @@ class AirHockeyPaoloIIWA(AirHockeySingle):
         self.env_info['robot']['joint_pos_limit'][:, 6] = np.array([-np.pi/2, np.pi/2])
 
         self.puck_vel_cross = 0.
+        self.n_puck_unstable = 0  # PORT: number of guard events since the environment was created
+
+    def _simulation_post_step(self):
+        # PORT: guard against a puck instability that does not exist in Paolo's code (his puck has 3 joints and cannot
+        # leave the table plane). The free-joint puck can be thrown off the table by the 7-DoF arm and then spins up
+        # exponentially until MuJoCo aborts the whole process in mj_checkAcc (found in the 15-seed KUKA run, replayed from
+        # a recorded state). Normal play stays far below these limits (puck height 0, |w_xy| < 0.01 rad/s, |v| < 10 m/s).
+        # When one is exceeded the puck is put back flat with zero velocity and the episode ends (AbsorbType.UNSTABLE).
+        super()._simulation_post_step()
+        puck_q = self._data.qpos[self._puck_qadr:self._puck_qadr + 3]
+        puck_v = self._data.qvel[self._puck_dofadr:self._puck_dofadr + 6]
+        if (abs(puck_q[2]) > self.PUCK_MAX_Z or np.abs(puck_v[3:5]).max() > self.PUCK_MAX_W
+                or np.linalg.norm(puck_v[:3]) > self.PUCK_MAX_V or not np.all(np.isfinite(puck_v))):
+            self.puck_unstable = True
+            self.n_puck_unstable += 1
+            self._data.qpos[self._puck_qadr + 2] = 0.
+            self._data.qpos[self._puck_qadr + 3:self._puck_qadr + 7] = [1., 0., 0., 0.]
+            self._data.qvel[self._puck_dofadr:self._puck_dofadr + 6] = 0.
 
     def _modify_mdp_info(self, mdp_info):
         # PORT: Paolo does this after the constructor (modify_mdp_info and info.action_space); 2.0 has this hook
@@ -119,6 +142,7 @@ class AirHockeyPaoloIIWA(AirHockeySingle):
         # PORT: Paolo's agent resets the filter (episode_start), here the environment does it
         self.prev_action = np.zeros(7)
         self.absorb_type = AbsorbType.NONE
+        self.puck_unstable = False
         self.ee_puck_dist = np.inf
         self.puck_vel_cross = 0.
 
@@ -159,6 +183,10 @@ class AirHockeyPaoloIIWA(AirHockeySingle):
         puck_pos = obs[:2].copy()
         puck_pos[0] += 1.51
         puck_vel = obs[3:5].copy()
+
+        if self.puck_unstable:  # PORT: guard event, ends the episode with zero terminal reward
+            self.absorb_type = AbsorbType.UNSTABLE
+            return True
 
         if puck_pos[0] < 0.58 or (puck_pos[0] < 0.63 and puck_vel[0] > 0.):
             self.absorb_type = AbsorbType.BOTTOM
@@ -221,7 +249,8 @@ class AirHockeyPaoloIIWA(AirHockeySingle):
             success = True
 
         return {'cost': np.concatenate([q_constr, link_constr]), 'success': success,  'q_cost': q_constr.max(), 'link_cost': link_constr.max(),
-                'puck_vel_cross': self.puck_vel_cross, 'joint_vel': np.linalg.norm(dq)}
+                'puck_vel_cross': self.puck_vel_cross, 'joint_vel': np.linalg.norm(dq),
+                'puck_unstable': self.puck_unstable}  # PORT: new key (guard)
 
 
 @register_env
