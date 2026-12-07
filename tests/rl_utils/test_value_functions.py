@@ -8,7 +8,7 @@ from helper.cases import backend_devices, devices
 from mushroom_rl.policy import DeterministicPolicy
 from mushroom_rl.environments.segway import Segway
 from mushroom_rl.core import Batch, Core, Agent
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DatasetInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.approximators.parametric import LinearApproximator, TorchApproximator
 from mushroom_rl.approximators.parametric.networks import LinearNetwork

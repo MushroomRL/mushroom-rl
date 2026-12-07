@@ -10,7 +10,7 @@ from .core import Core
 from .batch import Batch, PrioritizedBatch, SequenceBatch
 from .dataset import Dataset
 from .vectorized_dataset import VectorizedDataset
-from .dataset_info import DatasetInfo
+from .databuffer_info import DatasetInfo
 from .extra_info import ExtraInfo
 from .info_batch import InfoBatch
 from .logger import Logger

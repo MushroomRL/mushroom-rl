@@ -3,7 +3,7 @@ import math
 from mushroom_rl.core.array_backend import ArrayBackend
 from mushroom_rl.core.batch import Batch
 from mushroom_rl.core.dataset import Dataset
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DatasetInfo
 
 from ._impl.containers import Container
 from ._impl.layout import EpisodeLayout, CodedLayout, GridLayout

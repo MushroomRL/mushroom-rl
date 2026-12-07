@@ -1,4 +1,4 @@
-from .sequential_circular_dataset import SequentialCircularDataset
-from .vectorized_circular_dataset import VectorizedCircularDataset
+from .sequential_circular_buffer import SequentialCircularDataset
+from .vectorized_circular_buffer import VectorizedCircularDataset
 
 __all__ = ['SequentialCircularDataset', 'VectorizedCircularDataset']

@@ -3,8 +3,8 @@ import pytest
 import torch
 
 from mushroom_rl.core import MDPInfo, AgentInfo, Dataset
-from mushroom_rl.core.circular_dataset import CircularDataset, SequentialCircularDataset, VectorizedCircularDataset
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.circular_buffer import CircularDataset, SequentialCircularDataset, VectorizedCircularDataset
+from mushroom_rl.core.databuffer_info import DatasetInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.core.spaces import Box
 

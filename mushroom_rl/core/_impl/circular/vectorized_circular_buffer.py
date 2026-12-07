@@ -1,5 +1,5 @@
 from mushroom_rl.core.array_backend import ArrayBackend
-from mushroom_rl.core.circular_dataset import CircularDataset
+from mushroom_rl.core.circular_buffer import CircularDataset
 
 from ..containers import Container
 from ..layout import GridRingLayout

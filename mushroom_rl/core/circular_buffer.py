@@ -1,5 +1,5 @@
 from mushroom_rl.core.dataset import Dataset
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DatasetInfo
 
 
 class CircularDataset(Dataset):

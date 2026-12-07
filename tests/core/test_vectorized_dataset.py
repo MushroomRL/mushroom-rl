@@ -7,7 +7,7 @@ from helper.cases import backend_devices
 from helper.dummies import DummyAgent, ZeroPolicy
 
 from mushroom_rl.core import Core, Dataset, MDPInfo, VectorizedEnvironment
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DatasetInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 

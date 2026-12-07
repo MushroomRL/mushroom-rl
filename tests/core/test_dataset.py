@@ -7,7 +7,7 @@ from helper.dummies import DummyAgent, ZeroPolicy
 
 from mushroom_rl.core import AgentInfo, Core, Dataset, MDPInfo, VectorizedEnvironment
 from mushroom_rl.core.spaces import Box
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DatasetInfo
 from mushroom_rl.core.extra_info import ExtraInfo
 from mushroom_rl.algorithms.value import SARSA
 from mushroom_rl.environments import GridWorld

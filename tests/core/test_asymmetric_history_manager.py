@@ -8,7 +8,7 @@ from helper.dummies import CountingEnv, CountingVecEnv
 
 from mushroom_rl.core import Core, Agent, AgentInfo, Box, MDPInfo
 from mushroom_rl.core.asymmetric_history_manager import AsymmetricHistoryManager
-from mushroom_rl.core.circular_dataset import CircularDataset
+from mushroom_rl.core.circular_buffer import CircularDataset
 from mushroom_rl.policy import Policy
 
 

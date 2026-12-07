@@ -6,13 +6,13 @@ environment data and the agent (policy state) data in their respective backends.
 static information used to build it, and ``VectorizedDataset`` handles data collected from parallel environments.
 ``InfoBatch`` holds the parsed step and episode information, with the mask of the reported entries.
 
-.. automodule:: mushroom_rl.core.dataset_info
+.. automodule:: mushroom_rl.core.databuffer_info
     :private-members:
 
 .. automodule:: mushroom_rl.core.dataset
     :private-members:
 
-.. automodule:: mushroom_rl.core.circular_dataset
+.. automodule:: mushroom_rl.core.circular_buffer
     :private-members:
 
 .. automodule:: mushroom_rl.core.vectorized_dataset

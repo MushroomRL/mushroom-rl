@@ -7,7 +7,7 @@ import torch
 from mushroom_rl.core.mushroom_object import MushroomObject
 from mushroom_rl.core.array_backend import ArrayBackend
 from mushroom_rl.core.batch import Batch
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DatasetInfo
 from mushroom_rl.core.extra_info import ExtraInfo
 
 from ._impl.containers import Container

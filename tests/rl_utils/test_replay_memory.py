@@ -6,7 +6,7 @@ from helper.arrays import assert_backend, make_array, to_numpy
 from helper.cases import backend_devices
 from helper.utils import TestUtils
 from mushroom_rl.core import MDPInfo, AgentInfo, Dataset
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DatasetInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.core.spaces import Box, Discrete
 from mushroom_rl.core.asymmetric_history_manager import AsymmetricHistoryManager

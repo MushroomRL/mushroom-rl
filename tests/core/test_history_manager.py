@@ -6,7 +6,7 @@ from helper.cases import needs_cuda
 from helper.dummies import CountingEnv, CountingVecEnv, DummyAgent, ZeroPolicy
 
 from mushroom_rl.core import Core, MDPInfo, AgentInfo, Dataset, Agent
-from mushroom_rl.core.circular_dataset import CircularDataset
+from mushroom_rl.core.circular_buffer import CircularDataset
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.history_manager import HistoryManager
 from mushroom_rl.policy import Policy

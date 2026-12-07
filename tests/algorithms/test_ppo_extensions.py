@@ -12,7 +12,7 @@ from helper.utils import TestUtils as tu
 
 from mushroom_rl.core import Batch, Core
 from mushroom_rl.core.asymmetric_history_manager import AsymmetricHistoryManager
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DatasetInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.algorithms.actor_critic.deep_actor_critic import PPO_BPTT, RudinPPO
 from mushroom_rl.environments import InvertedPendulum, LQR
