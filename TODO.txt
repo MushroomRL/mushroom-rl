@@ -33,7 +33,7 @@ For Mushroom 2.1:
     * Register array backends from the class statement, as the dataset containers do, so adding a backend means
       editing both. fix the similar issue with the to_<backend> method if possible
     * Improve replay memory:
-        - drop the stored next_state column, at least on CircularDataset: resolve the next state from the state
+        - drop the stored next_state column, at least on CircularBuffer: resolve the next state from the state
           column and keep only boundary rows (episode and segment ends) in a side buffer. Saves storage between
           fits, not peak; worth it only when boundaries are rare (negative at horizon 1)
         - analyse sync-free sampling with n-step returns: the excluded anchors depend on the stored episode flags,

@@ -6,7 +6,7 @@ from helper.cases import needs_cuda
 from helper.dummies import CountingEnv, CountingVecEnv, DummyAgent, ZeroPolicy
 
 from mushroom_rl.core import Core, MDPInfo, AgentInfo, Dataset, Agent
-from mushroom_rl.core.circular_buffer import CircularDataset
+from mushroom_rl.core.circular_buffer import CircularBuffer
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.history_manager import HistoryManager
 from mushroom_rl.policy import Policy
@@ -176,14 +176,14 @@ def test_online_offline():
     history_length = 3
     states = np.arange(5, dtype=float).reshape(5, 1)
     last = np.zeros(5)
-    last[2] = 1.0                       # index 2 is the last transition of the first episode
+    last[2] = 1.0
 
     hm = _make_manager(history_length=history_length, obs_shape=(1,))
 
     online = []
     hm.reset()
     for t in range(5):
-        if t > 0 and last[t - 1]:       # a new episode starts: the agent resets the manager
+        if t > 0 and last[t - 1]:
             hm.reset()
         online.append(hm(states[t])[0])
     online = np.stack(online)
@@ -191,7 +191,6 @@ def test_online_offline():
     offline = hm.build_history('obs_history', states, last, np.arange(5))
 
     assert np.allclose(online, offline)
-    # the second episode (starting at index 3) is zero-padded, never stitched to the first episode
     assert np.allclose(offline[3], np.array([[0.0], [0.0], [3.0]]))
     assert np.allclose(offline[4], np.array([[0.0], [3.0], [4.0]]))
 
@@ -326,25 +325,24 @@ def test_previous_action():
 
     actions = np.arange(5, dtype=float).reshape(5, 1)
     last = np.zeros(5)
-    last[1] = 1.0                       # first episode ends at index 1, second starts at index 2
+    last[1] = 1.0
 
     hm = _make_action_manager(action_history_length=2)
     offline = hm.build_history('action_history', actions, last, np.arange(5))
 
-    # index 2 starts a new trajectory: its previous action is zeroed, not stitched to the first episode
     assert np.allclose(offline[2], np.array([[0.0], [0.0]]))
     assert np.allclose(offline[3], np.array([[0.0], [2.0]]))
 
     actions = np.arange(5, dtype=float).reshape(5, 1)
     last = np.zeros(5)
-    last[2] = 1.0                       # first episode ends at index 2, second starts at index 3
+    last[2] = 1.0
 
     hm = _make_action_manager(action_history_length=2)
 
     online = []
     hm.reset()
     for t in range(5):
-        if t > 0 and last[t - 1]:       # a new episode starts: the agent resets the manager
+        if t > 0 and last[t - 1]:
             hm.reset()
         _, kwargs = hm(np.zeros(2))
         online.append(kwargs['action_history'])
@@ -355,7 +353,6 @@ def test_previous_action():
 
     assert online.shape == (5, 2, 1)
     assert np.allclose(online, offline)
-    # the second episode does not stitch the first episode's actions into its previous-action window
     assert np.allclose(online[3], np.array([[0.0], [0.0]]))
     assert np.allclose(online[4], np.array([[0.0], [3.0]]))
 
@@ -374,7 +371,7 @@ def test_previous_action():
 
     offline = hm.build_history('action_history', actions, last, np.arange(4))
 
-    assert online.shape == (4, 1)       # length-1 stream is squeezed: no stacking axis
+    assert online.shape == (4, 1)
     assert offline.shape == (4, 1)
     assert np.allclose(online, offline)
     assert np.allclose(online, np.array([[0.0], [0.0], [1.0], [2.0]]))
@@ -584,7 +581,7 @@ def test_parse_nstep():
     actions = np.arange(5, dtype=float).reshape(5, 1)
     rewards = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
     next_states = states + 1.0
-    absorbing = np.array([0.0, 0.0, 1.0, 0.0, 0.0])   # first episode ends (absorbing) at index 2
+    absorbing = np.array([0.0, 0.0, 1.0, 0.0, 0.0])
     last = np.array([0.0, 0.0, 1.0, 0.0, 0.0])
     dataset = _make_dataset(states, actions, rewards, next_states, absorbing, last, gamma=0.5)
 
@@ -607,8 +604,8 @@ def test_next_action_history():
     last = torch.tensor([False, False, True, False, True])
     dataset = Dataset.from_array(torch.zeros(5, 1), actions, torch.zeros(5), torch.zeros(5, 1), last, last,
                                  backend='torch')
-    buffer = CircularDataset(dataset._dataset_info, 5)
-    buffer.append_replay_batch(dataset)
+    buffer = CircularBuffer(dataset._dataset_info, 5)
+    buffer.append(dataset)
 
     batch = hm.parse_history(dataset)
     anchored = hm.parse_history(dataset, anchor_idxs=torch.tensor([1, 3]))
@@ -616,8 +613,6 @@ def test_next_action_history():
     circular = hm.parse_history(buffer)
     circular_nstep = hm.parse_nstep_history(buffer, gamma=0.5, n_steps_return=2, anchor_idxs=torch.tensor([0, 3]))
 
-    # the row ending each episode (2 and 4) shifts its window and appends the action just taken, never reading into
-    # the next episode
     expected = torch.tensor([[[0.], [10.]], [[10.], [11.]], [[11.], [12.]], [[0.], [13.]], [[13.], [14.]]])
     assert batch.next_action_history.shape == (5, 2, 1)
     assert torch.allclose(batch.next_action_history, expected)
@@ -635,10 +630,10 @@ def test_parse_policy_state():
     dataset = Dataset.from_array(states, np.zeros((5, 1)), np.ones(5), states + 1, last, last,
                                  policy_state=10. * states, policy_next_state=10. * states + 5., gamma=0.5)
     stateless = Dataset.from_array(states, np.zeros((5, 1)), np.ones(5), states + 1, last, last, gamma=0.5)
-    buffer = CircularDataset(dataset._dataset_info, 5)
-    buffer.append_replay_batch(dataset)
-    stateless_buffer = CircularDataset(stateless._dataset_info, 5)
-    stateless_buffer.append_replay_batch(stateless)
+    buffer = CircularBuffer(dataset._dataset_info, 5)
+    buffer.append(dataset)
+    stateless_buffer = CircularBuffer(stateless._dataset_info, 5)
+    stateless_buffer.append(stateless)
 
     full = hm.parse_history(dataset, get_policy_state=True)
     anchored = hm.parse_history(dataset, anchor_idxs=np.array([1, 3]), get_policy_state=True)
@@ -903,8 +898,8 @@ def test_next_state_window():
 
     assert np.allclose(circular, next_state)
 
-    buffer = CircularDataset(dataset._dataset_info, 5)
-    buffer.append_replay_batch(dataset)
+    buffer = CircularBuffer(dataset._dataset_info, 5)
+    buffer.append(dataset)
 
     for parsed, anchored in [(hm.parse_history(buffer), hm.parse_history(buffer, anchor_idxs=np.arange(5))),
                              (hm.parse_nstep_history(buffer, gamma=0.5, n_steps_return=2),

@@ -6,7 +6,7 @@ from helper.arrays import assert_backend, make_array, to_numpy
 from helper.cases import backend_devices
 from helper.utils import TestUtils
 from mushroom_rl.core import MDPInfo, AgentInfo, Dataset
-from mushroom_rl.core.databuffer_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.core.spaces import Box, Discrete
 from mushroom_rl.core.asymmetric_history_manager import AsymmetricHistoryManager
@@ -71,10 +71,10 @@ def make_block(states, lasts, absorbings=None, continuing=False):
 
 
 def make_grid(n_envs, policy_state_shape=None):
-    info = DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
-                       horizon=100, gamma=0.5, state_shape=(1,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=policy_state_shape,
-                       n_envs=n_envs)
+    info = DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
+                          horizon=100, gamma=0.5, state_shape=(1,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=policy_state_shape,
+                          n_envs=n_envs)
     return VectorizedDataset(info, n_steps=40)
 
 
@@ -108,7 +108,7 @@ def add_fits(rm, fits, n_steps=None, policy_state_shape=None):
 
 
 def windows(rm, anchors):
-    return rm._history_manager.parse_history(rm._dataset, anchor_idxs=np.array(anchors)).state
+    return rm._history_manager.parse_history(rm._buffer, anchor_idxs=np.array(anchors)).state
 
 
 def test_add():
@@ -160,8 +160,8 @@ def test_add():
     rm.reset()
 
     assert rm.size == 0
-    assert not rm._dataset.full
-    assert rm._dataset.write_head == 0
+    assert not rm._buffer.full
+    assert rm._buffer.write_head == 0
 
 
 def test_initialization(tmpdir):
@@ -265,14 +265,14 @@ def test_wrap():
     rm.add(ds_a)
     rm.add(ds_b)
 
-    assert rm._dataset.full
+    assert rm._buffer.full
     assert rm.size == max_size
 
-    assert np.allclose(rm._dataset.state[:5], states_b[5:10])
-    assert np.allclose(rm._dataset.state[5:10], states_a[5:10])
-    assert np.allclose(rm._dataset.state[10:15], states_b[0:5])
-    assert np.allclose(rm._dataset.reward[:5], rewards_b[5:10])
-    assert np.allclose(rm._dataset.next_state[10:15], next_states_b[0:5])
+    assert np.allclose(rm._buffer.state[:5], states_b[5:10])
+    assert np.allclose(rm._buffer.state[5:10], states_a[5:10])
+    assert np.allclose(rm._buffer.state[10:15], states_b[0:5])
+    assert np.allclose(rm._buffer.reward[:5], rewards_b[5:10])
+    assert np.allclose(rm._buffer.next_state[10:15], next_states_b[0:5])
 
     obs_shape = (4,)
     act_shape = (2,)
@@ -291,12 +291,12 @@ def test_wrap():
     rm.add(ds_b)
     rm.add(ds_c)
 
-    assert rm._dataset.full
+    assert rm._buffer.full
     assert rm.size == max_size
-    assert rm._dataset.write_head == 2
+    assert rm._buffer.write_head == 2
 
-    assert np.allclose(rm._dataset.state[6:10], states_c[:4])
-    assert np.allclose(rm._dataset.state[:2], states_c[4:6])
+    assert np.allclose(rm._buffer.state[6:10], states_c[:4])
+    assert np.allclose(rm._buffer.state[:2], states_c[4:6])
 
     obs_shape = (4,)
     act_shape = (2,)
@@ -316,12 +316,12 @@ def test_wrap():
     rm.add(ds_b)
     rm.add(ds_c)
 
-    assert rm._dataset.full
+    assert rm._buffer.full
     assert rm.size == max_size
-    assert rm._dataset.write_head == 2
+    assert rm._buffer.write_head == 2
 
-    assert np.allclose(rm._dataset.policy_state[6:10], ps_c[:4])
-    assert np.allclose(rm._dataset.policy_state[:2], ps_c[4:6])
+    assert np.allclose(rm._buffer.policy_state[6:10], ps_c[:4])
+    assert np.allclose(rm._buffer.policy_state[:2], ps_c[4:6])
 
 
 def test_n_steps():
@@ -438,7 +438,7 @@ def test_policy_state():
     rm = ReplayMemory(initial_size=5, max_size=50, store_policy_state=True)
     rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
 
-    assert rm._dataset.is_stateful
+    assert rm._buffer.is_stateful
 
     rm.add(dataset)
 
@@ -466,7 +466,7 @@ def test_policy_state():
     rm = ReplayMemory(initial_size=5, max_size=50)
     rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
 
-    assert not rm._dataset.is_stateful
+    assert not rm._buffer.is_stateful
 
     rm.add(ds)
     assert rm.size == 8
@@ -564,12 +564,12 @@ def test_sequence():
     assert ab_seq.dtype == bool and last_seq.dtype == bool
     assert np.array_equal(lengths, expected_lengths)
 
-    assert np.allclose(r_seq, rm._dataset.reward[expected_idxs])
+    assert np.allclose(r_seq, rm._buffer.reward[expected_idxs])
 
     for i, (idx, length) in enumerate(zip(expected_idxs, expected_lengths)):
         begin = idx - length + 1
-        assert np.allclose(s_seq[i, :length], rm._dataset.state[begin:idx + 1])
-        assert np.allclose(ps_seq[i], rm._dataset.policy_state[begin])
+        assert np.allclose(s_seq[i, :length], rm._buffer.state[begin:idx + 1])
+        assert np.allclose(ps_seq[i], rm._buffer.policy_state[begin])
 
 
 def test_sequence_history():
@@ -628,11 +628,11 @@ def test_sequence_history():
         begin = max(idx - truncation_length + 1, 0)
         length = idx + 1 - begin
         assert lengths[k] == length
-        assert np.allclose(s_seq[k, :length, history_length - 1], rm._dataset.state[begin:idx + 1])
+        assert np.allclose(s_seq[k, :length, history_length - 1], rm._buffer.state[begin:idx + 1])
         for t in range(length):
             anchor = begin + t
             if anchor - 1 >= 0:
-                assert np.allclose(s_seq[k, t, 0], rm._dataset.state[anchor - 1])
+                assert np.allclose(s_seq[k, t, 0], rm._buffer.state[anchor - 1])
             else:
                 assert np.allclose(s_seq[k, t, 0], 0.0)
 
@@ -675,7 +675,7 @@ def test_sequence_history():
             for j in range(action_history_length):
                 src = anchor - (action_history_length - j)
                 if src >= 0:
-                    assert np.allclose(prev_actions[k, t, j], rm._dataset.action[src])
+                    assert np.allclose(prev_actions[k, t, j], rm._buffer.action[src])
                 else:
                     assert np.allclose(prev_actions[k, t, j], 0.0)
 
@@ -742,7 +742,6 @@ def test_sequence_write_head():
     rm = SequenceReplayMemory(initial_size=1, max_size=max_size, truncation_length=truncation_length)
     rm.bind(mdp_info, agent_info, history_manager)
 
-    # one continuous episode (no last flags) longer than the buffer, so it wraps around the write head
     for v in range(9):
         s = np.array([[float(v)]])
         rm.add(Dataset.from_array(s, np.zeros((1, 1)), np.zeros(1), s + 0.5, np.zeros(1), np.zeros(1),
@@ -750,8 +749,8 @@ def test_sequence_write_head():
                                   policy_next_state=np.zeros((1, *policy_state_shape)), backend='numpy',
                                   continuing=v > 0))
 
-    assert rm._dataset.full
-    assert rm._dataset.write_head == 3          # chronological values are [3, 4, 5, 6, 7, 8], the oldest is 3
+    assert rm._buffer.full
+    assert rm._buffer.write_head == 3
 
     np.random.seed(0)
     batch = rm.get(200)
@@ -760,12 +759,8 @@ def test_sequence_write_head():
 
     for k, length in enumerate(lengths):
         current = s_seq[k, :length, history_length - 1, 0]
-        # the sequence is a single contiguous trajectory: consecutive timesteps differ by exactly one, and the
-        # temporal length is truncated at the write head instead of stitching in unrelated frames
         assert np.allclose(current[1:] - current[:-1], 1.0)
-        # each timestep's frame-stack is contiguous too, so it never crosses the write head
         assert np.allclose(s_seq[k, :length, 1, 0] - s_seq[k, :length, 0, 0], 1.0)
-        # the oldest sample can never be rebuilt as an anchor's current frame, so is never sampled as one
         assert not np.any(current == 3.0)
 
 
@@ -984,16 +979,14 @@ def test_prioritized_history():
     rm = PrioritizedReplayMemory(initial_size=1, max_size=max_size, alpha=0.6, beta=beta)
     rm.bind(mdp_info, agent_info, history_manager)
 
-    # one continuous episode (no last flags) longer than the buffer, so it wraps around the write head
     for v in range(8):
         s = np.array([[float(v)]])
         rm.add(Dataset.from_array(s, np.zeros((1, 1)), np.zeros(1), s + 0.5, np.zeros(1), np.zeros(1),
                                   backend='numpy', continuing=v > 0), np.ones(1))
 
-    assert rm._dataset.full
-    assert rm._dataset.write_head == 3          # chronological order of positions is [3, 4, 0, 1, 2] -> values [3..7]
+    assert rm._buffer.full
+    assert rm._buffer.write_head == 3
 
-    # the (history_length - 1) oldest samples occupy positions [3, 4], which are masked in the sampler
     masked = rm._sampler._masked_priorities != rm._sampler._priorities
     assert masked[3]
     assert masked[4]
@@ -1002,10 +995,8 @@ def test_prioritized_history():
     batch = rm.get(200)
     s, a, r, ss, ab, last = batch
 
-    # each stacked observation must be a contiguous chronological window (no write-head crossing)
     assert np.allclose(s[:, 1:, 0] - s[:, :-1, 0], 1.0)
 
-    # the (history_length - 1) oldest samples (values 3 and 4) can never be rebuilt, so must never be sampled
     anchors = s[:, history_length - 1, 0]
     assert not np.any(np.isin(anchors, [3.0, 4.0]))
 
@@ -1029,7 +1020,6 @@ def test_prioritized_backends(impl, backend, device, monkeypatch):
 
     assert type(rm._sampler) is impl
 
-    # one continuous episode longer than the buffer: the (history_length - 1) oldest positions [3, 4] are masked
     for v in range(8):
         s = array([[float(v)]])
         rm.add(Dataset.from_array(s, array([[0.]]), array([0.]), s + 0.5, array([False]), array([False]),
@@ -1045,7 +1035,7 @@ def test_prioritized_backends(impl, backend, device, monkeypatch):
     assert_backend(importance_sampling_weights, backend, device)
     assert importance_sampling_weights.dtype == (torch.float32 if backend == 'torch' else np.float64)
     assert set(to_numpy(idxs).tolist()) == {0, 1, 2}
-    assert np.allclose(to_numpy(s)[:, history_length - 1, 0], to_numpy(rm._dataset.state)[to_numpy(idxs), 0])
+    assert np.allclose(to_numpy(s)[:, history_length - 1, 0], to_numpy(rm._buffer.state)[to_numpy(idxs), 0])
     assert np.allclose(to_numpy(importance_sampling_weights), 1.0)
 
     rm.update(array(np.full(200, 2.0)), idxs)
@@ -1092,23 +1082,19 @@ def test_history():
     rm = ReplayMemory(initial_size=1, max_size=max_size)
     rm.bind(mdp_info, agent_info, history_manager)
 
-    # one continuous episode (no last flags) longer than the buffer, so it wraps around the write head
     for v in range(8):
         s = np.array([[float(v)]])
         rm.add(Dataset.from_array(s, np.zeros((1, 1)), np.zeros(1), s + 0.5, np.zeros(1), np.zeros(1),
                                   backend='numpy', continuing=v > 0))
 
-    assert rm._dataset.full
-    assert rm._dataset.write_head == 3          # chronological order of positions is [3, 4, 0, 1, 2] -> values [3..7]
+    assert rm._buffer.full
+    assert rm._buffer.write_head == 3
 
     np.random.seed(0)
     s, a, r, ss, ab, last = rm.get(200)
 
-    # each stacked observation must be a contiguous chronological window: since the whole buffer is a single
-    # continuous episode, consecutive stacked frames must differ by exactly one (no write-head crossing)
     assert np.allclose(s[:, 1:, 0] - s[:, :-1, 0], 1.0)
 
-    # the (history_length - 1) oldest samples (values 3 and 4) can never be rebuilt, so must never be sampled
     anchors = s[:, history_length - 1, 0]
     assert not np.any(np.isin(anchors, [3.0, 4.0]))
 
@@ -1133,8 +1119,8 @@ def test_blocks():
                       absorbings=[False, False, False, False, True, False, False]))
     rm.add(make_block([10, 11, 12, 13, 14], [False] * 5))
 
-    assert np.array_equal(rm._dataset.last, np.array([False, False, False, False, True, False, True,
-                                                      False, False, False, False, False]))
+    assert np.array_equal(rm._buffer.last, np.array([False, False, False, False, True, False, True,
+                                                     False, False, False, False, False]))
     assert np.array_equal(windows(rm, [5, 7])[:, :, 0], np.array([[0., 0., 7.], [0., 0., 10.]]))
     assert np.array_equal(rm._compute_mask(np.arange(12)),
                           np.array([False, False, False, False, False, True, True, False, False, False, True, True]))
@@ -1146,7 +1132,7 @@ def test_blocks():
     rm.add(make_block([1, 2, 3], [False, False, False]))
     rm.add(make_block([4, 5], [False, False], continuing=True))
 
-    assert not rm._dataset.last[2]
+    assert not rm._buffer.last[2]
     assert np.array_equal(windows(rm, [3])[:, :, 0], np.array([[2., 3., 4.]]))
 
     history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
@@ -1157,7 +1143,7 @@ def test_blocks():
     rm.add(make_block([], []))
     rm.add(make_block([4, 5], [False, False], continuing=True))
 
-    assert rm.size == 5 and not rm._dataset.last[2]
+    assert rm.size == 5 and not rm._buffer.last[2]
     assert np.array_equal(windows(rm, [3])[:, :, 0], np.array([[2., 3., 4.]]))
 
     mdp_info = make_scalar_mdp_info(n_envs=2)
@@ -1167,7 +1153,7 @@ def test_blocks():
     add_fits(rm, [[0, 1], [2]])
     state, action, reward, *_ = rm._assemble_batch(np.array([2, 3]))
 
-    assert np.array_equal(rm._dataset.state[:6, 0], np.array([0., 10., 1., 11., 2., 12.]))
+    assert np.array_equal(rm._buffer.state[:6, 0], np.array([0., 10., 1., 11., 2., 12.]))
     assert np.array_equal(windows(rm, [1, 4, 5])[:, :, 0], np.array([[0., 0., 10.], [0., 1., 2.], [10., 11., 12.]]))
     assert np.array_equal(rm._compute_mask(np.arange(6)), np.array([False, False, False, False, True, True]))
     assert np.array_equal(reward, np.array([2., 152.]))
@@ -1182,8 +1168,8 @@ def test_blocks():
     with pytest.raises(ValueError):
         rm.add(make_block(np.arange(3, 9), [False] * 6, continuing=True))
 
-    assert rm.size == 3 and rm._dataset.write_head == 3
-    assert np.array_equal(rm._dataset.state[:3, 0], np.array([0., 1., 2.]))
+    assert rm.size == 3 and rm._buffer.write_head == 3
+    assert np.array_equal(rm._buffer.state[:3, 0], np.array([0., 1., 2.]))
 
 
 def test_vectorized(tmpdir):
@@ -1197,14 +1183,14 @@ def test_vectorized(tmpdir):
     grid.clear(keep_leftovers=True)
     np.random.seed(0)
 
-    assert rm.size == 4 and np.array_equal(rm._dataset._layout.valid[:4], np.array([True, True, True, False]))
+    assert rm.size == 4 and np.array_equal(rm._buffer._layout.valid[:4], np.array([True, True, True, False]))
     assert set(rm._sample_idxs(100).tolist()) == {0, 1}
 
     fill_grid(grid, [2])
     rm.add(grid.consume())
-    positions, valid = rm._dataset.walk_back(np.array([5]), 2)
+    positions, valid = rm._buffer.walk_back(np.array([5]), 2)
 
-    assert rm.size == 6 and np.array_equal(rm._dataset.state[:6, 0], np.array([0., 10., 1., 11., 2., 12.]))
+    assert rm.size == 6 and np.array_equal(rm._buffer.state[:6, 0], np.array([0., 10., 1., 11., 2., 12.]))
     assert np.array_equal(positions, np.array([[5, 3, 1]])) and valid.all()
     assert set(rm._sample_idxs(200).tolist()) == set(range(6))
 
@@ -1217,7 +1203,7 @@ def test_vectorized(tmpdir):
         grid.append_vectorized(step, {}, np.array(mask))
     rm.add(grid.consume())
 
-    assert rm._dataset.sample(5) is None
+    assert rm._buffer.sample(5) is None
     assert np.array_equal(rm._compute_mask(np.arange(4)), np.array([False, False, False, True]))
     assert not set(rm._sample_idxs(100).tolist()) & {3}
 
@@ -1225,18 +1211,18 @@ def test_vectorized(tmpdir):
     fill_grid(fresh, [5])
     rm.add(fresh.consume())
 
-    assert np.array_equal(rm._dataset.last[:6], np.array([False, True, True, False, False, False]))
+    assert np.array_equal(rm._buffer.last[:6], np.array([False, True, True, False, False, False]))
 
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
     rm = ReplayMemory(initial_size=1, max_size=6)
     rm.bind(mdp_info, agent_info, history_manager)
     add_fits(rm, [[0, 1], [2, 3]])
 
-    assert rm._dataset.full and rm._dataset.write_head == 2
-    assert np.array_equal(rm._dataset.state[:, 0], np.array([3., 13., 1., 11., 2., 12.]))
+    assert rm._buffer.full and rm._buffer.write_head == 2
+    assert np.array_equal(rm._buffer.state[:, 0], np.array([3., 13., 1., 11., 2., 12.]))
     assert np.array_equal(windows(rm, [0, 1])[:, :, 0], np.array([[1., 2., 3.], [11., 12., 13.]]))
     assert np.array_equal(rm._compute_mask(np.arange(6)), np.array([False, False, True, True, True, True]))
-    assert np.array_equal(rm._dataset.history_cut(np.arange(6), 2),
+    assert np.array_equal(rm._buffer.history_cut(np.arange(6), 2),
                           np.array([False, False, True, True, True, True]))
     assert set(rm._sample_idxs(200).tolist()) == {0, 1}
 
@@ -1332,9 +1318,9 @@ def test_joined_blocks():
 
     rm.add(joined, p=joined.state[:, 0] + 1.)
 
-    assert np.array_equal(rm._dataset.state[:rm.size, 0], np.array([0., 1., 10., 11., 12., 13., 2., 3.]))
+    assert np.array_equal(rm._buffer.state[:rm.size, 0], np.array([0., 1., 10., 11., 12., 13., 2., 3.]))
     assert np.array_equal(rm._sampler._priorities[:8], np.array([1., 2., 11., 12., 13., 14., 3., 4.]))
-    assert rm._dataset.last[5] and len(rm._dataset._layout.ring_tails) == 0
+    assert rm._buffer.last[5] and len(rm._buffer._layout.ring_tails) == 0
 
     mdp_info = make_scalar_mdp_info()
     agent_info = make_agent_info()
@@ -1350,5 +1336,5 @@ def test_joined_blocks():
 
     rm.add(make_block([4], [True], continuing=True), p=np.array([4.]))
 
-    assert rm.size == 4 and not rm._dataset.last[2]
+    assert rm.size == 4 and not rm._buffer.last[2]
     assert np.array_equal(rm._sampler._priorities[:4], np.array([1., 2., 3., 4.]))

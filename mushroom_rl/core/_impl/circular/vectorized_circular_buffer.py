@@ -1,13 +1,13 @@
 from mushroom_rl.core.array_backend import ArrayBackend
-from mushroom_rl.core.circular_buffer import CircularDataset
+from mushroom_rl.core.circular_buffer import CircularBuffer
 
 from ..containers import Container
 from ..layout import GridRingLayout
 
 
-class VectorizedCircularDataset(CircularDataset):
+class VectorizedCircularBuffer(CircularBuffer):
     """
-    Implementation of :class:`CircularDataset` for parallel environments: every row holds one step of each
+    Implementation of :class:`CircularBuffer` for parallel environments: every row holds one step of each
     environment, new rows overwrite the oldest ones once it is full, and the steps are indexed by cell,
     ``row * n_envs + env``, the previous step of an environment being the cell ``n_envs`` before. No extra info is
     stored.
@@ -18,21 +18,21 @@ class VectorizedCircularDataset(CircularDataset):
         Constructor.
 
         Args:
-            dataset_info (DatasetInfo): the static information used to build the dataset;
-            max_size (int): the capacity of the buffer, in steps; it holds ``max_size // n_envs`` rows.
+            dataset_info (DataBufferInfo): the static information used to build the circular buffer;
+            max_size (int): the capacity of the circular buffer, in steps; it holds ``max_size // n_envs`` rows.
 
         """
         super().__init__(dataset_info, max_size)
         self._fill()
 
-    def append_replay_batch(self, dataset):
+    def append(self, dataset):
         """
-        Write the rows of a vectorized dataset at the write head, moving it forward. The active steps of each row
-        are written to the cells of their environments, and the other cells of the written rows hold no step. A
-        dataset whose first row continues the partial row written last completes that row. An environment whose
-        first step in the dataset starts an episode ends the episode left open by its newest stored step. The
-        dataset is converted to the backend and device of the buffer; its step information, episode information and
-        policy parameters are dropped.
+        Write the rows of a vectorized dataset at the write head, moving it forward. The active steps of each row are
+        written to the cells of their environments, and the other cells of the written rows hold no step. A dataset
+        whose first row continues the partial row written last completes that row. An environment whose first step in
+        the dataset starts an episode ends the episode left open by its newest stored step. The dataset is converted to
+        the backend and device of the circular buffer; its step information, episode information and policy parameters
+        are dropped.
 
         Args:
             dataset (VectorizedDataset): the dataset to write.
@@ -42,7 +42,7 @@ class VectorizedCircularDataset(CircularDataset):
             cell written.
 
         Raises:
-            ValueError: if the dataset holds more rows than the buffer or a different number of environments.
+            ValueError: if the dataset holds more rows than the circular buffer or a different number of environments.
 
         """
         n_rows = len(dataset)
@@ -75,22 +75,7 @@ class VectorizedCircularDataset(CircularDataset):
         cells = (backend.expand_dims(rows, 1) * self._layout.n_envs + envs).reshape(-1)
         return cells, mask.reshape(-1), start * self._layout.n_envs
 
-    def append(self, step, info):
-        """
-        Raises:
-            NotImplementedError: always, a vectorized circular dataset is written a vectorized dataset at a time.
-
-        """
-        raise NotImplementedError("A vectorized circular dataset is written a vectorized dataset at a time.")
-
-    def clear(self, history_context=None):
-        """
-        Drop every stored row, moving the write head back to the first row.
-
-        Args:
-            history_context (HistoryContext, None): unused; the rows written next continue no episode.
-
-        """
+    def clear(self):
         self._layout.clear()
 
     def to_backend(self, backend, device=None):
@@ -101,12 +86,12 @@ class VectorizedCircularDataset(CircularDataset):
         """
         if self._same_backend(self._dataset_info.env_backend, self._dataset_info.env_device, backend, device):
             return self
-        raise NotImplementedError("A vectorized circular dataset cannot be converted to another backend.")
+        raise NotImplementedError("A vectorized circular buffer cannot be converted to another backend.")
 
     def sample(self, n_samples, device=None, n_hops=0):
         """
-        Draw stored steps uniformly. Once the buffer has wrapped, the steps of the ``n_hops`` oldest rows are not
-        drawn.
+        Draw stored steps uniformly. Once the circular buffer has wrapped, the steps of the ``n_hops`` oldest rows are
+        not drawn.
 
         Args:
             n_samples (int): the number of steps to draw;
@@ -122,10 +107,10 @@ class VectorizedCircularDataset(CircularDataset):
             return None
         return self._layout.sample(n_samples, device, n_hops)
 
-    def stored(self, positions):
+    def is_valid_position(self, positions):
         """
         Args:
-            positions (Array): cells of the buffer.
+            positions (Array): cells of the circular buffer.
 
         Returns:
             Whether each cell holds a step of the current lap.

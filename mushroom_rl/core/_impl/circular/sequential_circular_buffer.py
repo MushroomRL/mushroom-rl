@@ -1,18 +1,19 @@
 from mushroom_rl.core.array_backend import ArrayBackend
-from mushroom_rl.core.circular_buffer import CircularDataset
+from mushroom_rl.core.circular_buffer import CircularBuffer
+from mushroom_rl.core.dataset import Dataset
 
 from ..layout import StreamRingLayout
 
 
-class SequentialCircularDataset(CircularDataset):
+class SequentialCircularBuffer(CircularBuffer):
     """
-    Implementation of :class:`CircularDataset` for a single environment, whose rows are indexed by buffer position.
+    Implementation of :class:`CircularBuffer` for a single environment, whose rows are indexed by buffer position.
 
     """
-    def append_replay_batch(self, dataset):
+    def append(self, dataset):
         """
-        Write a dataset at the write head, moving it forward. The dataset is converted to the backend and device of
-        the buffer, and the episodes of joined datasets are reordered as by :meth:`Dataset.contiguous`. Its step
+        Write a dataset at the write head, moving it forward. The dataset is converted to the backend and device of the
+        circular buffer, and the episodes of joined datasets are reordered as by :meth:`Dataset.contiguous`. Its step
         information, episode information and policy parameters are dropped. A dataset starting with a continuing row
         continues the episode left open by the previous write when it is written right after it; otherwise that episode
         is closed. A row that does not follow the previous row of the dataset ends the episode of that row. An empty
@@ -26,11 +27,12 @@ class SequentialCircularDataset(CircularDataset):
             write head before the write.
 
         Raises:
-            AssertionError: if ``dataset`` is a circular dataset, or continues or leaves open more than one episode;
-            ValueError: if the dataset holds more rows than the buffer, or continues an episode and none is left open.
+            AssertionError: if ``dataset`` is a circular buffer, or continues or leaves open more than one episode;
+            ValueError: if the dataset holds more rows than the circular buffer, or continues an episode and none is
+                left open.
 
         """
-        assert not dataset.is_circular, "Cannot append a circular dataset."
+        assert not dataset.is_circular, "Cannot append a circular buffer."
         if len(dataset) > self._layout.max_size:
             raise ValueError(f"Cannot write {len(dataset)} rows to a buffer of {self._layout.max_size} rows.")
         backend = self._dataset_info.env_backend
@@ -45,7 +47,7 @@ class SequentialCircularDataset(CircularDataset):
 
         heads, tails = dataset._layout.pending_heads(), dataset._layout.pending_tails(dataset.last)
         assert len(heads) <= 1 and len(tails) <= 1, \
-            "A circular dataset of a single environment holds at most one open episode."
+            "A circular buffer of a single environment holds at most one open episode."
 
         positions = self._prepare_write(n, heads)
         self._write_rows(dataset)
@@ -63,76 +65,52 @@ class SequentialCircularDataset(CircularDataset):
 
         return positions, None, start
 
-    def append(self, step, info):
-        """
-        Write one step at the write head, moving it forward. The step continues the episode left open by the previous
-        write, if any.
-
-        Args:
-            step (tuple): the transition, one entry per environment field followed by the policy state fields when
-                the dataset is stateful;
-            info (dict): the step information, dropped.
-
-        """
-        backend = self._dataset_info.env_backend
-        device = self._dataset_info.env_device
-        no_rows = backend.zeros(0, dtype=int, device=device)
-        first_row = backend.arange(0, 1, device=device)
-        heads = first_row if len(self._layout.ring_tails) > 0 else no_rows
-        start = self._layout.write_head
-        positions = self._prepare_write(1, heads)
-
-        if self._layout.full:
-            self._data[start] = step[:len(self._Field)]
-            if self._agent_data is not None:
-                self._agent_data[start] = step[len(self._Field):]
-        else:
-            self._store_step(step)
-        self._layout.advance(1)
-
-        tails = no_rows if bool(step[self._Field.LAST]) else first_row
-        self._layout.set_tails(tails, positions)
-
-    def clear(self, history_context=None):
-        """
-        Drop every stored row, moving the write head back to the start of the buffer.
-
-        Args:
-            history_context (HistoryContext, None): unused; the rows written next continue no episode.
-
-        """
+    def clear(self):
         self._layout.clear()
         self._clear_rows()
 
     def to_backend(self, backend, device=None):
         """
-        Return a copy of this dataset converted to the given backend.
+        Return a copy of this circular buffer converted to the given backend.
 
         Args:
-            backend (str): target backend (``'numpy'``, ``'torch'``, or ``'list'``);
-            device (str, None): device the converted dataset is placed on, or ``None`` for the default one.
+            backend (str): target backend (``'numpy'`` or ``'torch'``);
+            device (str, None): device the converted circular buffer is placed on, or ``None`` for the default one.
 
         Returns:
-            A new circular dataset with the capacity, the rows at their buffer positions and the write head of this
+            A new circular buffer with the capacity, the rows at their buffer positions and the write head of this
             one, in the requested backend, or ``self`` if the backend and the device already match.
 
         Raises:
-            NotImplementedError: if converting to ``'list'`` a dataset holding policy states.
+            NotImplementedError: if converting to ``'list'``.
 
         """
-        converted = super().to_backend(backend, device)
-        if converted is self:
+        if self._same_backend(self._dataset_info.env_backend, self._dataset_info.env_device, backend, device) \
+                and self._same_backend(self._dataset_info.agent_backend, self._dataset_info.agent_device,
+                                       backend, device):
             return self
+        if backend == 'list':
+            raise NotImplementedError("The list backend is not currently supported by circular buffers.")
+        state, action, reward, next_state, absorbing, last = self._convert(
+            self.state, self.action, self.reward, self.next_state, self.absorbing, self.last, to=backend, device=device)
+        policy_state, policy_next_state = (self._convert(self.policy_state, self.policy_next_state, to=backend,
+                                                         backend=self._dataset_info.agent_backend, device=device)
+                                           if self.is_stateful else (None, None))
+        converted = Dataset.from_array(state, action, reward, next_state, absorbing, last, policy_state=policy_state,
+                                       policy_next_state=policy_next_state, horizon=self._dataset_info.horizon,
+                                       gamma=self._dataset_info.gamma, backend=backend, device=device,
+                                       agent_device=device)
 
         dataset = self._create_instance(converted._dataset_info)
         dataset._append_rows(converted)
-        dataset._layout = converted._layout
+        dataset._layout = self._layout.to_backend(backend, device)
 
         return dataset
 
     def sample(self, n_samples, device=None, n_hops=0):
         """
-        Draw stored steps uniformly. Once the buffer has wrapped, the ``n_hops`` oldest positions are not drawn.
+        Draw stored steps uniformly. Once the circular buffer has wrapped, the ``n_hops`` oldest positions are not
+        drawn.
 
         Args:
             n_samples (int): the number of steps to draw;
@@ -151,7 +129,7 @@ class SequentialCircularDataset(CircularDataset):
             return draws + (draws >= self._layout.write_head) * n_hops
         return self.backend.randint(0, self.size, (n_samples,), device=device)
 
-    def stored(self, positions):
+    def is_valid_position(self, positions):
         """
         Args:
             positions (Array): buffer positions.
@@ -216,13 +194,13 @@ class SequentialCircularDataset(CircularDataset):
     def _create_instance(self, dataset_info):
         """
         Args:
-            dataset_info (DatasetInfo): the information of the new dataset.
+            dataset_info (DataBufferInfo): the information of the new dataset.
 
         Returns:
-            A new, empty dataset of the same class, with the capacity of this one.
+            A new, empty circular buffer of the same class, with the capacity of this one.
 
         """
-        return SequentialCircularDataset(dataset_info, self._layout.max_size)
+        return SequentialCircularBuffer(dataset_info, self._layout.max_size)
 
     def _create_layout(self, dataset_info, n_steps, n_envs):
         return StreamRingLayout(dataset_info.env_backend_name, n_steps, dataset_info.env_device)

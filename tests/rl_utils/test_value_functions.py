@@ -8,7 +8,7 @@ from helper.cases import backend_devices, devices
 from mushroom_rl.policy import DeterministicPolicy
 from mushroom_rl.environments.segway import Segway
 from mushroom_rl.core import Batch, Core, Agent
-from mushroom_rl.core.databuffer_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.approximators.parametric import LinearApproximator, TorchApproximator
 from mushroom_rl.approximators.parametric.networks import LinearNetwork
@@ -167,9 +167,9 @@ def test_advantage():
 @pytest.mark.parametrize('device', devices())
 def test_grid(device):
     torch.manual_seed(42)
-    info = DatasetInfo(env_backend='torch', agent_backend='torch', env_device=device, agent_device=device,
-                       horizon=10, gamma=.9, state_shape=(2,), state_dtype=torch.float32, action_shape=(1,),
-                       action_dtype=torch.float32, policy_state_shape=None, n_envs=3)
+    info = DataBufferInfo(env_backend='torch', agent_backend='torch', env_device=device, agent_device=device,
+                          horizon=10, gamma=.9, state_shape=(2,), state_dtype=torch.float32, action_shape=(1,),
+                          action_dtype=torch.float32, policy_state_shape=None, n_envs=3)
     grid = VectorizedDataset(info, n_steps=30)
     mask = torch.tensor([[0, 1, 1], [1, 1, 1], [1, 0, 1], [1, 1, 1], [1, 1, 0], [1, 1, 1], [1, 0, 1]], dtype=torch.bool)
     last = torch.tensor([[0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], [0, 0, 0]], dtype=torch.bool)

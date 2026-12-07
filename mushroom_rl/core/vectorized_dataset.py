@@ -3,7 +3,7 @@ import math
 from mushroom_rl.core.array_backend import ArrayBackend
 from mushroom_rl.core.batch import Batch
 from mushroom_rl.core.dataset import Dataset
-from mushroom_rl.core.databuffer_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 
 from ._impl.containers import Container
 from ._impl.layout import EpisodeLayout, CodedLayout, GridLayout
@@ -176,17 +176,17 @@ class VectorizedDataset(Dataset):
 
         return view
 
-    def clear(self, keep_leftovers=False, history_context=None):
+    def clear(self, history_context=None, keep_leftovers=False):
         """
         Clear the dataset. By default, the whole dataset is wiped. With ``keep_leftovers=True`` the steps still
         active after a :meth:`consume` (the leftover the fit did not consume) are compacted to the front and
         kept, so the next fit starts with them.
 
         Args:
-            keep_leftovers (bool, False): whether to keep the leftover steps instead of wiping everything;
             history_context (HistoryContext, None): the history stream content around the most recent step; the
                 first row of every environment in the next flat dataset that continues the cleared rows gets its
-                window rebuilt from it.
+                window rebuilt from it;
+            keep_leftovers (bool, False): whether to keep the leftover steps instead of wiping everything.
 
         Returns:
             The number of steps kept.
@@ -476,11 +476,11 @@ class VectorizedDataset(Dataset):
         env_arrays = self._convert(self.state, self.action, self.reward, self.next_state, self.absorbing, self.last,
                                    self.mask, to=backend, device=device)
 
-        dataset_info = DatasetInfo(backend, backend, device, device, self._dataset_info.horizon,
-                                   self._dataset_info.gamma, self._dataset_info.state_shape,
-                                   self._infer_dtype(env_arrays[0]), self._dataset_info.action_shape,
-                                   self._infer_dtype(env_arrays[1]), self._dataset_info.policy_state_shape,
-                                   n_envs=n_envs)
+        dataset_info = DataBufferInfo(backend, backend, device, device, self._dataset_info.horizon,
+                                      self._dataset_info.gamma, self._dataset_info.state_shape,
+                                      self._infer_dtype(env_arrays[0]), self._dataset_info.action_shape,
+                                      self._infer_dtype(env_arrays[1]), self._dataset_info.policy_state_shape,
+                                      n_envs=n_envs)
 
         result = self.create_raw_instance(dataset_info)
         result._extras = self._extras.to_backend(backend, device)
@@ -513,7 +513,7 @@ class VectorizedDataset(Dataset):
             The empty dataset.
 
         """
-        dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info)
+        dataset_info = cls._create_info(mdp_info, agent_info)
 
         return cls(dataset_info, n_steps, n_episodes, core_counts_episodes)
 

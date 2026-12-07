@@ -27,15 +27,13 @@ class DataBuffer(MushroomObject):
 
     def __init__(self, dataset_info, n_steps=None, n_episodes=None, core_counts_episodes=False):
         """
-        Constructor. Exactly one of ``n_steps`` and ``n_episodes`` must be given; it sizes the preallocated
-        containers (the list backend grows on demand instead).
+        Constructor. Exactly one of ``n_steps`` and ``n_episodes`` must be given.
 
         Args:
-            dataset_info (DatasetInfo): the static information used to build the buffer;
-            n_steps (int, None): number of steps the buffer is allocated for;
-            n_episodes (int, None): number of episodes the buffer is allocated for;
-            core_counts_episodes (bool, False): whether the collecting core counts episodes, which needs a
-                slightly larger preallocation.
+            dataset_info (DataBufferInfo): the static information used to build the data buffer;
+            n_steps (int, None): the number of steps the data buffer is allocated for;
+            n_episodes (int, None): the number of episodes the data buffer is allocated for;
+            core_counts_episodes (bool, False): whether the collecting core counts episodes.
 
         """
         assert (n_steps is not None and n_episodes is None) or (n_steps is None and n_episodes is not None)
@@ -53,7 +51,6 @@ class DataBuffer(MushroomObject):
 
         if dataset_info.policy_state_shape is not None:
             policy_shapes, policy_dtypes = self._policy_specs(dataset_info, self._base_shape)
-            # the policy state lives in the agent backend, but a list (infinite-horizon) env keeps it growable
             agent_backend_name = 'list' if dataset_info.env_backend_name == 'list' else dataset_info.agent_backend_name
             self._agent_data = Container.create(agent_backend_name, policy_shapes, policy_dtypes,
                                                 dataset_info.agent_device, n_envs)
@@ -65,27 +62,16 @@ class DataBuffer(MushroomObject):
     def __len__(self):
         return len(self._data)
 
-    def clear(self, history_context=None):
-        """
-        Clear the buffer.
-
-        Args:
-            history_context (HistoryContext, None): the history stream content around the most recent step; when the
-                next row continues the cleared ones, its window is rebuilt from it.
-
-        """
-        raise NotImplementedError
-
     def to_backend(self, backend, device=None):
         """
-        Return this buffer converted to the given backend. The converted buffer may share memory with this one.
+        Return this data buffer converted to the given backend.
 
         Args:
             backend (str): target backend (``'numpy'``, ``'torch'``, or ``'list'``);
-            device (str, None): device the converted buffer is placed on, or ``None`` for the default one.
+            device (str, None): device the converted data buffer is placed on, or ``None`` for the default one.
 
         Returns:
-            A new buffer in the requested backend, or ``self`` if the backend and the device already match.
+            A data buffer in the requested backend, or ``self`` if the backend and the device already match.
 
         """
         raise NotImplementedError
@@ -95,15 +81,15 @@ class DataBuffer(MushroomObject):
         Walk back from each anchor along its episode.
 
         Args:
-            anchors (Array): the starting row of each walk;
+            anchors (Array): the storage position each walk starts from;
             n_hops (int): the number of steps to walk;
-            last (None): the flags of the final row of every stored segment; by default the ones of this dataset. The
-                walk runs on their backend and device.
+            last (None): the flags of the final storage position of every stored segment; by default the ones of this
+                data buffer. The walk runs on their backend and device.
 
         Returns:
-            The ``(positions, valid)`` arrays of shape ``(len(anchors), n_hops + 1)``: column ``k`` holds the row
-            reached after ``k`` steps, column 0 the anchor, and whether that step is stored. A missing step holds the
-            last row reached.
+            The ``(positions, valid)`` arrays of shape ``(len(anchors), n_hops + 1)``: column ``k`` holds the storage
+            position reached after ``k`` steps, column 0 the anchor, and whether that step is stored. A missing step
+            holds the last storage position reached.
 
         """
         return self._layout.walk_back(self._walk_last() if last is None else last, anchors, n_hops)
@@ -113,9 +99,9 @@ class DataBuffer(MushroomObject):
         Walk forward from each anchor along its episode.
 
         Args:
-            anchors (Array): the starting row of each walk;
+            anchors (Array): the storage position each walk starts from;
             n_hops (int): the number of steps to walk;
-            last (None): the flags of the final row of every stored segment, as in :meth:`walk_back`.
+            last (None): the flags of the final storage position of every stored segment, as in :meth:`walk_back`.
 
         Returns:
             The ``(positions, valid)`` arrays, as in :meth:`walk_back`.
@@ -156,13 +142,14 @@ class DataBuffer(MushroomObject):
         return self._agent_data.column(self._PolicyField.POLICY_NEXT_STATE)
 
     @property
-    def n_steps(self):
+    def size(self):
         """
         Returns:
-            The number of steps stored in the buffer.
+            The number of storage positions in use: one per stored row for a single environment, one per environment
+            of each stored row for parallel environments, the positions holding no step included.
 
         """
-        raise NotImplementedError
+        return self._layout.size
 
     @property
     def backend(self):
@@ -175,7 +162,7 @@ class DataBuffer(MushroomObject):
     @property
     def is_circular(self):
         """
-        Whether the dataset is a circular buffer.
+        Whether the data buffer is a circular buffer.
 
         """
         return False
@@ -183,7 +170,8 @@ class DataBuffer(MushroomObject):
     @property
     def is_vectorized(self):
         """
-        Whether the dataset holds the steps of parallel environments on a grid, with a mask of the active steps.
+        Whether the data buffer is a dataset holding the steps of parallel environments on a grid, with a mask of the
+        active steps.
 
         """
         return False
@@ -207,6 +195,11 @@ class DataBuffer(MushroomObject):
         self._data.append(*step[:len(self._Field)])
         if self._agent_data is not None:
             self._agent_data.append(*step[len(self._Field):])
+
+    def _clear_rows(self):
+        self._data.clear()
+        if self._agent_data is not None:
+            self._agent_data.clear()
 
     def _convert(self, *arrays, to='numpy', backend=None, device=None):
         backend = backend if backend is not None else self._dataset_info.env_backend

@@ -12,7 +12,7 @@ from helper.utils import TestUtils as tu
 
 from mushroom_rl.core import Batch, Core
 from mushroom_rl.core.asymmetric_history_manager import AsymmetricHistoryManager
-from mushroom_rl.core.databuffer_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.algorithms.actor_critic.deep_actor_critic import PPO_BPTT, RudinPPO
 from mushroom_rl.environments import InvertedPendulum, LQR
@@ -33,7 +33,7 @@ def learn(alg, policy, alg_params, mdp, n_steps=50, asymmetric=None, n_steps_per
 def make_bptt_setup(use_prev_action=False, rnn_type='gru', num_hidden_layers=1, action_history_length=1,
                     input_shape=(2,)):
     n_features, n_hidden = 4, 4
-    dim_env_state, dim_action = 2, 1  # InvertedPendulum
+    dim_env_state, dim_action = 2, 1
     window_shape = (dim_action,) if action_history_length == 1 else (action_history_length, dim_action)
 
     policy = RecurrentGaussianTorchPolicy(
@@ -95,7 +95,7 @@ def make_rudin_setup(desired_kl=0.01, input_shape=(2,)):
 
 
 def make_rudin_history_setup(history_length):
-    dim_env_state, dim_action = 2, 1  # InvertedPendulum
+    dim_env_state, dim_action = 2, 1
     window_shape = (history_length, dim_env_state)
 
     policy = GaussianTorchPolicy(
@@ -124,7 +124,7 @@ def make_rudin_history_setup(history_length):
 
 
 def make_rudin_action_history_setup(action_history_length):
-    dim_env_state, dim_action = 2, 1  # InvertedPendulum
+    dim_env_state, dim_action = 2, 1
     action_history_shape = (dim_action,)
 
     policy = GaussianTorchPolicy(
@@ -335,9 +335,9 @@ def test_PPO_BPTT_grid(device):
     torch.manual_seed(1)
     policy, alg_params = make_bptt_setup(use_prev_action=True, action_history_length=2)
     agent = PPO_BPTT(LQR.generate(s_dim=2, a_dim=1, horizon=50).info, policy, truncation_length=3, **alg_params)
-    info = DatasetInfo(env_backend='torch', agent_backend='torch', env_device=device, agent_device=device,
-                       horizon=50, gamma=.9, state_shape=(2,), state_dtype=torch.float32, action_shape=(1,),
-                       action_dtype=torch.float32, policy_state_shape=policy.policy_state_shape, n_envs=3)
+    info = DataBufferInfo(env_backend='torch', agent_backend='torch', env_device=device, agent_device=device,
+                          horizon=50, gamma=.9, state_shape=(2,), state_dtype=torch.float32, action_shape=(1,),
+                          action_dtype=torch.float32, policy_state_shape=policy.policy_state_shape, n_envs=3)
     grid = VectorizedDataset(info, n_steps=30)
     mask = torch.tensor([[0, 1, 1], [1, 1, 1], [1, 0, 1], [1, 1, 1], [1, 1, 0], [1, 1, 1], [1, 0, 1]], dtype=torch.bool)
     last = torch.tensor([[0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], [0, 0, 0]], dtype=torch.bool)

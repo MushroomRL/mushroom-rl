@@ -7,15 +7,15 @@ from helper.cases import backend_devices
 from helper.dummies import DummyAgent, ZeroPolicy
 
 from mushroom_rl.core import Core, MDPInfo, StreamDataset, VectorizedEnvironment
-from mushroom_rl.core.databuffer_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 
 
 def make_info():
-    return DatasetInfo(env_backend='numpy', agent_backend='torch', env_device=None, agent_device=None,
-                       horizon=10, gamma=0.9, state_shape=(2,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=(1,), n_envs=2)
+    return DataBufferInfo(env_backend='numpy', agent_backend='torch', env_device=None, agent_device=None,
+                          horizon=10, gamma=0.9, state_shape=(2,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=(1,), n_envs=2)
 
 
 class StaggeredVecEnv(VectorizedEnvironment):
@@ -90,7 +90,7 @@ def test_flatten():
     shared.consume(3)
     append_steps(extended, 1)
 
-    assert sliced.n_steps == int(sliced.mask.sum()) == 1
+    assert sliced.n_steps == int(sliced.mask.sum()) == 1 and sliced.size == 4
     assert extended.n_steps == int(extended.mask.sum()) == 6 and len(extended) == 3
 
     hand_built = VectorizedDataset(make_info(), n_steps=10)
@@ -108,9 +108,9 @@ def test_flatten():
     assert flat.policy_state.shape == (6, 1)
     assert flat.is_stateful
 
-    info = DatasetInfo(env_backend='list', agent_backend='list', env_device=None, agent_device=None, horizon=10,
-                       gamma=0.9, state_shape=(2,), state_dtype=np.float64, action_shape=(1,),
-                       action_dtype=np.float64, policy_state_shape=None, n_envs=2)
+    info = DataBufferInfo(env_backend='list', agent_backend='list', env_device=None, agent_device=None, horizon=10,
+                          gamma=0.9, state_shape=(2,), state_dtype=np.float64, action_shape=(1,),
+                          action_dtype=np.float64, policy_state_shape=None, n_envs=2)
 
     assert VectorizedDataset(info, n_steps=10).capacity is None
 
@@ -205,9 +205,9 @@ def test_clear_leftovers():
 @pytest.mark.parametrize('episode_ends, lasts',
                          [(set(), [False] * 9), ({(1, 0), (0, 2)}, [False, True] + [False] * 4 + [True, False, False])])
 def test_flatten_lasts(episode_ends, lasts):
-    info = DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
-                       horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=3)
+    info = DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
+                          horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=3)
     dataset = VectorizedDataset(info, n_steps=12)
 
     active_steps = [4, 2, 3]
@@ -225,9 +225,9 @@ def test_flatten_lasts(episode_ends, lasts):
 
 
 def make_infinite_horizon_info():
-    return DatasetInfo(env_backend='list', agent_backend='numpy', env_device=None, agent_device=None,
-                       horizon=np.inf, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=(1,), n_envs=2)
+    return DataBufferInfo(env_backend='list', agent_backend='numpy', env_device=None, agent_device=None,
+                          horizon=np.inf, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=(1,), n_envs=2)
 
 
 def append_stateful_steps(dataset, n_steps):

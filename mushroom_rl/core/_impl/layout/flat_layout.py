@@ -205,6 +205,14 @@ class FlatLayout(EpisodeLayout):
         return self._backend.zeros(0, dtype=int, device=self._device)
 
     @property
+    def size(self):
+        """
+        The number of positions of the stored rows, one per row.
+
+        """
+        return len(self)
+
+    @property
     def first(self):
         """
         The boundary code of the first row appended to an empty layout.

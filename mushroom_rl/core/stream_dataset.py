@@ -14,7 +14,7 @@ class StreamDataset(Dataset):
 
     """
     def __add__(self, other):
-        assert not other.is_circular, "Cannot join a circular dataset."
+        assert not other.is_circular, "Cannot join a circular buffer."
         if len(other) == 0:
             return self.copy()
         if len(self) == 0:
@@ -38,7 +38,7 @@ class StreamDataset(Dataset):
         self._extras.append_step(info)
 
     def append_batch(self, other):
-        assert not other.is_circular, "Cannot append a circular dataset."
+        assert not other.is_circular, "Cannot append a circular buffer."
         n = len(self)
         self._layout, stitched = self._layout.append_batch(other._layout, self.last)
         self._history_state = self._history_state.concatenate(other._history_state, n, stitched)

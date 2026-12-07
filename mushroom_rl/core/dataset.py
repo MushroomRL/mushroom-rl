@@ -2,8 +2,8 @@ import numpy as np
 import torch
 
 from mushroom_rl.core.array_backend import ArrayBackend
-from mushroom_rl.core.data_buffer import DataBuffer
-from mushroom_rl.core.databuffer_info import DatasetInfo
+from mushroom_rl.core.databuffer import DataBuffer
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.extra_info import ExtraInfo
 
 from ._impl.containers import Container
@@ -40,7 +40,7 @@ class Dataset(DataBuffer):
         containers (the list backend grows on demand instead).
 
         Args:
-            dataset_info (DatasetInfo): the static information used to build the dataset;
+            dataset_info (DataBufferInfo): the static information used to build the dataset;
             n_steps (int, None): number of steps the dataset is allocated for;
             n_episodes (int, None): number of episodes the dataset is allocated for;
             core_counts_episodes (bool, False): whether the collecting core counts episodes, which needs a
@@ -70,7 +70,7 @@ class Dataset(DataBuffer):
         raise NotImplementedError
 
     def __iadd__(self, other):
-        assert not other.is_circular, "Cannot join a circular dataset."
+        assert not other.is_circular, "Cannot join a circular buffer."
         if len(other) == 0:
             return self
         if len(self) == 0:
@@ -98,7 +98,7 @@ class Dataset(DataBuffer):
             other (Dataset): dataset whose transitions will be appended.
 
         Raises:
-            AssertionError: if ``other`` is a circular dataset.
+            AssertionError: if ``other`` is a circular buffer.
 
         """
         raise NotImplementedError
@@ -139,6 +139,17 @@ class Dataset(DataBuffer):
 
         """
         self._extras.append_theta(theta)
+
+    def clear(self, history_context=None):
+        """
+        Clear the dataset.
+
+        Args:
+            history_context (HistoryContext, None): the history stream content around the most recent step; when the
+                next row continues the cleared ones, its window is rebuilt from it.
+
+        """
+        raise NotImplementedError
 
     def get_info(self, field, index=None):
         if index is None:
@@ -317,7 +328,7 @@ class Dataset(DataBuffer):
             The empty dataset.
 
         """
-        dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info).flat()
+        dataset_info = cls._create_info(mdp_info, agent_info).flat()
 
         return cls(dataset_info, n_steps, n_episodes, core_counts_episodes)
 
@@ -327,7 +338,7 @@ class Dataset(DataBuffer):
         Creates an empty instance of the Dataset and populates essential data structures
 
         Args:
-            dataset_info (DatasetInfo, None): the static information of the new instance.
+            dataset_info (DataBufferInfo, None): the static information of the new instance.
 
         Returns:
             A new empty instance of the dataset.
@@ -445,6 +456,16 @@ class Dataset(DataBuffer):
         raise NotImplementedError
 
     @property
+    def n_steps(self):
+        """
+        Returns:
+            The number of steps stored in the dataset, the positions holding no step excluded: equal to :attr:`size`
+            for a single environment, at most :attr:`size` for parallel environments.
+
+        """
+        raise NotImplementedError
+
+    @property
     def undiscounted_return(self):
         return self.compute_J()
 
@@ -535,9 +556,7 @@ class Dataset(DataBuffer):
 
     def _clear_rows(self):
         self._extras.clear()
-        self._data.clear()
-        if self._agent_data is not None:
-            self._agent_data.clear()
+        super()._clear_rows()
 
     def _add_all_save_attr(self):
         super()._add_all_save_attr()
@@ -583,10 +602,24 @@ class Dataset(DataBuffer):
         action_dtype = cls._infer_dtype(actions)
         policy_state_shape = None if policy_state is None else cls._infer_shape(policy_state)
 
-        dataset._dataset_info = DatasetInfo(backend, policy_backend, device, agent_device, horizon, gamma,
-                                            state_shape, state_dtype, action_shape, action_dtype, policy_state_shape)
+        dataset._dataset_info = DataBufferInfo(backend, policy_backend, device, agent_device, horizon, gamma,
+                                               state_shape, state_dtype, action_shape, action_dtype, policy_state_shape)
 
         return dataset
+
+    @staticmethod
+    def _create_info(mdp_info, agent_info):
+        env_backend_name = mdp_info.backend_name
+        if not np.isfinite(mdp_info.horizon):
+            assert env_backend_name != 'torch', "Infinite-horizon collection is not supported for the torch backend."
+            assert agent_info.policy_state_shape is None or agent_info.backend_name != 'torch', \
+                "Infinite-horizon collection is not supported for a stateful torch agent."
+            env_backend_name = 'list'
+
+        return DataBufferInfo(env_backend_name, agent_info.backend_name, mdp_info.device, agent_info.device,
+                              mdp_info.horizon, mdp_info.gamma, mdp_info.observation_space.shape,
+                              mdp_info.observation_space.data_type, mdp_info.action_space.shape,
+                              mdp_info.action_space.data_type, agent_info.policy_state_shape, n_envs=mdp_info.n_envs)
 
     @staticmethod
     def _infer_shape(data):

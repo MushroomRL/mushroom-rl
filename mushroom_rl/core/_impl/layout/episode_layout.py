@@ -63,6 +63,15 @@ class EpisodeLayout(MushroomBackendObject):
         exists = (raw[:, 1:] < size) & ~(last[backend.clip(raw[:, :-1], 0, size - 1)] > 0)
         return EpisodeLayout._straight_walk(anchors, exists, 1, None)
 
+    @property
+    def size(self):
+        """
+        Returns:
+            The number of positions of the stored rows, one per environment of each row.
+
+        """
+        raise NotImplementedError
+
     @staticmethod
     def _straight_walk(anchors, exists, direction, modulo):
         # a walk moving one row per step: ``exists[:, k - 1]`` tells whether step ``k`` is possible from step ``k - 1``

@@ -64,11 +64,11 @@ class SequenceReplayMemory(ReplayMemory):
             active.
 
         """
-        assert self._dataset is not None and self._history_manager is not None, \
+        assert self._buffer is not None and self._history_manager is not None, \
             "The replay memory must be bound to an agent first."
-        backend = self._dataset.backend
+        backend = self._buffer.backend
 
-        ds = self._dataset
+        buf = self._buffer
         size = self.size
 
         r = backend.zeros(n_samples, device=self._agent_info.device)
@@ -80,17 +80,17 @@ class SequenceReplayMemory(ReplayMemory):
                                 device='cpu' if self._agent_info.backend_name == 'torch' else None)
 
         stored = backend.arange(0, size, device=self._agent_info.device)
-        cut = ds.history_cut(stored, self._history_manager.max_reach) | ~ds.stored(stored)
+        cut = buf.history_cut(stored, self._history_manager.max_reach) | ~buf.is_valid_position(stored)
         candidates = stored[~cut]
         anchors = candidates[backend.randint(0, len(candidates), (n_samples,), device=self._agent_info.device)]
 
-        hops, valid = ds.walk_back(anchors, self._truncation_length - 1)
+        hops, valid = buf.walk_back(anchors, self._truncation_length - 1)
         counts = (valid & ~cut[hops]).sum(1)
         samples = backend.arange(0, n_samples, device=self._agent_info.device)
         steps = counts[:, None] - 1 - backend.arange(0, self._truncation_length, device=self._agent_info.device)
         positions = hops[samples[:, None], backend.clip(steps, 0, self._truncation_length - 1)]
 
-        sequences = self._history_manager.parse_history(ds, anchor_idxs=positions.reshape(-1), get_policy_state=True)
+        sequences = self._history_manager.parse_history(buf, anchor_idxs=positions.reshape(-1), get_policy_state=True)
 
         s, ss, *critic = [self._pad_sequences(array, steps) for array in sequences.state_arrays]
         a, *history = [self._pad_sequences(array, steps) for array in sequences.action_arrays]

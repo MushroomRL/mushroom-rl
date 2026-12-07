@@ -313,8 +313,9 @@ class HistoryManager(MushroomBackendObject):
         active.
 
         Args:
-            dataset (Dataset): the dataset to parse;
-            anchor_idxs (None): the rows to parse, buffer positions for a circular dataset; by default every row;
+            dataset (DataBuffer): the data buffer to parse;
+            anchor_idxs (None): the rows to parse, or the buffer positions when ``dataset`` is a circular buffer; by
+                default all of them;
             to (str, None): the backend of the returned arrays; by default the agent backend;
             get_policy_state (bool, False): whether the batch also holds the policy state and policy next state of
                 each row.
@@ -384,10 +385,11 @@ class HistoryManager(MushroomBackendObject):
         endpoint. Transitions whose return crosses a truncation or runs past the newest stored step are dropped.
 
         Args:
-            dataset (Dataset): the dataset to parse;
+            dataset (DataBuffer): the data buffer to parse;
             gamma (float, 1.): the discount factor;
             n_steps_return (int, 1): the number of steps of the return;
-            anchor_idxs (None): the rows to parse, buffer positions for a circular dataset; by default every row;
+            anchor_idxs (None): the rows to parse, or the buffer positions when ``dataset`` is a circular buffer; by
+                default all of them;
             to (str, None): the backend of the returned arrays; by default the agent backend;
             get_policy_state (bool, False): whether the batch also holds the policy state of the first step and the
                 policy next state of the endpoint of each transition.
@@ -465,8 +467,8 @@ class HistoryManager(MushroomBackendObject):
             backend (ArrayBackend, None): the array backend; by default the agent backend;
             attachment (HistoryState, None): the stream entries preceding the segments that continue rows stored
                 elsewhere; ignored with ``anchor_idxs``;
-            dataset (Dataset, None): the dataset whose episodes the windows follow with ``anchor_idxs``; by default the
-                rows are one stream delimited by ``last``.
+            dataset (DataBuffer, None): the data buffer whose episodes the windows follow with ``anchor_idxs``; by
+                default the rows are one stream delimited by ``last``.
 
         Returns:
             The windows, of shape ``(n_samples, length, *entry_shape)``, oldest entry first, squeezed along ``length``
@@ -500,8 +502,8 @@ class HistoryManager(MushroomBackendObject):
             gamma (float, 1.): the discount factor;
             n_steps_return (int, 1): the number of steps of the return;
             backend (ArrayBackend, None): the array backend; by default the agent backend;
-            dataset (Dataset, None): the dataset whose episodes the return follows with ``anchor_idxs``; by default the
-                rows are one stream delimited by ``last``.
+            dataset (DataBuffer, None): the data buffer whose episodes the return follows with ``anchor_idxs``; by
+                default the rows are one stream delimited by ``last``.
 
         Returns:
             The tuple ``(reward, anchor, endpoint)`` of the kept transitions.
@@ -551,7 +553,8 @@ class HistoryManager(MushroomBackendObject):
             anchor_idxs (None): the row of each transition; by default every row;
             n_steps_return (int, 1): the number of steps of the return;
             backend (ArrayBackend, None): the array backend; by default the agent backend;
-            dataset (Dataset, None): the dataset whose episodes the return follows, as in :meth:`build_nstep_return`.
+            dataset (DataBuffer, None): the data buffer whose episodes the return follows, as in
+                :meth:`build_nstep_return`.
 
         Returns:
             For each transition, whether its n-step return is well-defined, as kept by :meth:`build_nstep_return`.

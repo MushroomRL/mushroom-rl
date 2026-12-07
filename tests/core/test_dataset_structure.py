@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from mushroom_rl.core import Dataset, MDPInfo, AgentInfo
-from mushroom_rl.core.databuffer_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.core.history_manager import HistoryManager
 from mushroom_rl.core.spaces import Box
@@ -19,15 +19,15 @@ def make_dataset(lasts, backend='numpy'):
 
 
 def make_sequential_info():
-    return DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
-                       horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=None)
+    return DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
+                          horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=None)
 
 
 def make_grid_info(n_envs):
-    return DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
-                       horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=n_envs)
+    return DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
+                          horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=n_envs)
 
 
 def append_rows(dataset, lasts):
@@ -146,9 +146,9 @@ def test_leftover_row():
 
 
 def test_list_flat_block():
-    info = DatasetInfo(env_backend='list', agent_backend='numpy', env_device=None, agent_device=None,
-                       horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=2)
+    info = DataBufferInfo(env_backend='list', agent_backend='numpy', env_device=None, agent_device=None,
+                          horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=2)
     dataset = VectorizedDataset(info, n_steps=12)
     fill_grid(dataset, active_steps=[2, 2], episode_ends={(1, 0)})
 

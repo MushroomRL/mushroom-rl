@@ -1,5 +1,5 @@
-from mushroom_rl.core import DatasetInfo, MushroomObject
-from mushroom_rl.core.circular_buffer import CircularDataset
+from mushroom_rl.core import MushroomObject
+from mushroom_rl.core.circular_buffer import CircularBuffer
 
 
 class ReplayMemory(MushroomObject):
@@ -29,7 +29,7 @@ class ReplayMemory(MushroomObject):
         self._agent_info = None
         self._history_manager = None
         self._n_steps_return = None
-        self._dataset = None
+        self._buffer = None
 
         self._add_save_attr(
             _initial_size='primitive',
@@ -39,7 +39,7 @@ class ReplayMemory(MushroomObject):
             _agent_info='none',
             _history_manager='none',
             _n_steps_return='none',
-            _dataset='mushroom!',
+            _buffer='mushroom!',
         )
 
     def bind(self, mdp_info, agent_info, history_manager, n_steps_return=1):
@@ -67,7 +67,7 @@ class ReplayMemory(MushroomObject):
         self._history_manager = history_manager
         self._n_steps_return = n_steps_return
 
-        if self._dataset is None:
+        if self._buffer is None:
             self.reset()
 
     def add(self, dataset):
@@ -78,12 +78,12 @@ class ReplayMemory(MushroomObject):
             dataset (Dataset): dataset class elements to add to the replay memory.
 
         """
-        assert self._dataset is not None and self._history_manager is not None, \
+        assert self._buffer is not None and self._history_manager is not None, \
             "The replay memory must be bound to an agent first."
-        assert not self._dataset.is_stateful or dataset.is_stateful, \
+        assert not self._buffer.is_stateful or dataset.is_stateful, \
             "The replay memory is configured to store the policy state, but the dataset does not provide it."
 
-        self._dataset.append_replay_batch(dataset)
+        self._buffer.append(dataset)
 
     def get(self, n_samples):
         """
@@ -96,7 +96,7 @@ class ReplayMemory(MushroomObject):
             The :class:`~mushroom_rl.core.batch.Batch` of the sampled transitions.
 
         """
-        assert self._dataset is not None and self._history_manager is not None, \
+        assert self._buffer is not None and self._history_manager is not None, \
             "The replay memory must be bound to an agent first."
         idxs = self._sample_idxs(n_samples)
         return self._assemble_batch(idxs)
@@ -107,9 +107,8 @@ class ReplayMemory(MushroomObject):
 
         """
         assert self._agent_info is not None, "The replay memory must be bound to an agent first."
-        dataset_info = DatasetInfo.create_replay_memory_info(self._mdp_info, self._agent_info,
-                                                             self._store_policy_state)
-        self._dataset = CircularDataset(dataset_info, self._max_size)
+        self._buffer = CircularBuffer.generate(self._mdp_info, self._agent_info, self._max_size,
+                                               self._store_policy_state)
 
     @property
     def size(self):
@@ -118,8 +117,8 @@ class ReplayMemory(MushroomObject):
             The number of elements contained in the replay memory.
 
         """
-        assert self._dataset is not None, "The replay memory must be bound to an agent first."
-        return self._dataset.size
+        assert self._buffer is not None, "The replay memory must be bound to an agent first."
+        return self._buffer.size
 
     @property
     def initialized(self):
@@ -143,10 +142,10 @@ class ReplayMemory(MushroomObject):
 
         """
         if self._n_steps_return > 1:
-            return self._history_manager.parse_nstep_history(self._dataset, self._mdp_info.gamma, self._n_steps_return,
+            return self._history_manager.parse_nstep_history(self._buffer, self._mdp_info.gamma, self._n_steps_return,
                                                              anchor_idxs=idxs,
                                                              get_policy_state=self._store_policy_state)
-        return self._history_manager.parse_history(self._dataset, anchor_idxs=idxs,
+        return self._history_manager.parse_history(self._buffer, anchor_idxs=idxs,
                                                    get_policy_state=self._store_policy_state)
 
     def _sample_idxs(self, n_samples):
@@ -161,13 +160,13 @@ class ReplayMemory(MushroomObject):
             The sampled buffer indices.
 
         """
-        backend = self._dataset.backend
+        backend = self._buffer.backend
         if self._n_steps_return == 1:
-            idxs = self._dataset.sample(n_samples, device=self._agent_info.device,
-                                        n_hops=self._history_manager.max_reach)
+            idxs = self._buffer.sample(n_samples, device=self._agent_info.device,
+                                       n_hops=self._history_manager.max_reach)
             if idxs is not None:
                 return idxs
-        idxs = backend.arange(0, self._dataset.size, device=self._agent_info.device)
+        idxs = backend.arange(0, self._buffer.size, device=self._agent_info.device)
         valid = idxs[~self._compute_mask(idxs)]
         return valid[backend.randint(0, len(valid), (n_samples,), device=self._agent_info.device)]
 
@@ -185,17 +184,17 @@ class ReplayMemory(MushroomObject):
             The affected buffer positions, or ``None`` when no masking is in use.
 
         """
-        ds = self._dataset
-        if self._history_manager.max_reach == 0 and self._n_steps_return == 1 and ds.stride == 1:
+        buf = self._buffer
+        if self._history_manager.max_reach == 0 and self._n_steps_return == 1 and buf.stride == 1:
             return None
 
-        backend = ds.backend
-        history_reserve = self._history_manager.max_reach * ds.stride if ds.full else 0
-        window_length = n_written + (self._n_steps_return - 1) * ds.stride + history_reserve
-        first = start - (self._n_steps_return - 1) * ds.stride
-        if ds.full:
-            return (first + backend.arange(0, window_length, device=self._agent_info.device)) % ds.max_size
-        return backend.arange(max(first, 0), min(first + window_length, ds.size), device=self._agent_info.device)
+        backend = buf.backend
+        history_reserve = self._history_manager.max_reach * buf.stride if buf.full else 0
+        window_length = n_written + (self._n_steps_return - 1) * buf.stride + history_reserve
+        first = start - (self._n_steps_return - 1) * buf.stride
+        if buf.full:
+            return (first + backend.arange(0, window_length, device=self._agent_info.device)) % buf.max_size
+        return backend.arange(max(first, 0), min(first + window_length, buf.size), device=self._agent_info.device)
 
     def _compute_mask(self, anchor_idxs):
         """
@@ -210,13 +209,13 @@ class ReplayMemory(MushroomObject):
             The boolean mask (True = excluded from sampling) for the given anchors.
 
         """
-        backend = self._dataset.backend
+        backend = self._buffer.backend
         mask = backend.zeros(len(anchor_idxs), dtype=bool, device=self._agent_info.device)
-        ds = self._dataset
+        buf = self._buffer
         if self._n_steps_return > 1:
-            valid = self._history_manager.nstep_valid(ds.absorbing, ds.last, anchor_idxs, self._n_steps_return,
-                                                      dataset=ds)
+            valid = self._history_manager.nstep_valid(buf.absorbing, buf.last, anchor_idxs, self._n_steps_return,
+                                                      dataset=buf)
             mask = mask | ~valid
-        if self._history_manager.max_reach > 0 and ds.full:
-            mask = mask | ((anchor_idxs - ds.write_head) % ds.max_size < self._history_manager.max_reach * ds.stride)
-        return mask | ~ds.stored(anchor_idxs)
+        if self._history_manager.max_reach > 0 and buf.full:
+            mask = mask | ((anchor_idxs - buf.write_head) % buf.max_size < self._history_manager.max_reach * buf.stride)
+        return mask | ~buf.is_valid_position(anchor_idxs)

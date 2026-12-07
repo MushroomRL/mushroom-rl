@@ -8,7 +8,7 @@ from helper.dummies import DummyAgent, ZeroPolicy
 from mushroom_rl.core import AgentInfo, Core, Dataset, MDPInfo, StreamDataset, VectorizedDataset, \
     VectorizedEnvironment
 from mushroom_rl.core.spaces import Box
-from mushroom_rl.core.databuffer_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.extra_info import ExtraInfo
 from mushroom_rl.algorithms.value import SARSA
 from mushroom_rl.environments import GridWorld
@@ -475,9 +475,7 @@ def test_capacity():
 
 
 def test_abstract():
-    mdp_info = MDPInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10, n_envs=2)
-    agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
-    dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info)
+    dataset_info = DataBufferInfo('numpy', 'numpy', None, None, 10, 0.9, (1,), float, (1,), float, None, n_envs=2)
 
     assert type(Dataset(dataset_info, n_steps=4)) is VectorizedDataset
     assert type(Dataset(dataset_info.flat(), n_steps=4)) is StreamDataset
@@ -486,6 +484,7 @@ def test_abstract():
         lambda: Dataset.__add__(None, None),
         lambda: Dataset.append(None, None, None),
         lambda: Dataset.append_batch(None, None),
+        lambda: Dataset.clear(None),
         lambda: Dataset.get_view(None, None),
         lambda: Dataset.flatten(None),
         lambda: Dataset.item(None),
@@ -499,6 +498,7 @@ def test_abstract():
         lambda: Dataset.episodes_length.fget(None),
         lambda: Dataset.n_episodes.fget(None),
         lambda: Dataset.n_absorbing_episodes.fget(None),
+        lambda: Dataset.n_steps.fget(None),
     ]
 
     for call in calls:
@@ -512,7 +512,7 @@ def test_generate():
     dataset = Dataset.generate(mdp_info, agent_info, n_steps=4)
     dataset.append((np.array([1.]), np.zeros(1), 1., np.array([1.5]), False, True), {})
 
-    assert type(dataset) is StreamDataset and len(dataset) == 1
+    assert type(dataset) is StreamDataset and len(dataset) == dataset.size == dataset.n_steps == 1
     assert np.array_equal(dataset.state, np.array([[1.]])) and np.array_equal(dataset.last, np.array([True]))
 
 
@@ -593,9 +593,9 @@ def test_layout():
 
 
 def test_layout_edges():
-    info = DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None, horizon=10,
-                       gamma=0.9, state_shape=(1,), state_dtype=np.float64, action_shape=(1,),
-                       action_dtype=np.float64, policy_state_shape=None)
+    info = DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None, horizon=10,
+                          gamma=0.9, state_shape=(1,), state_dtype=np.float64, action_shape=(1,),
+                          action_dtype=np.float64, policy_state_shape=None)
     coded = make_stream([0, 1], [0, 0]) + make_stream([2, 3], [0, 1])
 
     for empty in (Dataset(info, n_steps=10), coded[0:0]):
@@ -610,6 +610,8 @@ def test_layout_edges():
 
     with pytest.raises(NotImplementedError):
         len(EpisodeLayout('numpy'))
+    with pytest.raises(NotImplementedError):
+        EpisodeLayout('numpy').size
 
     strided = coded[::2]
 
@@ -735,9 +737,9 @@ def test_history_state_masks():
 
 
 def test_integer_index():
-    info = DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None, horizon=10,
-                       gamma=0.9, state_shape=(1,), state_dtype=np.float64, action_shape=(1,),
-                       action_dtype=np.float64, policy_state_shape=None)
+    info = DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None, horizon=10,
+                          gamma=0.9, state_shape=(1,), state_dtype=np.float64, action_shape=(1,),
+                          action_dtype=np.float64, policy_state_shape=None)
     dataset = Dataset(info, n_steps=10)
     for value in (1., 2., 3.):
         dataset.append((np.array([value]), np.zeros(1), value, np.array([value]), False, value == 3.), {})

@@ -6,7 +6,7 @@ import torch
 
 from helper.cases import devices
 
-from mushroom_rl.core import Agent, MushroomObject, MDPInfo, AgentInfo, DatasetInfo
+from mushroom_rl.core import Agent, MushroomObject, MDPInfo, AgentInfo, DataBufferInfo
 from mushroom_rl.core.array_backend import NumpyBackend, TorchBackend
 from mushroom_rl.core.mushroom_backend_object import MushroomBackendObject
 from mushroom_rl.core.spaces import Box
@@ -17,9 +17,9 @@ from mushroom_rl.rl_utils.running_stats import RunningStandardization, RunningAv
 
 
 def make_dataset_info(env_backend, agent_backend, env_device=None, agent_device=None):
-    return DatasetInfo(env_backend=env_backend, agent_backend=agent_backend, env_device=env_device,
-                       agent_device=agent_device, horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=None)
+    return DataBufferInfo(env_backend=env_backend, agent_backend=agent_backend, env_device=env_device,
+                          agent_device=agent_device, horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=None)
 
 
 def make_mdp_info(device=None):

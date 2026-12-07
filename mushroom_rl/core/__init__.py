@@ -8,11 +8,11 @@ from .multiprocess_environment import MultiprocessEnvironment
 from .agent import Agent, AgentInfo, HasNextAction
 from .core import Core
 from .batch import Batch, PrioritizedBatch, SequenceBatch
-from .data_buffer import DataBuffer
+from .databuffer import DataBuffer
 from .dataset import Dataset
 from .stream_dataset import StreamDataset
 from .vectorized_dataset import VectorizedDataset
-from .databuffer_info import DatasetInfo
+from .databuffer_info import DataBufferInfo
 from .extra_info import ExtraInfo
 from .info_batch import InfoBatch
 from .logger import Logger
@@ -29,6 +29,6 @@ __all__ = [
     'Core',
     'Batch', 'PrioritizedBatch', 'SequenceBatch',
     'DataBuffer', 'Dataset', 'StreamDataset', 'VectorizedDataset',
-    'DatasetInfo', 'ExtraInfo', 'InfoBatch',
+    'DataBufferInfo', 'ExtraInfo', 'InfoBatch',
     'Logger',
 ]

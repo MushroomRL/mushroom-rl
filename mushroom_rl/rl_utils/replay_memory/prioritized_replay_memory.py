@@ -50,18 +50,18 @@ class PrioritizedReplayMemory(ReplayMemory):
                 its priority is corrected from its temporal-difference error.
 
         """
-        assert self._dataset is not None and self._history_manager is not None, \
+        assert self._buffer is not None and self._history_manager is not None, \
             "The replay memory must be bound to an agent first."
-        assert not self._dataset.is_stateful or dataset.is_stateful, \
+        assert not self._buffer.is_stateful or dataset.is_stateful, \
             "The replay memory is configured to store the policy state, but the dataset does not provide it."
 
         if len(dataset) > 0:
             max_priority = self.max_priority
-            positions, written, start = self._dataset.append_replay_batch(dataset)
+            positions, written, start = self._buffer.append(dataset)
             if p is None:
-                p = max_priority * self._dataset.backend.ones(len(positions), device=self._agent_info.device)
+                p = max_priority * self._buffer.backend.ones(len(positions), device=self._agent_info.device)
             if written is not None:
-                p = self._dataset.backend.where(written, p, self._sampler.priorities(positions))
+                p = self._buffer.backend.where(written, p, self._sampler.priorities(positions))
             self._sampler.update(positions, p)
             self._sync_sampler_mask(self._affected_window(start, len(positions)))
 
@@ -77,7 +77,7 @@ class PrioritizedReplayMemory(ReplayMemory):
             positions and importance sampling weights.
 
         """
-        assert self._dataset is not None and self._history_manager is not None, \
+        assert self._buffer is not None and self._history_manager is not None, \
             "The replay memory must be bound to an agent first."
         total_priority = self._sampler.total_priority
         idxs, priorities = self._sampler.sample(n_samples)
@@ -103,7 +103,7 @@ class PrioritizedReplayMemory(ReplayMemory):
             idxs (Array): buffer positions of the transitions, as returned by :meth:`get`.
 
         """
-        assert self._dataset is not None, "The replay memory must be bound to an agent first."
+        assert self._buffer is not None, "The replay memory must be bound to an agent first."
         self._sampler.update(idxs, self._get_priority(errors))
 
     @property

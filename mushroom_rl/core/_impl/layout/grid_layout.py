@@ -349,6 +349,15 @@ class GridLayout(EpisodeLayout):
         return layout
 
     @property
+    def size(self):
+        """
+        Returns:
+            The number of cells of the stored rows, one per environment of each row.
+
+        """
+        return len(self) * self._n_envs
+
+    @property
     def coded(self):
         """
         Returns:
