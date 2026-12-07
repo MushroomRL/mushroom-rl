@@ -1,8 +1,9 @@
 from mushroom_rl.core.dataset import Dataset
 from mushroom_rl.core.databuffer_info import DatasetInfo
+from mushroom_rl.core.stream_dataset import StreamDataset
 
 
-class CircularDataset(Dataset):
+class CircularDataset(StreamDataset):
     """
     Class for a dataset stored in a circular buffer of fixed capacity, whose new rows overwrite the oldest ones once
     it is full. No extra info is stored.

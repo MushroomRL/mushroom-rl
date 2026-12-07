@@ -1,23 +1,19 @@
 import numpy as np
-
-from enum import IntEnum
-
 import torch
 
-from mushroom_rl.core.mushroom_object import MushroomObject
 from mushroom_rl.core.array_backend import ArrayBackend
-from mushroom_rl.core.batch import Batch
+from mushroom_rl.core.data_buffer import DataBuffer
 from mushroom_rl.core.databuffer_info import DatasetInfo
 from mushroom_rl.core.extra_info import ExtraInfo
 
 from ._impl.containers import Container
-from ._impl.layout import EpisodeLayout, StreamLayout
+from ._impl.layout import StreamLayout
 from ._impl.history_state import HistoryState
 
 from mushroom_rl.utils.episodes import split_episodes
 
 
-class Dataset(MushroomObject):
+class Dataset(DataBuffer):
     """
     Collection of the transitions gathered while an agent interacts with an environment. The data is split into
     two backend-aware groups:
@@ -31,17 +27,12 @@ class Dataset(MushroomObject):
     the transitions.
 
     """
-    class _Field(IntEnum):
-        STATE = 0
-        ACTION = 1
-        REWARD = 2
-        NEXT_STATE = 3
-        ABSORBING = 4
-        LAST = 5
-
-    class _PolicyField(IntEnum):
-        POLICY_STATE = 0
-        POLICY_NEXT_STATE = 1
+    def __new__(cls, dataset_info=None, *args, **kwargs):
+        if cls is not Dataset:
+            return super().__new__(cls)
+        if dataset_info is not None and dataset_info.n_envs > 1:
+            return super().__new__(VectorizedDataset)
+        return super().__new__(StreamDataset)
 
     def __init__(self, dataset_info, n_steps=None, n_episodes=None, core_counts_episodes=False):
         """
@@ -56,34 +47,13 @@ class Dataset(MushroomObject):
                 slightly larger preallocation.
 
         """
-        assert (n_steps is not None and n_episodes is None) or (n_steps is None and n_episodes is not None)
-
-        self._dataset_info = dataset_info
+        super().__init__(dataset_info, n_steps, n_episodes, core_counts_episodes)
 
         info_n_envs = min(n_episodes, dataset_info.n_envs) if n_episodes else dataset_info.n_envs
         vectorized = dataset_info.n_envs > 1
         self._extras = ExtraInfo(info_n_envs, dataset_info.env_backend_name, dataset_info.env_device,
                                  vectorized=vectorized, theta_backend=dataset_info.agent_backend_name,
                                  theta_device=dataset_info.agent_device)
-
-        n_envs = (min(n_episodes, dataset_info.n_envs) if n_episodes else dataset_info.n_envs) if vectorized else None
-
-        self._base_shape = self._compute_base_shape(dataset_info, n_steps, n_episodes, core_counts_episodes)
-
-        env_shapes, env_dtypes = self._env_specs(dataset_info, self._base_shape)
-        self._data = Container.create(dataset_info.env_backend_name, env_shapes, env_dtypes, dataset_info.env_device,
-                                      n_envs)
-
-        if dataset_info.policy_state_shape is not None:
-            policy_shapes, policy_dtypes = self._policy_specs(dataset_info, self._base_shape)
-            # the policy state lives in the agent backend, but a list (infinite-horizon) env keeps it growable
-            agent_backend_name = 'list' if dataset_info.env_backend_name == 'list' else dataset_info.agent_backend_name
-            self._agent_data = Container.create(agent_backend_name, policy_shapes, policy_dtypes,
-                                                dataset_info.agent_device, n_envs)
-        else:
-            self._agent_data = None
-
-        self._layout = self._create_layout(dataset_info, n_steps, n_envs)
         self._history_state = HistoryState(dataset_info.agent_backend_name, dataset_info.agent_device)
 
         self._add_all_save_attr()
@@ -97,23 +67,7 @@ class Dataset(MushroomObject):
             raise IndexError
 
     def __add__(self, other):
-        assert not other.is_circular, "Cannot join a circular dataset."
-        if len(other) == 0:
-            return self.copy()
-        if len(self) == 0:
-            return other.copy()
-
-        layout, stitched = self._layout.concatenate(other._layout, self.last)
-
-        result = self.create_raw_instance(self._dataset_info)
-
-        result._extras = self._extras + other._extras
-        result._data = self._data + other._data
-        result._agent_data = (self._agent_data + other._agent_data) if self._agent_data is not None else None
-        result._layout = layout
-        result._history_state = self._history_state.concatenate(other._history_state, len(self), stitched)
-
-        return result
+        raise NotImplementedError
 
     def __iadd__(self, other):
         assert not other.is_circular, "Cannot join a circular dataset."
@@ -131,13 +85,8 @@ class Dataset(MushroomObject):
 
         return self
 
-    def __len__(self):
-        return len(self._data)
-
     def append(self, step, info):
-        self._layout.append()
-        self._store_step(step)
-        self._extras.append_step(info)
+        raise NotImplementedError
 
     def append_batch(self, other):
         """
@@ -152,13 +101,7 @@ class Dataset(MushroomObject):
             AssertionError: if ``other`` is a circular dataset.
 
         """
-        assert not other.is_circular, "Cannot append a circular dataset."
-        n = len(self)
-        self._layout, stitched = self._layout.append_batch(other._layout, self.last)
-        self._history_state = self._history_state.concatenate(other._history_state, n, stitched)
-        self._data.append_batch(other._data)
-        if self._agent_data is not None:
-            self._agent_data.append_batch(other._agent_data)
+        raise NotImplementedError
 
     def reserve(self, capacity):
         """
@@ -203,23 +146,6 @@ class Dataset(MushroomObject):
         else:
             return self.info[field][index]
 
-    def clear(self, history_context=None):
-        """
-        Clear the dataset.
-
-        Args:
-            history_context (HistoryContext, None): the history stream content around the most recent step; when the
-                next row continues the cleared ones, its window is rebuilt from it.
-
-        """
-        self._layout.clear(self.last)
-        if history_context is not None and self._layout.first == EpisodeLayout.Boundary.CONTINUING:
-            self._history_state = HistoryState.from_context(self._dataset_info.agent_backend_name,
-                                                            self._dataset_info.agent_device, history_context)
-        else:
-            self._history_state = self._history_state.clear()
-        self._clear_rows()
-
     def get_view(self, index, copy=False):
         """
         Select a subset of the transitions. The selection is a new standalone dataset: it does not continue any
@@ -233,22 +159,18 @@ class Dataset(MushroomObject):
             The dataset of the selected transitions.
 
         """
-        dataset = self._view_rows(index, copy, self._layout.standalone_view(index, self._last_array()))
-        dataset._history_state = HistoryState(self._dataset_info.agent_backend_name, self._dataset_info.agent_device)
-
-        return dataset
+        raise NotImplementedError
 
     def flatten(self):
         """
         Returns:
-            The dataset as a flat :class:`Dataset`: the dataset itself.
+            The dataset as a flat :class:`Dataset`.
 
         """
-        return self
+        raise NotImplementedError
 
     def item(self):
-        assert len(self) == 1
-        return self[0]
+        raise NotImplementedError
 
     def parse(self, to=None, device=None, get_policy_state=False):
         """
@@ -269,13 +191,7 @@ class Dataset(MushroomObject):
             AssertionError: if the policy state is requested from a dataset that does not store it.
 
         """
-        if to is None:
-            to = self._dataset_info.env_backend_name
-        arrays = self._convert(self.state, self.action, self.reward, self.next_state, self.absorbing,
-                               self.last_or_boundary, to=to, device=device)
-        policy_state, next_policy_state = self._parse_policy_state(to, device) if get_policy_state else (None, None)
-
-        return Batch(*arrays, policy_state=policy_state, next_policy_state=next_policy_state)
+        raise NotImplementedError
 
     def parse_policy_state(self, to=None, device=None):
         """
@@ -289,78 +205,7 @@ class Dataset(MushroomObject):
             A tuple containing the policy state and policy next state arrays.
 
         """
-        backend = self._dataset_info.agent_backend
-        if to is None:
-            to = self._dataset_info.agent_backend_name
-        return self._convert(self.policy_state, self.policy_next_state, to=to, backend=backend, device=device)
-
-    def to_backend(self, backend, device=None):
-        """
-        Return this dataset converted to the given backend. The converted dataset may share memory with this one.
-
-        Args:
-            backend (str): target backend (``'numpy'``, ``'torch'``, or ``'list'``);
-            device (str, None): device the converted dataset is placed on, or ``None`` for the default one.
-
-        Returns:
-            A new Dataset in the requested backend, or ``self`` if the backend and the device already match.
-
-        Raises:
-            NotImplementedError: if converting to ``'list'`` a dataset holding policy states or history entries.
-
-        """
-        if self._same_backend(self._dataset_info.env_backend, self._dataset_info.env_device, backend, device) \
-                and self._same_backend(self._dataset_info.agent_backend, self._dataset_info.agent_device,
-                                       backend, device):
-            return self
-        if backend == 'list' and (self.is_stateful or len(self._history_state) > 0):
-            raise NotImplementedError("Converting policy states or history entries to the list backend is not "
-                                      "currently supported.")
-        state, action, reward, next_state, absorbing, last = self._convert(
-            self.state, self.action, self.reward, self.next_state, self.absorbing, self.last, to=backend, device=device)
-        policy_state, policy_next_state = (self._convert(self.policy_state, self.policy_next_state, to=backend,
-                                                         backend=self._dataset_info.agent_backend, device=device)
-                                           if self.is_stateful else (None, None))
-        return Dataset._from_components(state, action, reward, next_state, absorbing, last,
-                                        self._layout.to_backend(backend, device),
-                                        policy_state=policy_state, policy_next_state=policy_next_state,
-                                        extras=self._extras.to_backend(backend, device),
-                                        horizon=self._dataset_info.horizon, gamma=self._dataset_info.gamma,
-                                        backend=backend, policy_backend=backend, device=device, agent_device=device,
-                                        history_state=self._history_state.to_backend(backend, device))
-
-    def walk_back(self, anchors, n_hops, last=None):
-        """
-        Walk back from each anchor along its episode.
-
-        Args:
-            anchors (Array): the starting row of each walk;
-            n_hops (int): the number of steps to walk;
-            last (None): the flags of the final row of every stored segment; by default the ones of this dataset. The
-                walk runs on their backend and device.
-
-        Returns:
-            The ``(positions, valid)`` arrays of shape ``(len(anchors), n_hops + 1)``: column ``k`` holds the row
-            reached after ``k`` steps, column 0 the anchor, and whether that step is stored. A missing step holds the
-            last row reached.
-
-        """
-        return self._layout.walk_back(self._walk_last() if last is None else last, anchors, n_hops)
-
-    def walk_forward(self, anchors, n_hops, last=None):
-        """
-        Walk forward from each anchor along its episode.
-
-        Args:
-            anchors (Array): the starting row of each walk;
-            n_hops (int): the number of steps to walk;
-            last (None): the flags of the final row of every stored segment, as in :meth:`walk_back`.
-
-        Returns:
-            The ``(positions, valid)`` arrays, as in :meth:`walk_back`.
-
-        """
-        return self._layout.walk_forward(self._walk_last() if last is None else last, anchors, n_hops)
+        raise NotImplementedError
 
     def contiguous(self):
         """
@@ -393,22 +238,7 @@ class Dataset(MushroomObject):
             IndexError: if the dataset holds fewer than ``n_episodes`` complete episodes.
 
         """
-        assert n_episodes > 0, 'Number of episodes must be greater than zero.'
-
-        backend = self._dataset_info.env_backend
-        last = self._last_array()
-        ends = self._segment_ends(last) > 0
-        flags = ends * 1
-        segment = backend.cumsum(flags) - flags
-        complete = (last[backend.where(ends)[0]] > 0) * 1
-        n_complete = int(backend.sum(complete))
-        if n_complete < n_episodes:
-            raise IndexError(f"The dataset holds {n_complete} complete episodes, {n_episodes} were requested.")
-        kept = (complete > 0) & (backend.cumsum(complete) <= n_episodes)
-        rows = backend.where(kept[segment])[0]
-        if int(rows[-1]) == len(rows) - 1:
-            return self[:len(rows)]
-        return self._view_episodes(rows)
+        raise NotImplementedError
 
     def select_random_samples(self, n_samples):
         """
@@ -423,14 +253,7 @@ class Dataset(MushroomObject):
             samples.
 
         """
-        assert n_samples >= 0, 'Number of samples must be greater than or equal to zero.'
-
-        if n_samples == 0:
-            idxs = np.array([], dtype=int)
-        else:
-            idxs = np.random.randint(len(self), size=n_samples)
-
-        return self[idxs]
+        raise NotImplementedError
 
     def get_init_states(self):
         """
@@ -440,9 +263,7 @@ class Dataset(MushroomObject):
             An array of initial states of the considered dataset.
 
         """
-        positions, is_episode_start = self._segment_starts(self._last_array())
-        x_0 = [self.state[i] for i in ArrayBackend.convert(positions[is_episode_start], to='list')]
-        return self._dataset_info.env_backend.from_list(x_0, device=self._dataset_info.env_device)
+        raise NotImplementedError
 
     def compute_J(self, gamma=1., skip_incomplete=True):
         """
@@ -457,10 +278,7 @@ class Dataset(MushroomObject):
             The cumulative discounted reward of each episode in the dataset.
 
         """
-        last = self._last_array()
-        reward = self._dataset_info.env_backend.as_array(self.reward, device=self._dataset_info.env_device)
-
-        return self._episode_returns(self._segment_ends(last), reward, last, gamma, skip_incomplete)
+        raise NotImplementedError
 
     def compute_metrics(self, gamma=1.):
         """
@@ -568,48 +386,13 @@ class Dataset(MushroomObject):
                                     device=device, agent_device=agent_device)
 
     @property
-    def state(self):
-        return self._data.column(self._Field.STATE)
-
-    @property
-    def action(self):
-        return self._data.column(self._Field.ACTION)
-
-    @property
-    def reward(self):
-        return self._data.column(self._Field.REWARD)
-
-    @property
-    def next_state(self):
-        return self._data.column(self._Field.NEXT_STATE)
-
-    @property
-    def absorbing(self):
-        return self._data.column(self._Field.ABSORBING)
-
-    @property
-    def last(self):
-        return self._data.column(self._Field.LAST)
-
-    @property
     def last_or_boundary(self):
         """
         The flags marking the final row of every stored segment: every ``last`` plus every row whose successor is not
         stored right after it, and the final row.
 
         """
-        ends = self._segment_ends(self._last_array())
-        if self._dataset_info.env_backend_name == 'list':
-            return list(ends)
-        return ends
-
-    @property
-    def policy_state(self):
-        return self._agent_data.column(self._PolicyField.POLICY_STATE)
-
-    @property
-    def policy_next_state(self):
-        return self._agent_data.column(self._PolicyField.POLICY_NEXT_STATE)
+        raise NotImplementedError
 
     @property
     def info(self):
@@ -651,25 +434,15 @@ class Dataset(MushroomObject):
             An array with the length of each episode in the dataset.
 
         """
-        last = self._last_array()
-        return self._episodes_length(self._segment_ends(last), last)
+        raise NotImplementedError
 
     @property
     def n_episodes(self):
-        return self._data.n_episodes(self._Field.LAST)
+        raise NotImplementedError
 
     @property
     def n_absorbing_episodes(self):
-        return self._data.n_episodes(self._Field.ABSORBING)
-
-    @property
-    def n_steps(self):
-        """
-        Returns:
-            The number of steps stored in the dataset.
-
-        """
-        return len(self)
+        raise NotImplementedError
 
     @property
     def undiscounted_return(self):
@@ -678,30 +451,6 @@ class Dataset(MushroomObject):
     @property
     def discounted_return(self):
         return self.compute_J(self._dataset_info.gamma)
-
-    @property
-    def backend(self):
-        return self._dataset_info.env_backend
-
-    @property
-    def is_stateful(self):
-        return self._agent_data is not None
-
-    @property
-    def is_circular(self):
-        """
-        Whether the dataset is a circular buffer.
-
-        """
-        return False
-
-    @property
-    def is_vectorized(self):
-        """
-        Whether the dataset holds the steps of parallel environments on a grid, with a mask of the active steps.
-
-        """
-        return False
 
     @property
     def capacity(self):
@@ -756,18 +505,6 @@ class Dataset(MushroomObject):
         start = backend.concatenate([backend.zeros(1, dtype=int, device=device), end[:-1] + 1])
         return (end - start + 1)[last[end] > 0]
 
-    def _last_array(self):
-        return self._dataset_info.env_backend.as_array(self.last, device=self._dataset_info.env_device)
-
-    def _absorbing_array(self):
-        return self._dataset_info.env_backend.as_array(self.absorbing, device=self._dataset_info.env_device)
-
-    def _segment_ends(self, last):
-        return self._layout.segment_ends(last)
-
-    def _walk_last(self):
-        return self._segment_ends(self._last_array())
-
     def _glued(self):
         if self._layout.n_joins == 0:
             return self, None
@@ -780,11 +517,6 @@ class Dataset(MushroomObject):
         dataset._layout = layout
         dataset._history_state = self._history_state.drop(glued, len(self)).get_view(order, len(self))
         return dataset, order
-
-    def _create_layout(self, dataset_info, n_steps, n_envs):
-        assert dataset_info.n_envs == 1, "A flat dataset holds one environment: use VectorizedDataset."
-        boundary_shape = self._base_shape if self._base_shape is not None else ()
-        return StreamLayout(dataset_info.env_backend_name, boundary_shape, dataset_info.env_device)
 
     def _segment_starts(self, last):
         return self._layout.segment_starts(last)
@@ -807,43 +539,11 @@ class Dataset(MushroomObject):
         if self._agent_data is not None:
             self._agent_data.clear()
 
-    def _view_episodes(self, rows):
-        dataset = self._view_rows(rows, False, self._layout.episodes_view(rows, self._last_array()))
-        dataset._history_state = HistoryState(self._dataset_info.agent_backend_name, self._dataset_info.agent_device)
-        return dataset
-
-    def _store_step(self, step):
-        self._data.append(*step[:len(self._Field)])
-        if self._agent_data is not None:
-            self._agent_data.append(*step[len(self._Field):])
-
-    def _parse_policy_state(self, to, device):
-        assert self.is_stateful, "The policy state is requested, but the dataset does not store it."
-        return self._convert(self.policy_state, self.policy_next_state, to=to,
-                             backend=self._dataset_info.agent_backend, device=device)
-
-    def _convert(self, *arrays, to='numpy', backend=None, device=None):
-        backend = backend if backend is not None else self._dataset_info.env_backend
-        if to == 'numpy':
-            ArrayBackend.get_array_backend(to).check_device(device)
-            return backend.arrays_to_numpy(*arrays)
-        elif to == 'torch':
-            return backend.arrays_to_torch(*arrays, device=device)
-        elif to == 'list':
-            ArrayBackend.get_array_backend(to).check_device(device)
-            return backend.arrays_to_list(*arrays)
-        else:
-            raise NotImplementedError
-
     def _add_all_save_attr(self):
+        super()._add_all_save_attr()
         self._add_save_attr(
             _extras='mushroom',
-            _data='mushroom',
-            _agent_data='mushroom',
-            _layout='mushroom',
-            _history_state='mushroom',
-            _base_shape='primitive',
-            _dataset_info='mushroom'
+            _history_state='mushroom'
         )
 
     @classmethod
@@ -889,42 +589,6 @@ class Dataset(MushroomObject):
         return dataset
 
     @staticmethod
-    def _compute_base_shape(dataset_info, n_steps, n_episodes, core_counts_episodes):
-        if dataset_info.env_backend_name == 'list':
-            return None
-
-        if n_steps is not None:
-            return (n_steps,)
-        assert np.isfinite(dataset_info.horizon)
-        return (dataset_info.horizon * n_episodes,)
-
-    @staticmethod
-    def _env_specs(dataset_info, base_shape):
-        backend = dataset_info.env_backend
-        base = base_shape if base_shape is not None else ()
-        state_shape = base + dataset_info.state_shape
-        action_shape = base + dataset_info.action_shape
-
-        shapes = [state_shape, action_shape, base, state_shape, base, base]
-        dtypes = [backend.to_backend_dtype(dataset_info.state_dtype),
-                  backend.to_backend_dtype(dataset_info.action_dtype),
-                  backend.to_backend_dtype(float),
-                  backend.to_backend_dtype(dataset_info.state_dtype),
-                  backend.to_backend_dtype(bool),
-                  backend.to_backend_dtype(bool)]
-        return shapes, dtypes
-
-    @staticmethod
-    def _policy_specs(dataset_info, base_shape):
-        backend = dataset_info.agent_backend
-        base = base_shape if base_shape is not None else ()
-        policy_shape = base + dataset_info.policy_state_shape
-
-        shapes = [policy_shape, policy_shape]
-        dtypes = [backend.to_backend_dtype(float), backend.to_backend_dtype(float)]
-        return shapes, dtypes
-
-    @staticmethod
     def _infer_shape(data):
         if hasattr(data, 'shape'):
             return data.shape[1:]
@@ -936,6 +600,6 @@ class Dataset(MushroomObject):
             return data.dtype
         return data[0].dtype if len(data) and hasattr(data[0], 'dtype') else None
 
-    @staticmethod
-    def _same_backend(backend, stored_device, backend_name, device):
-        return backend.get_backend_name() == backend_name and backend.same_device(device, stored_device)
+
+from .stream_dataset import StreamDataset  # noqa: E402
+from .vectorized_dataset import VectorizedDataset  # noqa: E402

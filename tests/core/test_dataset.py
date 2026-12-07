@@ -5,7 +5,8 @@ import torch
 from helper.cases import needs_cuda
 from helper.dummies import DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import AgentInfo, Core, Dataset, MDPInfo, VectorizedEnvironment
+from mushroom_rl.core import AgentInfo, Core, Dataset, MDPInfo, StreamDataset, VectorizedDataset, \
+    VectorizedEnvironment
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.databuffer_info import DatasetInfo
 from mushroom_rl.core.extra_info import ExtraInfo
@@ -473,13 +474,45 @@ def test_capacity():
         info.parse(to='jax')
 
 
+def test_abstract():
+    mdp_info = MDPInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10, n_envs=2)
+    agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
+    dataset_info = DatasetInfo.create_dataset_info(mdp_info, agent_info)
+
+    assert type(Dataset(dataset_info, n_steps=4)) is VectorizedDataset
+    assert type(Dataset(dataset_info.flat(), n_steps=4)) is StreamDataset
+
+    calls = [
+        lambda: Dataset.__add__(None, None),
+        lambda: Dataset.append(None, None, None),
+        lambda: Dataset.append_batch(None, None),
+        lambda: Dataset.get_view(None, None),
+        lambda: Dataset.flatten(None),
+        lambda: Dataset.item(None),
+        lambda: Dataset.parse(None),
+        lambda: Dataset.parse_policy_state(None),
+        lambda: Dataset.select_first_episodes(None, 1),
+        lambda: Dataset.select_random_samples(None, 1),
+        lambda: Dataset.get_init_states(None),
+        lambda: Dataset.compute_J(None),
+        lambda: Dataset.last_or_boundary.fget(None),
+        lambda: Dataset.episodes_length.fget(None),
+        lambda: Dataset.n_episodes.fget(None),
+        lambda: Dataset.n_absorbing_episodes.fget(None),
+    ]
+
+    for call in calls:
+        with pytest.raises(NotImplementedError):
+            call()
+
+
 def test_generate():
     mdp_info = MDPInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10, n_envs=2)
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
     dataset = Dataset.generate(mdp_info, agent_info, n_steps=4)
     dataset.append((np.array([1.]), np.zeros(1), 1., np.array([1.5]), False, True), {})
 
-    assert type(dataset) is Dataset and len(dataset) == 1
+    assert type(dataset) is StreamDataset and len(dataset) == 1
     assert np.array_equal(dataset.state, np.array([[1.]])) and np.array_equal(dataset.last, np.array([True]))
 
 

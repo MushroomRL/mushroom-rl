@@ -6,7 +6,7 @@ from helper.arrays import to_numpy
 from helper.cases import backend_devices
 from helper.dummies import DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import Core, Dataset, MDPInfo, VectorizedEnvironment
+from mushroom_rl.core import Core, MDPInfo, StreamDataset, VectorizedEnvironment
 from mushroom_rl.core.databuffer_info import DatasetInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
@@ -151,7 +151,7 @@ def test_grid_methods():
     assert np.array_equal(first_three.compute_J(), consumed.flatten().select_first_episodes(3).compute_J())
     assert np.array_equal(back[0], np.array([[8, 6, 4, 4]])) and np.array_equal(back[1], [[True, True, True, False]])
     assert np.array_equal(forward[0], np.array([[0, 2, 2]])) and np.array_equal(forward[1], [[True, True, False]])
-    assert type(samples) is Dataset and len(samples) == 7
+    assert type(samples) is StreamDataset and len(samples) == 7
     with pytest.raises(IndexError):
         consumed.select_first_episodes(5)
 

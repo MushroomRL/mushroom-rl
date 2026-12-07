@@ -9,7 +9,13 @@ static information used to build it, and ``VectorizedDataset`` handles data coll
 .. automodule:: mushroom_rl.core.databuffer_info
     :private-members:
 
+.. automodule:: mushroom_rl.core.data_buffer
+    :private-members:
+
 .. automodule:: mushroom_rl.core.dataset
+    :private-members:
+
+.. automodule:: mushroom_rl.core.stream_dataset
     :private-members:
 
 .. automodule:: mushroom_rl.core.circular_buffer
