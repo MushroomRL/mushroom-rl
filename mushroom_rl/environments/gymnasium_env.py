@@ -84,7 +84,7 @@ class Gymnasium(Environment):
         if state is None:
             state, info = self.env.reset(seed=self._seed)
             self._seed = None
-            return np.atleast_1d(state).copy(), info
+            return np.atleast_1d(state).copy(), self._flatten_info(info)
         else:
             _, info = self.env.reset(seed=self._seed)
             self._seed = None
@@ -94,13 +94,13 @@ class Gymnasium(Environment):
                                           f'cannot be reset to a given state.')
             self.env.unwrapped.state = state
 
-            return np.atleast_1d(state).copy(), info
+            return np.atleast_1d(state).copy(), self._flatten_info(info)
 
     def step(self, action):
         action = self._convert_action(action)
         obs, reward, absorbing, _, info = self.env.step(action)  # truncated flag is ignored
 
-        return np.atleast_1d(obs).copy(), reward, absorbing, info
+        return np.atleast_1d(obs).copy(), reward, absorbing, self._flatten_info(info)
 
     def render(self, record=False):
         img = self.env.render()
@@ -142,6 +142,16 @@ class Gymnasium(Environment):
             env._max_episode_steps = horizon
 
         return horizon
+
+    @staticmethod
+    def _flatten_info(info, prefix=''):
+        flat = dict()
+        for key, value in info.items():
+            if isinstance(value, dict):
+                flat.update(Gymnasium._flatten_info(value, f'{prefix}{key}_'))
+            else:
+                flat[f'{prefix}{key}'] = value
+        return flat
 
     @staticmethod
     def _convert_gym_space(space):

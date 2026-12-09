@@ -23,15 +23,13 @@ class FlatLayout(EpisodeLayout):
         self._first = int(self.Boundary.FRESH)
         self._open_heads = None
         self._open_tails = None
-        self._n_joins = 0
 
         serialization = self._backend.get_backend_serialization()
         self._add_save_attr(
             _shape='primitive',
             _first='primitive',
             _open_heads=serialization,
-            _open_tails=serialization,
-            _n_joins='primitive'
+            _open_tails=serialization
         )
 
     def append_batch(self, other, last):
@@ -47,36 +45,70 @@ class FlatLayout(EpisodeLayout):
             first appended row continues the final row.
 
         Raises:
-            ValueError: if ``other`` continues a number of episodes different from the number left open.
+            ValueError: if the two layouts cannot be joined;
+            AssertionError: if ``other`` cannot be appended in place.
 
         """
-        stitched, glued, heads, tails = self._pair(other, last)
-        n_joins = self._n_joins + other._n_joins + int(glued)
-        layout = self._append(other, stitched, glued, last)
-        layout._open_heads, layout._open_tails, layout._n_joins = heads, tails, n_joins
+        stitched, tails, heads = self._pair(other, last)
+        assert heads is None, \
+            "Cannot append in place a dataset whose continuing episodes do not continue the final row."
+        layout = self._append(other, stitched)
+        layout._open_heads, layout._open_tails = self._joined_ends(other)
         return layout, stitched
 
-    def concatenate(self, other, last):
+    def concatenate(self, other, last, other_last):
         """
-        Join this layout and another one, pairing the continuing episodes of ``other`` with the open ones of this
-        layout.
+        Join this layout and another one, pairing in order the continuing episodes of ``other`` with the open ones of
+        this layout. The rows of every continuing episode of ``other`` are moved right after the episode they continue;
+        the other rows keep their order.
+
+        Args:
+            other (FlatLayout): the layout that follows;
+            last: the ``last`` flags of this layout;
+            other_last: the ``last`` flags of ``other``.
+
+        Returns:
+            The joined layout; whether the first row of ``other`` continues the final row; for every row of the joined
+            layout the row it comes from, counting the rows of ``other`` after the ones of this layout, or ``None`` when
+            no row is moved; and the rows, in the same count, that continue an episode of this layout, or ``None`` when
+            no row is moved.
+
+        Raises:
+            ValueError: if the two layouts cannot be joined.
+
+        """
+        stitched, tails, heads = self._pair(other, last)
+        result = self._joined(other, stitched)
+        if heads is None:
+            result._open_heads, result._open_tails = self._joined_ends(other)
+            return result, stitched, None, None
+
+        n = len(self)
+        heads = heads + n
+        result, order = result._interleaved(tails, heads)
+        inverse = self._backend.zeros(len(order), dtype=int, device=self._device)
+        inverse[order] = self._backend.arange(0, len(order), device=self._device)
+        result._open_heads = inverse[self.pending_heads()]
+        result._open_tails = inverse[other.pending_tails(other_last) + n]
+        return result, stitched, order, heads
+
+    def reorders(self, other, last):
+        """
+        Check whether joining another layout reorders the rows.
 
         Args:
             other (FlatLayout): the layout that follows;
             last: the ``last`` flags of this layout.
 
         Returns:
-            The joined layout, and whether the first row of ``other`` continues the final row.
+            Whether a continuing episode of ``other`` does not continue the final row of this layout.
 
         Raises:
-            ValueError: if ``other`` continues a number of episodes different from the number left open.
+            ValueError: if the two layouts cannot be joined.
 
         """
-        stitched, glued, heads, tails = self._pair(other, last)
-        result = self._joined(other, stitched, glued, last)
-        result._open_heads, result._open_tails = heads, tails
-        result._n_joins = self._n_joins + other._n_joins + int(glued)
-        return result, stitched
+        _, _, heads = self._pair(other, last)
+        return heads is not None
 
     def clear(self, last):
         """
@@ -92,7 +124,6 @@ class FlatLayout(EpisodeLayout):
         self._clear_rows()
         self._open_heads = None
         self._open_tails = None
-        self._n_joins = 0
 
     def standalone_view(self, index, last):
         """
@@ -221,14 +252,6 @@ class FlatLayout(EpisodeLayout):
         return self._first
 
     @property
-    def n_joins(self):
-        """
-        The number of joins with episodes to pair across them.
-
-        """
-        return self._n_joins
-
-    @property
     def open_tails(self):
         """
         The rows whose episode the next appended dataset continues, or ``None`` for the default.
@@ -251,7 +274,7 @@ class FlatLayout(EpisodeLayout):
         return (n_rows,) + tuple(self._shape[1:]) if self.backend_name != 'list' else ()
 
     def _copy_state(self, layout):
-        layout._first, layout._n_joins = self._first, self._n_joins
+        layout._first = self._first
         layout._open_heads, layout._open_tails = self._open_heads, self._open_tails
         return layout
 
@@ -262,22 +285,20 @@ class FlatLayout(EpisodeLayout):
         return layout
 
     def _pair(self, other, last):
-        n = len(self)
-        if len(other) == 0:
-            return False, False, self._open_heads, self._open_tails
-        if n == 0:
-            return False, False, other._open_heads, other._open_tails
+        if len(self) == 0 or len(other) == 0:
+            return False, None, None
         heads, tails = other.pending_heads(), self.pending_tails(last)
         if len(heads) > 0 and len(heads) != len(tails):
             raise ValueError(f"Cannot append a dataset continuing {len(heads)} episodes to a dataset ending with "
                              f"{len(tails)} open episodes.")
-        stitched = len(heads) == 1 and bool(heads[0] == 0) and bool(tails[0] == n - 1)
-        glued = not stitched and (len(heads) > 0 or len(tails) > 0)
-        other_tails = None if other._open_tails is None else other._open_tails + n
-        return stitched, glued, self._open_heads, other_tails
+        stitched = len(heads) == 1 and bool(heads[0] == 0) and bool(tails[0] == len(self) - 1)
+        if stitched or len(heads) == 0:
+            return stitched, None, None
+        return False, tails, heads
 
-    def _mark_join(self, boundary, n, stitched, glued):
-        if stitched:
-            boundary.column()[n] = int(self.Boundary.NONE)
-        if glued:
-            boundary.column()[n] = int(boundary.column()[n]) | int(self.Boundary.BLOCK_START)
+    def _joined_ends(self, other):
+        if len(other) == 0:
+            return self._open_heads, self._open_tails
+        if len(self) == 0:
+            return other._open_heads, other._open_tails
+        return self._open_heads, None if other._open_tails is None else other._open_tails + len(self)

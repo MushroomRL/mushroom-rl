@@ -136,7 +136,7 @@ class StreamLayout(FlatLayout):
         """
         return None
 
-    def coded(self):
+    def to_coded_layout(self):
         """
         Build a layout storing the boundary code of every row.
 
@@ -189,23 +189,30 @@ class StreamLayout(FlatLayout):
         layout._head = int(cls.Boundary.CONTINUING if continuing else cls.Boundary.FRESH)
         return layout
 
-    def _append(self, other, stitched, glued, last):
-        if self._follows(other, stitched, glued, last):
+    def _append(self, other, stitched):
+        if isinstance(other, StreamLayout):
             if len(self) == 0:
                 self._head = other._head
             self._n_rows += len(other)
             return self
-        return self.coded()._append(other, stitched, glued, last)
+        return self.to_coded_layout()._append(other, stitched)
 
-    def _joined(self, other, stitched, glued, last):
+    def _joined(self, other, stitched):
         n = len(self)
-        if self._follows(other, stitched, glued, last):
+        if isinstance(other, StreamLayout):
             result = StreamLayout(self.backend_name, self._resized(n + len(other)), self._device)
             result._n_rows = n + len(other)
             result._head = self._head if n > 0 else other._head
             return result
-        return CodedLayout.from_container(self._rows() + other._rows(), self.backend_name,
-                                          self._resized(n + len(other)), self._device)._marked(n, stitched, glued)
+        layout = CodedLayout.from_container(self._rows() + other._rows(), self.backend_name,
+                                            self._resized(n + len(other)), self._device)
+        layout._mark_join(n, stitched)
+        return layout
+
+    def _pair(self, other, last):
+        if isinstance(other, StreamLayout):
+            return len(self) > 0 and len(other) > 0 and other._head == self.Boundary.CONTINUING, None, None
+        return super()._pair(other, last)
 
     def _clear_rows(self):
         self._n_rows = 0
@@ -233,12 +240,3 @@ class StreamLayout(FlatLayout):
         if self._n_rows > 0:
             codes[0] = self._head
         return Container.from_array([codes], device=self._device, backend=self.backend_name)
-
-    def _follows(self, other, stitched, glued, last):
-        # whether the rows of ``other`` can be appended without storing a boundary code: ``other`` stores none either,
-        # and its first row follows the final row here or starts an episode right after one ended
-        if not isinstance(other, StreamLayout) or glued:
-            return False
-        if len(self) == 0 or len(other) == 0 or stitched:
-            return True
-        return other._head == self.Boundary.FRESH and bool(last[-1])

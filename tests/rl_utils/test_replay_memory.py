@@ -1213,6 +1213,30 @@ def test_vectorized(tmpdir):
 
     assert np.array_equal(rm._buffer.last[:6], np.array([False, True, True, False, False, False]))
 
+    rm = ReplayMemory(initial_size=1, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    grid = make_grid(2)
+    fill_grid(grid, [0, 1])
+    rm.add(grid.consume(3))
+    fresh = make_grid(2)
+    fill_grid(fresh, [5])
+    rm.add(fresh.consume())
+
+    assert rm._buffer.sample(5) is None
+    assert set(rm._sample_idxs(200).tolist()) == {0, 1, 2, 4, 5}
+
+    rm = ReplayMemory(initial_size=1, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    grid = make_grid(2)
+    fill_grid(grid, [0, 1, 2])
+    rm.add(grid.consume(3))
+    grid.clear(keep_leftovers=True)
+    rm.add(grid.consume())
+
+    assert rm.size == 6 and rm._buffer._layout.valid[:6].all()
+    assert np.array_equal(rm._buffer.state[:6, 0], np.array([0., 10., 1., 11., 2., 12.]))
+    assert rm._buffer.sample(5) is not None
+
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
     rm = ReplayMemory(initial_size=1, max_size=6)
     rm.bind(mdp_info, agent_info, history_manager)
@@ -1262,6 +1286,14 @@ def test_vectorized(tmpdir):
     agent_info = make_agent_info()
     rm = ReplayMemory(initial_size=1, max_size=20)
     rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    picked = make_grid(2)
+    fill_grid(picked, [0, 1, 2])
+    rm.add(picked[np.array([0, 2])])
+
+    assert np.array_equal(rm._buffer.last[:4], np.array([True, True, False, False]))
+
+    rm = ReplayMemory(initial_size=1, max_size=20)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
     add_fits(rm, [[0, 1], [2]], n_steps=3)
     rm.save(tmpdir / 'vectorized.msh', full_save=True)
     loaded = ReplayMemory.load(tmpdir / 'vectorized.msh')
@@ -1274,14 +1306,20 @@ def test_joined_blocks():
     first, second = vectorized_blocks([0, 1], [2, 3])
 
     joined = first + second
-    glued = joined.contiguous()
 
-    assert first.contiguous() is first
-    assert np.array_equal(joined.state[:, 0], np.array([0., 1., 10., 11., 2., 3., 12., 13.]))
-    assert np.array_equal(glued.state[:, 0], np.array([0., 1., 2., 3., 10., 11., 12., 13.]))
-    assert np.array_equal(glued.reward, np.array([0., 1., 2., 3., 100., 101., 102., 103.]))
-    assert np.array_equal(glued.last_or_boundary, np.array([False, False, False, True, False, False, False, True]))
-    assert glued._layout.open_tails.tolist() == [3, 7]
+    assert np.array_equal(joined.state[:, 0], np.array([0., 1., 2., 3., 10., 11., 12., 13.]))
+    assert np.array_equal(joined.reward, np.array([0., 1., 2., 3., 100., 101., 102., 103.]))
+    assert np.array_equal(joined.last_or_boundary, np.array([False, False, False, True, False, False, False, True]))
+    assert joined._layout.open_tails.tolist() == [3, 7]
+
+    in_place = first.copy()
+    in_place.reserve(16)
+    in_place += second
+
+    assert np.array_equal(in_place.state[:, 0], joined.state[:, 0])
+    assert np.array_equal(in_place.last_or_boundary, joined.last_or_boundary)
+    with pytest.raises(AssertionError):
+        first.copy().append_batch(second)
 
     history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
     rm = ReplayMemory(initial_size=2, max_size=100)
@@ -1305,9 +1343,8 @@ def test_joined_blocks():
     joined = grid.consume(2).copy()
     joined += grid.consume()
 
-    assert len(joined) == 6
-    assert np.array_equal(joined.mask, np.array([[True, True], [False, False], [False, False],
-                                                 [False, False], [True, True], [True, True]]))
+    assert len(joined) == 4
+    assert np.array_equal(joined.mask, np.array([[True, True], [False, False], [True, True], [True, True]]))
 
     mdp_info = make_scalar_mdp_info()
     agent_info = make_agent_info()

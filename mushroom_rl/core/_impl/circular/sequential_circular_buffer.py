@@ -13,11 +13,10 @@ class SequentialCircularBuffer(CircularBuffer):
     def append(self, dataset):
         """
         Write a dataset at the write head, moving it forward. The dataset is converted to the backend and device of the
-        circular buffer, and the episodes of joined datasets are reordered as by :meth:`Dataset.contiguous`. Its step
-        information, episode information and policy parameters are dropped. A dataset starting with a continuing row
-        continues the episode left open by the previous write when it is written right after it; otherwise that episode
-        is closed. A row that does not follow the previous row of the dataset ends the episode of that row. An empty
-        dataset writes nothing and leaves the open episode open.
+        circular buffer. Its step information, episode information and policy parameters are dropped. A dataset
+        starting with a continuing row continues the episode left open by the previous write when it is written right
+        after it; otherwise that episode is closed. A row that does not follow the previous row of the dataset ends the
+        episode of that row. An empty dataset writes nothing and leaves the open episode open.
 
         Args:
             dataset (Dataset): the dataset to write.
@@ -41,7 +40,6 @@ class SequentialCircularBuffer(CircularBuffer):
         if len(dataset) == 0:
             return backend.zeros(0, dtype=int, device=device), None, start
 
-        dataset, order = dataset._glued()
         dataset = dataset.to_backend(self._dataset_info.env_backend_name, device=device)
         n = len(dataset)
 
@@ -56,12 +54,6 @@ class SequentialCircularBuffer(CircularBuffer):
             self.last[positions[:-1]] = self.last[positions[:-1]] | breaks[1:]
             tails = tails[~self.last[positions[tails]]]
         self._layout.set_tails(tails, positions)
-
-        if order is not None:
-            order = ArrayBackend.convert(order, to=self._dataset_info.env_backend_name, device=device)
-            written = positions
-            positions = backend.zeros(n, dtype=int, device=device)
-            positions[order] = written
 
         return positions, None, start
 

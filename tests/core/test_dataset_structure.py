@@ -79,11 +79,8 @@ def test_add_stitching():
     second_block = dataset.copy()
 
     stitched = first_block + second_block
-    unrelated = first_block + first_block.copy()
 
     assert np.array_equal(stitched.parse().last, np.array([False, False, False, False, True]))
-    assert np.array_equal(unrelated.parse().last, np.array([False, False, True, False, False, True]))
-    assert np.array_equal(unrelated.last, np.zeros(6, dtype=bool))
 
 
 def test_clear_after_episode_end():
@@ -176,17 +173,6 @@ def test_continuing_block():
     assert torch.equal(converted.parse().last, torch.tensor([False, True, False, False, True]))
     assert torch.equal(converted.episodes_length, torch.tensor([2, 3]))
 
-    standalone = make_block([False, True, False], 0) + make_block([False, True], 3)
-
-    assert np.array_equal(standalone.parse().last, np.array([False, True, True, False, True]))
-    assert np.array_equal(standalone.last, np.array([False, True, False, False, True]))
-    assert np.array_equal(standalone.episodes_length, np.array([2, 2]))
-    assert np.array_equal(standalone.get_init_states(), np.array([[0.], [2.], [3.]]))
-    assert standalone.n_episodes == 2
-
-    with pytest.raises(ValueError):
-        make_block([False, True], 0) + make_block([False], 2, continuing=True)
-
 
 def test_consume_too_few_steps():
     dataset = VectorizedDataset(make_grid_info(2), n_steps=12)
@@ -212,7 +198,7 @@ def test_join_empty():
 
     assert np.array_equal(with_empty_slice.parse().last, np.array([False, True, False, False, True]))
     assert np.array_equal(with_empty_slice.parse().last, (first + second).parse().last)
-    assert np.array_equal(with_empty_flat.parse().last, np.array([True, True, True, True]))
+    assert np.array_equal(with_empty_flat.parse().last, np.array([False, True, False, True]))
     assert np.array_equal(with_empty_flat.parse().last, (first_flat + second_flat).parse().last)
 
 
@@ -221,16 +207,12 @@ def test_slice_standalone():
     history_manager = make_history_manager(3)
 
     mid_episode = dataset[2:]
-    rejoined = dataset[:2] + dataset[2:]
 
     assert np.array_equal(history_manager.parse_state(mid_episode)[0], np.array([[0.], [0.], [2.]]))
     assert np.array_equal(history_manager.parse_state(dataset[4:])[0], np.array([[0.], [0.], [4.]]))
     assert np.array_equal(mid_episode.parse().last, np.array([False, True, False, True]))
     assert np.array_equal(mid_episode.get_init_states(), np.array([[4.]]))
     assert len(mid_episode.history_state) == 0
-    assert np.array_equal(rejoined.parse().last, np.array([False, True, False, True, False, True]))
-    with pytest.raises(ValueError):
-        mid_episode + make_block([True], 6, continuing=True)
 
 
 def test_scattered_view():
@@ -268,7 +250,7 @@ def test_flat_blocks_continuing():
     second = dataset.flatten()
     joined = first + second
 
-    assert np.array_equal(joined.parse().last, np.array([False, True, False, True, True, True]))
+    assert np.array_equal(joined.parse().last, np.array([False, True, False, False, True, True]))
     assert joined.n_episodes == 1
     assert np.array_equal(joined.get_init_states(), np.array([[0.], [0.], [2.]]))
 

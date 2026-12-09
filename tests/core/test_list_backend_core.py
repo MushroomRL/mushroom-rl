@@ -305,6 +305,8 @@ def test_unsupported():
     with pytest.raises(NotImplementedError):
         agent.history_manager.parse_nstep_history(list_dataset, gamma=0.9, n_steps_return=1)
     with pytest.raises(NotImplementedError):
+        agent.history_manager.parse_history(list_dataset, anchor_idxs=[1])
+    with pytest.raises(NotImplementedError):
         stateful.to_backend('list')
     with pytest.raises(NotImplementedError):
         with_history.to_backend('list')

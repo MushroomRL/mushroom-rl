@@ -8,8 +8,8 @@ class GridLayout(EpisodeLayout):
     """
     Class for the row structure of a dataset of parallel environments: every row holds one step of each environment,
     the first stored step of each environment starts or continues an episode, and episodes are delimited by their
-    ``last`` flags. Rows that cannot be expressed this way, after an array selection, store the boundary code of each
-    step.
+    ``last`` flags. Rows that cannot be expressed this way, after an array selection or after joining rows whose
+    first steps start new episodes, store the boundary code of each step.
 
     """
     def __init__(self, backend, n_envs, shape=(), device=None):
@@ -34,6 +34,7 @@ class GridLayout(EpisodeLayout):
         self._continues_row = False
         self._open_row = False
         self._holes = False
+        self._fresh_start = True
 
         self._add_save_attr(
             _n_envs='primitive',
@@ -44,7 +45,8 @@ class GridLayout(EpisodeLayout):
             _carried='primitive',
             _continues_row='primitive',
             _open_row='primitive',
-            _holes='primitive'
+            _holes='primitive',
+            _fresh_start='primitive'
         )
 
     def __len__(self):
@@ -63,68 +65,81 @@ class GridLayout(EpisodeLayout):
         self._n_rows += 1
         self._holes = self._holes or not complete
 
-    def append_rows(self, other, mask):
+    def append_rows(self, other, mask, other_mask):
         """
         Append the rows of another layout: the steps of each environment in ``other`` continue its steps in this
-        layout.
+        layout, unless ``other`` starts a new episode in every environment.
 
         Args:
             other (GridLayout): the non-empty layout to append;
-            mask: the mask of the rows of this layout.
+            mask: the mask of the rows of this layout;
+            other_mask: the mask of the rows of ``other``.
 
         Returns:
             This layout.
 
         """
         if len(self) == 0:
-            self._head = self._copy(other._head)
+            self._head = ArrayBackend.get_array_backend_from(other._head).copy(other._head)
             self._boundary = None if other._boundary is None else other._boundary.get_view(slice(None), copy=True)
             self._continues_row = other._continues_row
+            self._fresh_start = other._fresh_start
         else:
             self._head = self._joined_head(other, mask)
-            if self._boundary is not None or other._boundary is not None:
+            appended = other._appended_rows(other_mask)
+            if self._boundary is not None or appended is not None:
                 self._boundary = self._rows()
-                self._boundary.append_batch(other._rows())
+                self._boundary.append_batch(appended if appended is not None else other._rows())
+            self._fresh_start = self._fresh_start and other._fresh_start
         self._n_rows += len(other)
         self._open_row = other._open_row
         self._holes = self._holes or other._holes
         return self
 
-    def join_rows(self, other, mask):
+    def join_rows(self, other, mask, other_mask):
         """
         Join the rows of this layout and of another one, as :meth:`append_rows` does.
 
         Args:
             other (GridLayout): the layout that follows;
-            mask: the mask of the rows of this layout.
+            mask: the mask of the rows of this layout;
+            other_mask: the mask of the rows of ``other``.
 
         Returns:
             A layout with the rows of this layout followed by the rows of ``other``.
 
         """
         result = GridLayout(self.backend_name, self._n_envs, self._resized(len(self) + len(other)), self._device)
-        if self._boundary is not None or other._boundary is not None:
-            result._boundary = self._rows() + other._rows()
+        appended = other._appended_rows(other_mask)
+        if self._boundary is not None or appended is not None:
+            result._boundary = self._rows() + (appended if appended is not None else other._rows())
         result._n_rows = len(self) + len(other)
         result._head = self._joined_head(other, mask)
         result._continues_row, result._open_row = self._continues_row, other._open_row
         result._holes = self._holes or other._holes
+        result._fresh_start = self._fresh_start and other._fresh_start
         return result
 
-    def split(self, open_row):
+    def split(self, open_row, n_rows=None):
         """
         Build the layout of steps split off the front of these rows: the same rows, sharing their boundary codes, with
         a copy of the episode state of the first step of each environment. Its first row continues the last row split
         off before when these rows start with steps carried over from it.
 
         Args:
-            open_row (bool): whether the last row of the split-off steps is completed by the next split.
+            open_row (bool): whether the last row of the split-off steps is completed by the next split;
+            n_rows (int, None): the number of rows of the split-off steps; all the rows by default.
 
         Returns:
             The layout of the split-off steps.
 
         """
-        layout = self.with_head(self._copy(self._head))
+        layout = self.with_head(ArrayBackend.get_array_backend_from(self._head).copy(self._head))
+        layout._fresh_start = self._fresh_start
+        if n_rows is not None:
+            layout._n_rows = n_rows
+            if self._boundary is not None:
+                layout._boundary = self._boundary.get_view(slice(0, n_rows), copy=True)
         layout._continues_row, layout._open_row = self._carried, open_row
         self._carried = False
         return layout
@@ -143,6 +158,7 @@ class GridLayout(EpisodeLayout):
         layout._head = head
         layout._boundary = self._boundary
         layout._holes = self._holes
+        layout._fresh_start = False
         return layout
 
     def walk_back(self, last, mask, anchors, n_hops):
@@ -187,7 +203,8 @@ class GridLayout(EpisodeLayout):
         backend = ArrayBackend.get_array_backend_from(anchors)
         raw = anchors[:, None] + backend.arange(0, n_hops, device=backend.get_device(anchors))[None, :] * self._n_envs
         nxt = backend.clip(raw + self._n_envs, 0, len(last) - 1)
-        exists = (raw + self._n_envs < len(last)) & ~(last[raw] > 0) & (mask[nxt] > 0) & self._follows(nxt, backend)
+        exists = (raw + self._n_envs < len(last)) & ~(last[backend.clip(raw, 0, len(last) - 1)] > 0) & \
+            (mask[nxt] > 0) & self._follows(nxt, backend)
         return EpisodeLayout._straight_walk(anchors, exists, self._n_envs, None)
 
     def segment_ends(self, last, mask):
@@ -234,6 +251,7 @@ class GridLayout(EpisodeLayout):
             continues = ~(last[last_row, envs] > 0)
             head = mask_backend.where(continues, int(EpisodeLayout.Boundary.CONTINUING), self._fresh_head())
             self._head = mask_backend.where(mask_backend.sum(consumed_mask, dim=0) > 0, head, self._head)
+            self._fresh_start = False
 
     def reserve(self, capacity):
         """
@@ -257,6 +275,8 @@ class GridLayout(EpisodeLayout):
 
         """
         self._n_rows -= start
+        if self._boundary is not None:
+            self._boundary.compact(start)
         self._carried = self._n_rows > 0
 
     def clear(self):
@@ -313,6 +333,16 @@ class GridLayout(EpisodeLayout):
                 column[:] = list(grid)
         return layout
 
+    def breaks(self):
+        """
+        Returns:
+            Whether each step does not follow the previous step of its environment, or ``None`` when every step does.
+
+        """
+        if self._boundary is None:
+            return None
+        return self.array() & int(EpisodeLayout.Boundary.BREAK) > 0
+
     def array(self):
         """
         Returns:
@@ -333,11 +363,12 @@ class GridLayout(EpisodeLayout):
             A new layout holding the same rows in the given backend.
 
         """
-        layout = GridLayout(backend, self._n_envs, device=device)
-        layout._shape = layout._resized(len(self))
+        shape = (len(self), self._n_envs) if backend != 'list' else ()
+        layout = GridLayout(backend, self._n_envs, shape, device)
         layout._n_rows = self._n_rows
         layout._carried, layout._continues_row = self._carried, self._continues_row
         layout._open_row, layout._holes = self._open_row, self._holes
+        layout._fresh_start = self._fresh_start
         layout._head = ArrayBackend.convert(self._head, to='numpy' if backend == 'list' else backend, device=device)
         if self._boundary is not None:
             target = ArrayBackend.get_array_backend(backend)
@@ -358,7 +389,7 @@ class GridLayout(EpisodeLayout):
         return len(self) * self._n_envs
 
     @property
-    def coded(self):
+    def stores_boundary_codes(self):
         """
         Returns:
             Whether the layout stores the boundary code of each step.
@@ -414,6 +445,22 @@ class GridLayout(EpisodeLayout):
         head[:] = int(EpisodeLayout.Boundary.FRESH)
         return head
 
+    def _appended_rows(self, mask):
+        if not self._fresh_start:
+            return self._boundary
+        rows = self._rows() if self._boundary is None else self._boundary.get_view(slice(None), copy=True)
+        mask_backend = ArrayBackend.get_array_backend_from(mask)
+        mask = mask > 0
+        steps = mask_backend.expand_dims(mask_backend.arange(0, self._n_rows, device=self._device), 1)
+        first_row = mask_backend.min(mask_backend.where(mask, steps, self._n_rows), dim=0)
+        starts = (steps == first_row) & mask
+        column = rows.column()
+        grid = mask_backend.as_array(column, device=self._device) if isinstance(column, list) else column
+        grid[:] = mask_backend.where(starts, int(EpisodeLayout.Boundary.FRESH), grid)
+        if isinstance(column, list):
+            column[:] = list(grid)
+        return rows
+
     def _joined_head(self, other, mask):
         head_backend = ArrayBackend.get_array_backend_from(self._head)
         return head_backend.where(head_backend.sum(mask, dim=0) > 0, self._head, other._head)
@@ -436,6 +483,3 @@ class GridLayout(EpisodeLayout):
 
     def _resized(self, n_rows):
         return (n_rows,) + tuple(self._shape[1:]) if self.backend_name != 'list' else ()
-
-    def _copy(self, array):
-        return ArrayBackend.get_array_backend_from(array).copy(array)

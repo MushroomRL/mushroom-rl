@@ -82,3 +82,16 @@ def test_construction():
         Gymnasium('Blackjack-v1', None, .99)
     with pytest.raises(ValueError):
         Gymnasium('Blackjack-v1', 10, .99)
+
+
+def test_info():
+    mdp = Gymnasium('CartPole-v1', 100, .99, wrappers=[(gym.wrappers.RecordEpisodeStatistics, dict())])
+    mdp.seed(0)
+    _, info = mdp.reset()
+    n_steps, absorbing = 0, False
+    while not absorbing:
+        _, _, absorbing, info = mdp.step(np.array([0]))
+        n_steps += 1
+
+    assert set(info) == {'episode_r', 'episode_l', 'episode_t'}
+    assert info['episode_l'] == n_steps and info['episode_r'] == n_steps

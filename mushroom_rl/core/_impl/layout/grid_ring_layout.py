@@ -73,6 +73,23 @@ class GridRingLayout(RingLayout):
         cells = mask_backend.clip(self._tail_rows, 0, self._n_rows - 1) * self._n_envs + envs
         last[cells] = mask_backend.where(fresh & (self._tail_rows >= 0), True, last[cells])
 
+    def close_breaks(self, last, rows, breaks, mask):
+        """
+        End the episode of every written step whose next step in the grid does not follow it, writing ``last`` on it.
+
+        Args:
+            last: the ``last`` flags of the buffer cells;
+            rows: the buffer row of every grid row;
+            breaks: whether each step of the grid does not follow the previous step of its environment;
+            mask: the mask of the grid.
+
+        """
+        mask_backend = ArrayBackend.get_array_backend_from(mask)
+        envs = mask_backend.arange(0, self._n_envs, device=self._device)
+        cells = mask_backend.expand_dims(rows[:-1], 1) * self._n_envs + envs
+        closed = breaks[1:] & mask[1:] & mask[:-1]
+        last[cells] = mask_backend.where(closed, True, last[cells])
+
     def record_write(self, start, rows, mask, merged, open_row, holes):
         """
         Record a written grid: the cells it wrote, the newest step of each environment, the write head, and whether
@@ -99,6 +116,8 @@ class GridRingLayout(RingLayout):
         self._tail_rows = mask_backend.where(active, (start + mask_backend.clip(newest, 0, n_rows - 1)) % self._n_rows,
                                              self._tail_rows)
 
+        if self._open_row and not merged:
+            self._hole_rows[(start - 1) % self._n_rows] = True
         host_rows = (start + np.arange(n_rows)) % self._n_rows
         self._hole_rows[host_rows] = holes | (self._hole_rows[host_rows] & merged & (host_rows == start))
         self.advance(n_rows - 1 if merged else n_rows)
@@ -155,7 +174,7 @@ class GridRingLayout(RingLayout):
         newest = (self._write_head - 1) % self._n_rows
         nxt = (raw + self._n_envs) % self.max_size
         crossing = raw // self._n_envs == newest
-        exists = ~crossing & ~(last[raw] > 0) & self._valid.reshape(-1)[nxt]
+        exists = ~crossing & ~(last[backend.clip(raw, 0, self.max_size - 1)] > 0) & self._valid.reshape(-1)[nxt]
         return EpisodeLayout._straight_walk(anchors, exists, self._n_envs, self.max_size)
 
     def sample(self, n_samples, device=None, n_hops=0):

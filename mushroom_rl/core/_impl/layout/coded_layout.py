@@ -129,77 +129,6 @@ class CodedLayout(FlatLayout):
         """
         return self.array() & int(self.Boundary.BREAK) > 0
 
-    def glue(self, last):
-        """
-        Reorder the rows so that every episode continued across a join follows its past rows. The open episodes of each
-        joined block pair, in order, with the continuing episodes of the next block; the other rows keep their order.
-
-        Args:
-            last: the ``last`` flags of the rows.
-
-        Returns:
-            For every new row the row it comes from, the layout of the reordered rows, and the rows whose past now
-            precedes them.
-
-        Raises:
-            ValueError: if a block continues a number of episodes different from the number left open by the previous
-            one.
-
-        """
-        codes = self.array()
-        backend = ArrayBackend.get_array_backend_from(codes)
-        n = len(self)
-
-        is_start = codes > 0
-        is_start[0] = True
-        starts = backend.where(is_start)[0]
-        ends = backend.concatenate([starts[1:] - 1, backend.zeros(1, dtype=int, device=self._device) + n - 1])
-        lengths = ends - starts + 1
-        block = backend.cumsum((codes[starts] & int(self.Boundary.BLOCK_START) > 0) * 1)
-        is_head = codes[starts] & int(self.Boundary.CONTINUING) > 0
-        is_tail = ~(last[ends] > 0)
-        n_chunks, n_blocks = len(starts), int(block[-1]) + 1
-
-        pred = backend.zeros(n_chunks, dtype=int, device=self._device) - 1
-        for k in range(1, n_blocks):
-            heads = backend.where((block == k) & is_head)[0]
-            tails = backend.where((block == k - 1) & is_tail)[0]
-            if len(heads) > 0 and len(heads) != len(tails):
-                raise ValueError(f"Cannot glue a block continuing {len(heads)} episodes to a block ending with "
-                                 f"{len(tails)} open episodes.")
-            pred[heads] = tails[:len(heads)]
-        has_pred = pred >= 0
-
-        offset = backend.zeros(n_chunks, dtype=int, device=self._device)
-        root = backend.arange(0, n_chunks, device=self._device)
-        for k in range(1, n_blocks):
-            linked = backend.where((block == k) & has_pred)[0]
-            offset[linked] = offset[pred[linked]] + lengths[pred[linked]]
-            root[linked] = root[pred[linked]]
-        has_succ = backend.zeros(n_chunks, dtype=bool, device=self._device)
-        has_succ[pred[has_pred]] = True
-        chain_ends = backend.where(~has_succ)[0]
-        total = backend.zeros(n_chunks, dtype=int, device=self._device)
-        total[root[chain_ends]] = offset[chain_ends] + lengths[chain_ends]
-        total = backend.where(has_pred, backend.zeros(n_chunks, dtype=int, device=self._device), total)
-        new_start = (backend.cumsum(total) - total)[root] + offset
-
-        chunk_of_row = backend.cumsum(is_start * 1) - 1
-        new_row = new_start[chunk_of_row] + backend.arange(0, n, device=self._device) - starts[chunk_of_row]
-        order = backend.zeros(n, dtype=int, device=self._device)
-        order[new_row] = backend.arange(0, n, device=self._device)
-
-        new_codes = backend.zeros(n, dtype=self.dtype, device=self._device)
-        unlinked = backend.where(~has_pred)[0]
-        new_codes[new_start[unlinked]] = codes[starts[unlinked]] & int(self.Boundary.BREAK)
-        heads = new_start[(block == 0) & is_head]
-        tails = new_row[ends[(block == n_blocks - 1) & is_tail]]
-        layout = CodedLayout.from_array(new_codes, self.backend_name, self._device, open_heads=heads,
-                                        open_tails=tails)
-        layout._first = self._first
-
-        return order, layout, starts[has_pred]
-
     def to_backend(self, backend, device=None):
         """
         Convert the layout to another backend.
@@ -266,20 +195,37 @@ class CodedLayout(FlatLayout):
         layout._add_save_attr(_boundary='mushroom')
         return layout
 
-    def _append(self, other, stitched, glued, last):
+    def _append(self, other, stitched):
         n = len(self)
         self.append_rows(other)
-        self._mark_join(self._boundary, n, stitched, glued)
+        self._mark_join(n, stitched)
         return self
 
-    def _joined(self, other, stitched, glued, last):
+    def _joined(self, other, stitched):
         n = len(self)
-        return CodedLayout.from_container(self._boundary + other._rows(), self.backend_name,
-                                          self._resized(n + len(other)), self._device)._marked(n, stitched, glued)
+        layout = CodedLayout.from_container(self._boundary + other._rows(), self.backend_name,
+                                            self._resized(n + len(other)), self._device)
+        layout._mark_join(n, stitched)
+        return layout
 
-    def _marked(self, n, stitched, glued):
-        self._mark_join(self._boundary, n, stitched, glued)
-        return self
+    def _mark_join(self, n, stitched):
+        if stitched:
+            self._boundary.column()[n] = int(self.Boundary.NONE)
+
+    def _interleaved(self, tails, heads):
+        codes = self.array()
+        backend = ArrayBackend.get_array_backend_from(codes)
+        is_start = codes > 0
+        is_start[0] = True
+        segment = backend.cumsum(is_start * 1) - 1
+        key = 2 * backend.where(is_start)[0]
+        key[segment[heads]] = 2 * tails + 1
+        order = backend.argsort(key[segment])
+        codes = backend.copy(codes)
+        codes[heads] = int(self.Boundary.NONE)
+        layout = CodedLayout.from_array(codes[order], self.backend_name, self._device)
+        layout._first = self._first
+        return layout, order
 
     def _clear_rows(self):
         self._boundary.clear()
@@ -290,9 +236,6 @@ class CodedLayout(FlatLayout):
         if max(start, stop) > start and start > 0 and self._code(start) & int(self.Boundary.BREAK) == 0:
             layout._boundary.column()[0] = int(self.Boundary.FRESH if bool(last[start - 1])
                                                else self.Boundary.CONTINUING)
-        if self._n_joins > 0:
-            layout = CodedLayout.from_array(layout.array() & int(self.Boundary.BREAK),
-                                            self.backend_name, self._device)
         return layout
 
     def _follow_previous(self, rows):

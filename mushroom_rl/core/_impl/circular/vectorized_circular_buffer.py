@@ -30,7 +30,8 @@ class VectorizedCircularBuffer(CircularBuffer):
         Write the rows of a vectorized dataset at the write head, moving it forward. The active steps of each row are
         written to the cells of their environments, and the other cells of the written rows hold no step. A dataset
         whose first row continues the partial row written last completes that row. An environment whose first step in
-        the dataset starts an episode ends the episode left open by its newest stored step. The dataset is converted to
+        the dataset starts an episode ends the episode left open by its newest stored step, and a step whose next step
+        in the dataset does not follow it ends its episode. The dataset is converted to
         the backend and device of the circular buffer; its step information, episode information and policy parameters
         are dropped.
 
@@ -69,6 +70,9 @@ class VectorizedCircularBuffer(CircularBuffer):
             agent_mask = self._dataset_info.agent_backend.convert_mask(mask, backend=backend,
                                                                        device=self._dataset_info.agent_device)
             self._write(self._agent_data, dataset._agent_data, rows, agent_mask)
+        breaks = grid.breaks()
+        if breaks is not None and n_rows > 1:
+            self._layout.close_breaks(self.last, rows, breaks, mask)
         self._layout.record_write(start, rows, mask, merged, grid.open_row, grid.has_holes)
 
         envs = backend.arange(0, self._layout.n_envs, device=device)

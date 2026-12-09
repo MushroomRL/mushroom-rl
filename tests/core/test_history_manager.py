@@ -7,8 +7,10 @@ from helper.dummies import CountingEnv, CountingVecEnv, DummyAgent, ZeroPolicy
 
 from mushroom_rl.core import Core, MDPInfo, AgentInfo, Dataset, Agent
 from mushroom_rl.core.circular_buffer import CircularBuffer
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.history_manager import HistoryManager
+from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.policy import Policy
 from mushroom_rl.rl_utils.preprocessors import Preprocessor, StandardizationPreprocessor
 
@@ -593,6 +595,25 @@ def test_parse_nstep():
     assert np.allclose(lst, np.array([1.0, 1.0, 1.0]))
     assert np.allclose(action.ravel(), np.array([0.0, 1.0, 2.0]))
 
+    for env_backend in ('numpy', 'list'):
+        grid = VectorizedDataset(DataBufferInfo(env_backend=env_backend, agent_backend='numpy', env_device=None,
+                                                agent_device=None, horizon=100, gamma=0.5, state_shape=(1,),
+                                                state_dtype=np.float64, action_shape=(1,), action_dtype=np.float64,
+                                                policy_state_shape=None, n_envs=2), n_steps=6)
+        for t in range(3):
+            state = 100. * np.arange(2)[:, None] + t
+            grid.append_vectorized((state, np.zeros((2, 1)), np.arange(2) + 10. * t, state + 1,
+                                    np.zeros(2, dtype=bool), np.zeros(2, dtype=bool)), {}, np.ones(2, dtype=bool))
+        batch = hm.parse_nstep_history(grid, gamma=0.5, n_steps_return=2)
+        anchored = hm.parse_nstep_history(grid, gamma=0.5, n_steps_return=2, anchor_idxs=np.array([3, 0]))
+        short = hm.parse_nstep_history(grid, gamma=0.5, n_steps_return=5)
+
+        assert np.array_equal(batch.reward, np.array([5., 6.5, 20., 21.5]))
+        assert np.array_equal(batch.next_state.ravel(), np.array([2., 102., 3., 103.]))
+        assert np.array_equal(anchored.reward, np.array([21.5, 5.]))
+        assert np.array_equal(anchored.next_state.ravel(), np.array([103., 2.]))
+        assert len(short.reward) == 0
+
 
 def test_next_action_history():
     act_space = Box(np.full((1,), -1.0), np.full((1,), 1.0), (1,))
@@ -1131,7 +1152,7 @@ def test_attachment(tmpdir):
     assert len(block[1:].history_state) == 0
 
     both = block + agent.blocks[2]['dataset']
-    assert np.array_equal(both.history_state.positions, np.array([0, 9, 18, 27, 36, 45]))
+    assert np.array_equal(both.history_state.positions, np.array([0, 18, 36]))
 
     path = tmpdir / 'block.msh'
     block.save(path)

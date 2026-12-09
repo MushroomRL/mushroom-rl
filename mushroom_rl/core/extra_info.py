@@ -156,13 +156,15 @@ class ExtraInfo(MushroomBackendObject):
 
         return extras
 
-    def get_view(self, index, copy=False):
+    def get_view(self, index, copy=False, keep_episodes=False):
         """
-        Select a subset of the stored steps. The episode information and the policy parameters are dropped.
+        Select a subset of the stored steps.
 
         Args:
             index (int, slice, ndarray, tensor): the steps the result should contain;
-            copy (bool, False): whether the content should be copied rather than shared.
+            copy (bool, False): whether the steps should be copied rather than shared;
+            keep_episodes (bool, False): whether the result shares the episode information and the policy
+                parameters of this one instead of dropping them.
 
         Returns:
             A new ExtraInfo holding only the selected steps.
@@ -170,6 +172,9 @@ class ExtraInfo(MushroomBackendObject):
         """
         extras = self.empty()
         extras._step_info = self._step_info.get_view(index, copy)
+        if keep_episodes:
+            extras._episode_info = self._episode_info
+            extras._theta = self._theta
 
         return extras
 

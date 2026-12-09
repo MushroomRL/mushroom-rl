@@ -523,10 +523,10 @@ class TestUtils:
             res &= (this.max_size, this.write_head, this.full) == (that.max_size, that.write_head, that.full)
             return res and cls._eq_value(this.ring_tails, that.ring_tails)
         if isinstance(this, GridLayout):
-            res &= cls._eq_value(this.head, that.head) and this.coded == that.coded
+            res &= cls._eq_value(this.head, that.head) and this.stores_boundary_codes == that.stores_boundary_codes
             res &= (this.continues_row, this.open_row, this.has_holes) == \
                 (that.continues_row, that.open_row, that.has_holes)
-            if this.coded:
+            if this.stores_boundary_codes:
                 res &= cls._eq_value(this.array(), that.array())
             return res
         if isinstance(this, GridRingLayout):
@@ -535,7 +535,7 @@ class TestUtils:
             res &= cls._eq_value(this.valid, that.valid) and cls._eq_value(this._tail_rows, that._tail_rows)
             res &= np.array_equal(this._hole_rows, that._hole_rows)
             return res
-        res &= this.first == that.first and this.n_joins == that.n_joins
+        res &= this.first == that.first
         res &= cls._eq_value(this._open_heads, that._open_heads) and cls._eq_value(this.open_tails, that.open_tails)
         res &= cls._eq_value(this.pending_heads(), that.pending_heads())
         if hasattr(this, 'array'):

@@ -20,7 +20,7 @@ class StreamDataset(Dataset):
         if len(self) == 0:
             return other.copy()
 
-        layout, stitched = self._layout.concatenate(other._layout, self.last)
+        layout, stitched, order, paired = self._layout.concatenate(other._layout, self.last, other.last)
 
         result = self.create_raw_instance(self._dataset_info)
 
@@ -30,7 +30,16 @@ class StreamDataset(Dataset):
         result._layout = layout
         result._history_state = self._history_state.concatenate(other._history_state, len(self), stitched)
 
+        if order is not None:
+            result = result._reordered(order, paired)
+
         return result
+
+    def __iadd__(self, other):
+        assert not other.is_circular, "Cannot join a circular buffer."
+        if self._layout.reorders(other._layout, self.last):
+            return self + other
+        return super().__iadd__(other)
 
     def append(self, step, info):
         self._layout.append()
@@ -152,7 +161,7 @@ class StreamDataset(Dataset):
         return self[idxs]
 
     def get_init_states(self):
-        positions, is_episode_start = self._segment_starts(self._last_array())
+        positions, is_episode_start = self._layout.segment_starts(self._last_array())
         x_0 = [self.state[i] for i in ArrayBackend.convert(positions[is_episode_start], to='list')]
         return self._dataset_info.env_backend.from_list(x_0, device=self._dataset_info.env_device)
 
@@ -185,6 +194,16 @@ class StreamDataset(Dataset):
     @property
     def n_steps(self):
         return len(self)
+
+    def _reordered(self, order, paired):
+        dataset = self.create_raw_instance(self._dataset_info)
+        dataset._extras = self._extras.reorder_steps(order)
+        dataset._data = self._data.get_view(order, copy=True)
+        dataset._agent_data = (self._agent_data.get_view(self._agent_rows(order), copy=True)
+                               if self._agent_data is not None else None)
+        dataset._layout = self._layout
+        dataset._history_state = self._history_state.drop(paired, len(self)).get_view(order, len(self))
+        return dataset
 
     def _view_episodes(self, rows):
         dataset = self._view_rows(rows, False, self._layout.episodes_view(rows, self._last_array()))

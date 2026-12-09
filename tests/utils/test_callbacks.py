@@ -161,6 +161,7 @@ def test_collect_dataset_vectorized():
     assert dataset.n_episodes == sum(reference_flags)
     assert sorted(dataset.episodes_length.tolist()) == sorted(episode_lengths_from_flags(reference_flags))
     assert np.array_equal(np.asarray(dataset.info['remaining']), dataset.next_state[:, 0])
+    assert len(dataset.episode_info['remaining']) == dataset.n_episodes
 
 
 def test_collect_Q():

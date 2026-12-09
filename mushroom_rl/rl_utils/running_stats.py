@@ -156,6 +156,7 @@ class RunningStandardization(RunningStatistics):
 
     def _update_masked(self, batch, mask, n_samples):
         weights = mask.reshape((len(mask),) + (1,) * len(self._shape))
+        batch = self._backend.where(weights > 0, batch, 0)
         batch_mean = (batch * weights).sum(0) / n_samples
         self._merge(n_samples, batch_mean, (((batch - batch_mean) ** 2) * weights).sum(0))
 

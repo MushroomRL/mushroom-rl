@@ -572,31 +572,32 @@ def test_walk():
     assert np.array_equal(forward_valid, np.array([[True, True, True, False], [True, True, True, False]]))
 
 
+def make_coded(ends=(False, True)):
+    info = DataBufferInfo('numpy', 'numpy', None, None, 10, 0.9, (1,), float, (1,), float, None, n_envs=2)
+    grid = Dataset(info, n_steps=2)
+    for t in range(2):
+        states = np.array([[t], [2. + t]])
+        grid.append_vectorized((states, np.zeros((2, 1)), np.zeros(2), states + 0.5, np.zeros(2, dtype=bool),
+                                np.array(ends) & (t == 1)), {}, np.ones(2, dtype=bool))
+    return grid.flatten()
+
+
 def test_layout():
     stitched = make_stream([0, 1], [0, 0]) + make_stream([2], [1], continuing=True)
     closed_then_fresh = make_stream([0, 1], [0, 1]) + make_stream([2], [1])
-    open_then_fresh = make_stream([0, 1], [0, 0]) + make_stream([2], [1])
 
     assert isinstance(make_stream([0, 1, 2], [0, 0, 1])._layout, StreamLayout)
     assert isinstance(stitched._layout, StreamLayout)
     assert isinstance(closed_then_fresh._layout, StreamLayout)
-    assert isinstance(open_then_fresh._layout, CodedLayout)
     assert np.array_equal(stitched.last_or_boundary, np.array([False, False, True]))
     assert np.array_equal(closed_then_fresh.last_or_boundary, np.array([False, True, True]))
-    assert np.array_equal(open_then_fresh.last_or_boundary, np.array([False, True, True]))
-
-    dataset = make_stream([0, 1, 2], [0, 0, 1])
-    stitched = make_stream([0, 1], [0, 0]) + make_stream([2], [1], continuing=True)
-
-    assert dataset.contiguous() is dataset
-    assert stitched.contiguous() is stitched
 
 
 def test_layout_edges():
     info = DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None, horizon=10,
                           gamma=0.9, state_shape=(1,), state_dtype=np.float64, action_shape=(1,),
                           action_dtype=np.float64, policy_state_shape=None)
-    coded = make_stream([0, 1], [0, 0]) + make_stream([2, 3], [0, 1])
+    coded = make_coded()
 
     for empty in (Dataset(info, n_steps=10), coded[0:0]):
         assert len(empty.compute_J(0.5)) == 0
@@ -622,6 +623,23 @@ def test_layout_edges():
     assert len(strided.episodes_length) == 0
     assert np.array_equal(make_stream([0, 1, 2, 3], [0, 1, 0, 1])[::2].last_or_boundary, [True, True])
 
+    mixed = make_stream([5], [1]) + coded
+    appended = make_stream([5], [1])
+    appended.reserve(8)
+    appended += coded
+    stitched = make_coded((True, False)) + make_stream([4], [1], continuing=True)
+
+    for dataset in (mixed, appended):
+        assert isinstance(dataset._layout, CodedLayout)
+        assert np.array_equal(dataset.state[:, 0], [5., 0., 1., 2., 3.])
+        assert np.array_equal(dataset.last_or_boundary, [True, False, True, False, True])
+        assert np.array_equal(dataset.episodes_length, [1, 2])
+    assert np.array_equal(stitched.state[:, 0], [0., 1., 2., 3., 4.])
+    assert np.array_equal(stitched.last_or_boundary, [False, True, False, False, True])
+    assert np.array_equal(stitched.episodes_length, [2, 3])
+    with pytest.raises(ValueError):
+        coded[0:4] + make_stream([4], [1], continuing=True)
+
     coded.reserve(8)
     coded.append((np.array([9.]), np.zeros(1), 0., np.array([9.5]), False, True), {})
 
@@ -629,42 +647,23 @@ def test_layout_edges():
     assert np.array_equal(coded.last_or_boundary, [False, True, False, True, True])
 
 
-def make_list_stream(states, lasts, continuing=False):
-    n = len(states)
-    states = list(np.array(states, dtype=float)[:, None])
-    return Dataset.from_array(states, [np.zeros(1)] * n, list(np.zeros(n)), states, [False] * n,
-                              [bool(last) for last in lasts], gamma=0.5, backend='list', continuing=continuing)
-
-
 def test_list_layout():
-    joined = make_list_stream([1, 2, 3], [0, 1, 0]) + make_list_stream([5, 6], [1, 0])
-
-    glued = joined.contiguous()
-
-    assert np.array_equal(np.array(glued.state)[:, 0], np.array([1., 2., 3., 5., 6.]))
-    assert np.array_equal(glued.last_or_boundary, np.array([False, True, True, True, True]))
-
-    joined = make_list_stream([0, 1], [0, 0]) + make_list_stream([2, 3], [0, 1])
-
-    converted = joined.to_backend('torch')
-    glued = converted.contiguous()
+    converted = make_coded().to_backend('list').to_backend('torch')
 
     assert converted._layout.array().dtype == torch.int8
-    assert torch.equal(glued.state[:, 0], torch.tensor([0., 1., 2., 3.]))
+    assert torch.equal(converted.state[:, 0], torch.tensor([0., 1., 2., 3.]))
 
     env = StaggeredCountingVecEnv()
     agent = DummyAgent(env.info, ZeroPolicy())
     Core(agent, env).learn(n_steps=27, n_steps_per_fit=9, quiet=True)
 
     joined = agent.fits[1].to_backend('list') + agent.fits[2].to_backend('list')
-    glued = joined.contiguous()
 
-    assert joined._layout.open_tails.tolist() == [14, 17]
-    assert [float(state[0]) for state in glued.state] == [100., 101., 102., 203., 200., 201., 202., 203., 200., 303.,
-                                                          304., 300., 301., 302., 303., 100., 101., 102.]
-    assert [bool(last) for last in glued.last] == [False, False, True, True, False, False, False, True, False, False,
-                                                   True, False, False, False, False, False, False, True]
-    assert glued._layout.pending_tails(glued._last_array()).tolist() == [8, 14]
+    assert [float(state[0]) for state in joined.state] == [100., 101., 102., 203., 200., 201., 202., 203., 200., 303.,
+                                                           304., 300., 301., 302., 303., 100., 101., 102.]
+    assert [bool(last) for last in joined.last] == [False, False, True, True, False, False, False, True, False, False,
+                                                    True, False, False, False, False, False, False, True]
+    assert joined._layout.pending_tails(joined._last_array()).tolist() == [8, 14]
 
 
 @needs_cuda()
@@ -717,12 +716,12 @@ def test_policy_states_cross_device():
     Core(agent, env).learn(n_steps=30, n_steps_per_fit=7, quiet=True)
 
     view = agent.fits[1][torch.tensor([3, 0], device='cuda')]
-    glued = (agent.fits[1] + agent.fits[2]).contiguous()
+    joined = agent.fits[1] + agent.fits[2]
 
     assert np.array_equal(view.policy_next_state[:, 0], np.array([203., 103.]))
-    assert torch.equal(glued.state[:, 0].cpu(), torch.tensor([103., 100., 101., 102., 202., 203., 200., 201., 202.,
-                                                              302., 303., 300., 301., 302.]))
-    assert np.array_equal(glued.policy_next_state[:, 0], glued.state[:, 0].cpu().numpy())
+    assert torch.equal(joined.state[:, 0].cpu(), torch.tensor([103., 100., 101., 102., 202., 203., 200., 201., 202.,
+                                                               302., 303., 300., 301., 302.]))
+    assert np.array_equal(joined.policy_next_state[:, 0], joined.state[:, 0].cpu().numpy())
 
 
 def test_history_state_masks():

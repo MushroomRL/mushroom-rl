@@ -98,7 +98,8 @@ class Dataset(DataBuffer):
             other (Dataset): dataset whose transitions will be appended.
 
         Raises:
-            AssertionError: if ``other`` is a circular buffer.
+            AssertionError: if ``other`` cannot be appended in place;
+            ValueError: if the two datasets cannot be joined.
 
         """
         raise NotImplementedError
@@ -217,23 +218,6 @@ class Dataset(DataBuffer):
 
         """
         raise NotImplementedError
-
-    def contiguous(self):
-        """
-        Reorder the rows so that every episode continued across a join (``+`` or ``+=``) follows its past rows. The
-        open episodes of each joined dataset pair, in order, with the continuing episodes of the next one; the other
-        rows keep their order.
-
-        Returns:
-            The reordered dataset, or this dataset when no join has episodes to pair.
-
-        Raises:
-            ValueError: if a joined dataset continues a number of episodes different from the number left open before
-            it.
-
-        """
-        dataset, _ = self._glued()
-        return dataset
 
     def select_first_episodes(self, n_episodes):
         """
@@ -525,22 +509,6 @@ class Dataset(DataBuffer):
         end = backend.where(ends > 0)[0]
         start = backend.concatenate([backend.zeros(1, dtype=int, device=device), end[:-1] + 1])
         return (end - start + 1)[last[end] > 0]
-
-    def _glued(self):
-        if self._layout.n_joins == 0:
-            return self, None
-        order, layout, glued = self._layout.glue(self._last_array())
-        dataset = self.create_raw_instance(self._dataset_info)
-        dataset._extras = self._extras.reorder_steps(order)
-        dataset._data = self._data.get_view(order, copy=True)
-        dataset._agent_data = (self._agent_data.get_view(self._agent_rows(order), copy=True)
-                               if self._agent_data is not None else None)
-        dataset._layout = layout
-        dataset._history_state = self._history_state.drop(glued, len(self)).get_view(order, len(self))
-        return dataset, order
-
-    def _segment_starts(self, last):
-        return self._layout.segment_starts(last)
 
     def _view_rows(self, index, copy, layout):
         dataset = self.create_raw_instance(self._dataset_info)

@@ -52,7 +52,9 @@ def test_standardization():
     mask = np.array([True, False, True, True, False, True])
     masked = RunningStandardization(shape=(3,), backend='numpy')
     selected = RunningStandardization(shape=(3,), backend='numpy')
-    masked.update_stats(data[:6], mask, 4)
+    poisoned = data[:6].copy()
+    poisoned[1], poisoned[4] = np.inf, np.nan
+    masked.update_stats(poisoned, mask, 4)
     selected.update_stats(data[:6][mask])
     masked.update_stats(data[:6], np.zeros(6, dtype=bool), 0)
 

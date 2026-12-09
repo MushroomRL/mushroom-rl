@@ -1428,7 +1428,7 @@ class TorchBackend(ArrayBackend):
 
     @classmethod
     def full(cls, shape, value, device=None):
-        return torch.full(shape, value).to(device=cls.check_device(device))
+        return torch.full(shape, value, device=cls.check_device(device))
 
     @classmethod
     def zeros(cls, *dims, dtype=torch.float32, device=None):

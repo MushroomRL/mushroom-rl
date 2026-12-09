@@ -135,7 +135,12 @@ def test_array_view():
     assert np.array_equal(view.compute_J(skip_incomplete=False), np.array([1., 4., 1., 4.]))
     assert np.array_equal(flat_view.compute_J(skip_incomplete=False), np.array([1., 4.]))
     assert len(view.get_init_states()) == 2 and len(flat_view.get_init_states()) == 1
+    assert len(view.flatten()._layout.pending_heads()) == 0
     assert np.array_equal(consumed[::3].compute_J(skip_incomplete=False), view.compute_J(skip_incomplete=False))
+
+    converted = consumed.to_backend('torch', 'cpu')[np.array([0, 3])]
+
+    assert np.array_equal(to_numpy(converted.compute_J(skip_incomplete=False)), np.array([1., 4., 1., 4.]))
 
 
 def test_grid_methods():
@@ -144,6 +149,7 @@ def test_grid_methods():
     first_three = consumed.select_first_episodes(3)
     back = consumed.walk_back(np.array([8]), 3)
     forward = consumed.walk_forward(np.array([0]), 2)
+    edge = consumed.walk_forward(np.array([8]), 3)
     samples = consumed.select_random_samples(7)
 
     assert first_two.n_steps == 5 and np.array_equal(first_two.compute_J(), np.array([3., 12.]))
@@ -151,6 +157,7 @@ def test_grid_methods():
     assert np.array_equal(first_three.compute_J(), consumed.flatten().select_first_episodes(3).compute_J())
     assert np.array_equal(back[0], np.array([[8, 6, 4, 4]])) and np.array_equal(back[1], [[True, True, True, False]])
     assert np.array_equal(forward[0], np.array([[0, 2, 2]])) and np.array_equal(forward[1], [[True, True, False]])
+    assert np.array_equal(edge[0], np.array([[8, 8, 8, 8]])) and np.array_equal(edge[1], [[True, False, False, False]])
     assert type(samples) is StreamDataset and len(samples) == 7
     with pytest.raises(IndexError):
         consumed.select_first_episodes(5)
@@ -200,6 +207,14 @@ def test_clear_leftovers():
     assert len(dataset) == 2
     assert dataset.mask.sum() == 4
     assert np.array_equal(dataset.state[:, 0, 0], np.array([2.0, 3.0]))
+
+    dataset.clear()
+    append_steps(dataset, 2)
+    dataset.append_batch(make_episodes()[np.array([0, 2])])
+    dataset.consume(6)
+    dataset.clear(keep_leftovers=True)
+
+    assert np.array_equal(dataset.parse().state[:, 0], np.array([2.0, 2.0]))
 
 
 @pytest.mark.parametrize('episode_ends, lasts',
@@ -279,7 +294,7 @@ def test_join():
     consumed = first.consume()
 
     assert len(unconsumed) == len(appended) == 4 and unconsumed.n_steps == appended.n_steps == 8
-    assert len(unconsumed.get_init_states()) == len(appended.flatten().get_init_states()) == 2
+    assert len(unconsumed.get_init_states()) == len(appended.flatten().get_init_states()) == 4
     assert consumed.copy().n_steps == 4
     with pytest.raises(AssertionError, match='consumed'):
         consumed.copy().consume()
@@ -291,13 +306,28 @@ def test_join():
     append_stateful_steps(list_first, 2)
     append_stateful_steps(list_second, 2)
 
-    assert len((list_first + list_second).get_init_states()) == 2
+    assert len((list_first + list_second).get_init_states()) == 4
 
     drained = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
     append_stateful_steps(drained, 2)
     drained.consume()
 
     assert len(drained.compute_J()) == 0 and len(drained.get_init_states()) == 0 and len(drained.flatten()) == 0
+
+    list_grid = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
+    append_stateful_steps(list_grid, 3)
+    list_head = list_grid.consume(2)
+
+    assert [float(state[0]) for state in list_head.flatten().state] == [0., 10.] and list_grid.n_steps == 4
+
+    rest = VectorizedDataset(make_info(), n_steps=10)
+    append_steps(rest, 3)
+    head = rest.consume(2)
+    rejoined = head + rest
+
+    assert np.array_equal(rejoined.flatten().state[:, 0], [0., 1., 2., 0., 1., 2.])
+    assert np.array_equal(rejoined.flatten().last_or_boundary, [False, False, True, False, False, True])
+    assert len(rejoined.get_init_states()) == 2
 
     extended = consumed.copy()
     extended.append_batch(VectorizedDataset(make_info(), n_steps=10))
@@ -309,7 +339,7 @@ def test_join():
     assert len(extended) == 2
     assert len(filled) == 2 and np.array_equal(filled.state, consumed.state)
     assert len(consumed + empty) == 2 and len(empty + consumed) == 2
-    assert len(joined) == 4 and len(joined.flatten()) == 8 and len(joined.get_init_states()) == 2
+    assert len(joined) == 4 and len(joined.flatten()) == 8 and len(joined.get_init_states()) == 4
 
     third = VectorizedDataset(make_info(), n_steps=10)
     append_steps(third, 2)
@@ -347,15 +377,15 @@ def test_joined_grid():
     joined.append_batch(second)
     append_steps(joined, 1)
 
-    assert not joined._layout.coded and len(joined) == 5 and joined.n_steps == 10
-    assert len(joined.flatten().get_init_states()) == 2
-    assert np.array_equal(joined.walk_back(np.array([7]), 3)[0], [[7, 5, 3, 1]])
+    assert joined._layout.stores_boundary_codes and len(joined) == 5 and joined.n_steps == 10
+    assert len(joined.flatten().get_init_states()) == 4
+    assert np.array_equal(joined.walk_back(np.array([7]), 3)[0], [[7, 5, 5, 5]])
 
     coded = joined.get_view(np.array([0, 2, 3]), copy=True)
     back = coded.walk_back(np.array([5]), 3)
     forward = coded.walk_forward(np.array([1]), 3)
 
-    assert coded._layout.coded and len(coded.flatten().get_init_states()) == 2
+    assert coded._layout.stores_boundary_codes and len(coded.flatten().get_init_states()) == 4
     assert np.array_equal(back[0], [[5, 3, 3, 3]]) and np.array_equal(back[1], [[True, True, False, False]])
     assert np.array_equal(forward[0], [[1, 1, 1, 1]]) and np.array_equal(forward[1], [[True, False, False, False]])
     assert_grid_parse(joined)
@@ -369,8 +399,8 @@ def test_joined_grid():
     append_steps(coded, 1)
     mixed = second + coded
 
-    assert len(coded) == 6 and coded._layout.coded and len(coded.flatten().get_init_states()) == 2
-    assert len(mixed) == 8 and mixed._layout.coded and len(mixed.flatten().get_init_states()) == 2
+    assert len(coded) == 6 and coded._layout.stores_boundary_codes and len(coded.flatten().get_init_states()) == 6
+    assert len(mixed) == 8 and mixed._layout.stores_boundary_codes and len(mixed.flatten().get_init_states()) == 8
     with pytest.raises(AssertionError, match='consumed'):
         coded.consume(2)
     with pytest.raises(AssertionError, match='leftovers'):
@@ -383,14 +413,14 @@ def test_joined_grid():
     append_steps(piece, 1)
     piece.append_batch(second)
 
-    assert len(joined) == 5 and joined.n_steps == 6 and len(piece) == 8 and piece.n_steps == 10
+    assert len(joined) == 5 and joined.n_steps == 6 and len(piece) == 5 and piece.n_steps == 10
 
     list_joined = VectorizedDataset(make_infinite_horizon_info(), n_steps=20)
     append_stateful_steps(list_joined, 3)
     list_coded = list_joined.get_view(np.array([0, 2]), copy=True)
     append_stateful_steps(list_coded, 1)
 
-    assert list_coded._layout.coded and len(list_coded.flatten().get_init_states()) == 2
+    assert list_coded._layout.stores_boundary_codes and len(list_coded.flatten().get_init_states()) == 2
     assert_grid_parse(list_coded)
 
 

@@ -325,3 +325,9 @@ def test_vectorized():
 
     assert len(buffer) == 0 and not buffer.full and buffer.write_head == 0
     assert not buffer.is_valid_position(np.arange(6)).any()
+
+    buffer.append(make_grid(2))
+    positions, valid = buffer.walk_forward(np.array([2]), 3)
+
+    assert not buffer.full
+    assert np.array_equal(positions, [[2, 2, 2, 2]]) and np.array_equal(valid, [[True, False, False, False]])

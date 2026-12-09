@@ -13,7 +13,6 @@ class EpisodeLayout(MushroomBackendObject):
         NONE = 0x0  # the row follows the previous row
         FRESH = 0x1  # the row starts an episode with no past
         CONTINUING = 0x2  # the row continues an episode whose past rows are not the previous row
-        BLOCK_START = 0x4  # the row starts a block joined after the rows before it, with episodes to pair across
         BREAK = FRESH | CONTINUING  # the row does not follow the previous row
 
     def __len__(self):

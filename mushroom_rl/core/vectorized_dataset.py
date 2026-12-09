@@ -45,7 +45,7 @@ class VectorizedDataset(Dataset):
         result._extras = self._extras + other._extras
         result._data = self._data + other._data
         result._agent_data = (self._agent_data + other._agent_data) if self._agent_data is not None else None
-        result._layout = self._layout.join_rows(other._layout, self.mask)
+        result._layout = self._layout.join_rows(other._layout, self.mask, other.mask)
         result._mask_data = self._mask_data + other._mask_data
         result._history_state = self._history_state.copy()
         result._n_steps = self.n_steps + other.n_steps
@@ -77,7 +77,7 @@ class VectorizedDataset(Dataset):
             self._data.append_batch(other._data)
             if self._agent_data is not None:
                 self._agent_data.append_batch(other._agent_data)
-            self._layout = self._layout.append_rows(other._layout, mask)
+            self._layout = self._layout.append_rows(other._layout, mask, other.mask)
             self._mask_data.append_batch(other._mask_data)
             self._n_steps = n_steps
             self._last_row_steps = other._last_row_steps
@@ -147,6 +147,7 @@ class VectorizedDataset(Dataset):
         n_available = self.n_steps
         n_steps = n_available if n_steps is None else n_steps
         assert 0 <= n_steps <= n_available
+        n_left = n_available - n_steps
 
         mask = self.mask > 0
         mask_backend = ArrayBackend.get_array_backend_from(mask)
@@ -160,15 +161,23 @@ class VectorizedDataset(Dataset):
             mask_column[:] = leftover_mask
 
         view = self.create_raw_instance(self._dataset_info)
-        view._extras = self._extras
-        view._data = self._data
-        view._agent_data = self._agent_data
+        leftover_in_last_row = self._last_row_steps is not None and n_left <= self._last_row_steps
+        if leftover_in_last_row:
+            n_rows, open_row = None, n_left > 0
+            view._extras = self._extras
+            view._data = self._data
+            view._agent_data = self._agent_data
+            view_mask = consumed_mask
+        else:
+            n_rows, open_row = self._split_row(mask, n_steps)
+            view._extras = self._extras.get_view(slice(0, n_rows), keep_episodes=True)
+            view._data = self._first_rows(self._data, n_rows)
+            view._agent_data = self._first_rows(self._agent_data, n_rows) if self._agent_data is not None else None
+            view_mask = consumed_mask[:n_rows]
         view._data_shared = True
-        n_left = n_available - n_steps
-        open_row = 0 < n_left and self._last_row_steps is not None and n_left <= self._last_row_steps
-        view._layout = self._layout.split(open_row)
+        view._layout = self._layout.split(open_row, n_rows)
         view._history_state = self._history_state
-        view._mask_data = self._allocate_mask(consumed_mask)
+        view._mask_data = self._allocate_mask(view_mask)
         view._n_steps = n_steps
 
         self._layout.advance_head(consumed_mask, self._last_array())
@@ -376,7 +385,7 @@ class VectorizedDataset(Dataset):
         if to is None:
             to = self._dataset_info.env_backend_name
         mask = self.mask
-        cells = self._active_cells(mask)
+        cells = ArrayBackend.get_array_backend_from(mask).nonzero(mask > 0, size=self.n_steps)
         arrays = [self._gather_cells(array, cells) for array in (self.state, self.action, self.reward,
                                                                  self.next_state, self.absorbing,
                                                                  self.last_or_boundary)]
@@ -404,7 +413,8 @@ class VectorizedDataset(Dataset):
         assert self.is_stateful, "The policy state is requested, but the dataset does not store it."
         if to is None:
             to = self._dataset_info.agent_backend_name
-        cells = self._agent_rows(self._active_cells(self.mask))
+        mask = self.mask
+        cells = self._agent_rows(ArrayBackend.get_array_backend_from(mask).nonzero(mask > 0, size=self.n_steps))
         arrays = [self._gather_cells(array, cells) for array in self._agent_policy_state()]
         return self._convert(*arrays, to=to, backend=self._dataset_info.agent_backend, device=device)
 
@@ -416,11 +426,11 @@ class VectorizedDataset(Dataset):
         Args:
             name (str): the name of the stream;
             cells (Array): cells of the dataset, ``row * n_envs + env``, in the backend of the dataset;
-            steps_before (Array): for each cell, how many steps before it the entry is taken.
+            steps_before (Array): for each cell, how many steps before it the entry is taken, in the backend of the
+                dataset.
 
         Returns:
-            The entry of each cell, and whether it exists: only for a cell that is the first stored step of its
-            environment and continues an episode, at a distance covered by the retained entries. ``None`` when the
+            The entry of each cell and whether it exists, in the backend of the retained entries; ``None`` when the
             stream has no retained entries.
 
         """
@@ -437,7 +447,11 @@ class VectorizedDataset(Dataset):
             reach = windows.shape[1]
             exists = (cells // n_envs == first_row[env]) & (steps_before >= 1) & (steps_before <= reach) & \
                 (self._layout.head[env] == int(EpisodeLayout.Boundary.CONTINUING))
-            entries = windows[env, backend.clip(reach - steps_before, 0, reach - 1)], exists
+            target = ArrayBackend.get_array_backend_from(windows)
+            target_device = target.get_device(windows)
+            env, slot = target.convert(env, backend.clip(reach - steps_before, 0, reach - 1), backend=backend,
+                                       device=target_device)
+            entries = windows[env, slot], target.convert_mask(exists, backend=backend, device=target_device)
         return entries
 
     def item(self):
@@ -603,7 +617,7 @@ class VectorizedDataset(Dataset):
         device = self._dataset_info.env_device
         counts = mask_backend.sum(mask, dim=0)
         env_of_row = mask_backend.repeat(mask_backend.arange(0, len(counts), device=device), counts)
-        if self._layout.coded:
+        if self._layout.stores_boundary_codes:
             boundary = mask_backend.pack_padded_sequence(self._layout.array(), mask)
         else:
             dtype = self._dataset_info.env_backend.to_backend_dtype('int8')
@@ -632,14 +646,6 @@ class VectorizedDataset(Dataset):
         mask_backend = ArrayBackend.get_array_backend_from(mask)
         last = mask_backend.pack_padded_sequence(self._last_array(), mask)
         return (layout, last, *(env_backend.pack_padded_sequence(array, mask) for array in arrays))
-
-    def _active_cells(self, mask):
-        """
-        Returns:
-            The cells of the active steps of ``mask``, row by row, found without synchronizing with the host.
-
-        """
-        return ArrayBackend.get_array_backend_from(mask).nonzero(mask > 0, size=self.n_steps)
 
     def _gather_cells(self, array, cells):
         if isinstance(array, list):
@@ -683,7 +689,7 @@ class VectorizedDataset(Dataset):
 
     def _own_data(self):
         if self._data_shared:
-            self._extras = self._extras.get_view(slice(None), copy=True)
+            self._extras = self._extras.copy()
             self._data = self._data.get_view(slice(None), copy=True)
             if self._agent_data is not None:
                 self._agent_data = self._agent_data.get_view(slice(None), copy=True)
@@ -707,9 +713,11 @@ class VectorizedDataset(Dataset):
 
         mask_backend = ArrayBackend.get_array_backend_from(mask)
         boundary, env_of_row, same_env = self._flat_boundary(mask)
+        env_start = mask_backend.concatenate([mask_backend.ones(min(len(boundary), 1), dtype=bool, device=device),
+                                              ~same_env])
         env_end = mask_backend.concatenate([~same_env, mask_backend.ones(1, dtype=bool, device=device)])
         open_end = env_end & ~(mask_backend.as_array(lasts, device=device) > 0)
-        open_heads = mask_backend.where(boundary & int(EpisodeLayout.Boundary.CONTINUING) > 0)[0]
+        open_heads = mask_backend.where(env_start & (boundary & int(EpisodeLayout.Boundary.CONTINUING) > 0))[0]
         open_tails = mask_backend.where(open_end)[0]
 
         policy_state = None
@@ -733,7 +741,7 @@ class VectorizedDataset(Dataset):
                                         policy_backend=self._dataset_info.agent_backend_name,
                                         device=device,
                                         agent_device=self._dataset_info.agent_device)
-        positions, is_episode_start = flat._segment_starts(flat._last_array())
+        positions, is_episode_start = flat._layout.segment_starts(flat._last_array())
         flat._history_state = self._history_state.emit(positions, env_of_row[positions], is_episode_start, mask_backend)
 
         return flat
@@ -748,6 +756,21 @@ class VectorizedDataset(Dataset):
             _last_row_steps='primitive',
             _stream='primitive'
         )
+
+    @staticmethod
+    def _first_rows(container, n_rows):
+        rows = container.get_view(slice(0, n_rows))
+        if container.capacity is not None:
+            rows.reserve(container.capacity)
+        return rows
+
+    @staticmethod
+    def _split_row(mask, n_steps):
+        backend = ArrayBackend.get_array_backend_from(mask)
+        row_ends = backend.cumsum(backend.sum(mask, dim=1), dim=0)
+        split_row = backend.sum(row_ends < n_steps)
+        split_row, split_end = backend.to_numpy(backend.stack([split_row, row_ends[split_row]], dim=0)).tolist()
+        return split_row + 1, split_end > n_steps
 
     @staticmethod
     def _compute_base_shape(dataset_info, n_steps, n_episodes, core_counts_episodes):
