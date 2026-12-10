@@ -84,8 +84,9 @@ class TorchContainer(Container, backend='torch'):
             view._arrays = list()
             new_len = 0
             for array in self._arrays:
-                buffer = torch.empty_like(array)
                 sliced = array[:self._len][index, ...]
+                buffer = torch.empty((max(len(array), len(sliced)), *array.shape[1:]), dtype=array.dtype,
+                                     device=array.device)
                 new_len = sliced.shape[0]
                 buffer[:new_len] = sliced
                 view._arrays.append(buffer)

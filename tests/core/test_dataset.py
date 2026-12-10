@@ -490,6 +490,12 @@ def test_capacity():
     assert dataset.capacity is None
     assert len(dataset) == 3
 
+    for index in (np.array([0, 2]), slice(0, 4, 2)):
+        view = build_info_dataset(4, 0.0, capacity=8).get_view(index, copy=True)
+        view += build_info_dataset(2, 10.0, capacity=2)
+
+        assert len(view) == 4 and np.array_equal(view.reward, [0., 2., 10., 11.])
+
     info = build_info_dataset(3, 0.0, capacity=3)
 
     assert np.array_equal(info.get_info('idx'), [0., 1., 2.])

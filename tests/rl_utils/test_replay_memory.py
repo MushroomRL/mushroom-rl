@@ -964,6 +964,17 @@ def test_prioritized():
     assert rm.initialized
     assert np.isclose(rm.max_priority, 3.0)
 
+    mdp_info = make_scalar_mdp_info(n_envs=2)
+    rm = PrioritizedReplayMemory(initial_size=1, max_size=20, alpha=0.6, beta=beta)
+    rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+    grid = make_grid(2)
+    fill_grid(grid, [0, 1])
+    rm.add(grid.consume(3), np.array([[1., 2.], [3., 4.]]))
+    with pytest.raises(AssertionError):
+        rm.add(grid.consume(), np.array([5.]))
+
+    assert np.allclose(rm._sampler.priorities(np.arange(4)), [1., 2., 3., 0.])
+
 
 def test_prioritized_history():
     obs_shape = (1,)
@@ -1236,6 +1247,22 @@ def test_vectorized(tmpdir):
     assert rm.size == 6 and rm._buffer._layout.valid[:6].all()
     assert np.array_equal(rm._buffer.state[:6, 0], np.array([0., 10., 1., 11., 2., 12.]))
     assert rm._buffer.sample(5) is not None
+
+    selected = make_grid(2)
+    fill_grid(selected, [0, 1, 2], ends=[(0, 0)])
+    grid = make_grid(2)
+    fill_grid(grid, [0, 1])
+    first = grid.consume(3)
+    grid.clear(keep_leftovers=True)
+    fill_grid(grid, [2])
+    second = grid.consume()
+    for partial, stored in [(selected.select_first_episodes(1), {0}), (first + second, {0, 1, 2, 5, 6, 7}),
+                            (first[0:2], {0, 1, 2}), (second, {1, 2, 3})]:
+        rm = ReplayMemory(initial_size=1, max_size=20)
+        rm.bind(mdp_info, agent_info, HistoryManager.default_streams(mdp_info, agent_info))
+        rm.add(partial)
+
+        assert rm._buffer.sample(5) is None and set(rm._sample_idxs(200).tolist()) == stored
 
     history_manager = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
     rm = ReplayMemory(initial_size=1, max_size=6)

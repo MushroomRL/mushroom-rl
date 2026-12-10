@@ -79,8 +79,8 @@ class GridLayout(EpisodeLayout):
             self._boundary = self._rows()
             self._boundary.append_batch(other._rows())
         self._n_rows += len(other)
+        self._holes = self._holes or other._holes or self._open_row or other._continues_row
         self._open_row = other._open_row
-        self._holes = self._holes or other._holes
         return self
 
     def join_rows(self, other, mask):
@@ -101,7 +101,7 @@ class GridLayout(EpisodeLayout):
         result._n_rows = len(self) + len(other)
         result._head = self._joined_head(other, mask)
         result._continues_row, result._open_row = self._continues_row, other._open_row
-        result._holes = self._holes or other._holes
+        result._holes = self._holes or other._holes or self._open_row or other._continues_row
         return result
 
     def split(self, open_row, n_rows=None):
@@ -135,6 +135,13 @@ class GridLayout(EpisodeLayout):
 
         """
         return self.with_head(self._fresh_head())
+
+    def mark_holes(self):
+        """
+        Record that some rows have fewer active environments than the layout.
+
+        """
+        self._holes = True
 
     def with_head(self, head):
         """
@@ -279,15 +286,17 @@ class GridLayout(EpisodeLayout):
             self._boundary.clear()
         self._carried = self._continues_row = self._open_row = self._holes = False
 
-    def view(self, index, last):
+    def view(self, index, last, mask):
         """
         Select rows as the layout of a standalone dataset, where the first selected step of each environment starts
-        an episode. After a gap in the selection, a step that starts or continues an episode on its own keeps doing
+        an episode. A step whose previous step in its environment is not the previous selected step of that
+        environment is preceded by a gap: there, a step that starts or continues an episode on its own keeps doing
         so; any other step continues its episode, or starts one if the step before it ended an episode.
 
         Args:
             index (slice or Array): the rows selected;
-            last: the ``last`` flags of the rows.
+            last: the ``last`` flags of the rows;
+            mask: the mask of the rows.
 
         Returns:
             The layout of the selected rows.
@@ -297,7 +306,7 @@ class GridLayout(EpisodeLayout):
             start, stop, _ = index.indices(self._n_rows)
             layout = GridLayout(self.backend_name, self._n_envs, self._shape, self._device)
             layout._n_rows = max(stop - start, 0)
-            layout._holes = self._holes
+            layout._holes = self._holes or self._continues_row or self._open_row
             if self._boundary is not None:
                 layout._boundary = self._boundary.get_view(index, copy=True)
             return layout
@@ -306,18 +315,26 @@ class GridLayout(EpisodeLayout):
         rows = last_backend.arange(0, self._n_rows, device=self._device)[index]
         layout = GridLayout(self.backend_name, self._n_envs, self._shape, self._device)
         layout._n_rows = len(rows)
-        layout._holes = self._holes
+        layout._holes = self._holes or self._continues_row or self._open_row
         layout._boundary = self._rows().get_view(rows, copy=True)
         if len(rows) > 1:
-            adjacent = rows[1:] == rows[:-1] + 1
-            previous_open = ~(last[last_backend.clip(rows[1:] - 1, 0, self._n_rows - 1)] > 0)
-            fresh = layout._fresh_head()
-            breaks = last_backend.where(previous_open, int(EpisodeLayout.Boundary.CONTINUING), fresh)
+            mask = last_backend.as_array(mask, device=self._device) > 0
+            source_previous, source_exists = self._previous_active(mask, last_backend)
+            view_mask = mask[rows]
+            view_previous, view_exists = self._previous_active(view_mask, last_backend)
+            previous = source_previous[rows]
+            has_previous = source_exists[rows]
+            envs = last_backend.arange(0, self._n_envs, device=self._device)[None, :]
+            gap = view_exists & ~(has_previous & (rows[view_previous] == previous))
+            ended = last[previous, envs] > 0
+            head = last_backend.as_array(self._head, device=self._device)[None, :]
+            starts = last_backend.where(has_previous, last_backend.where(ended, int(EpisodeLayout.Boundary.FRESH),
+                                                                         int(EpisodeLayout.Boundary.CONTINUING)), head)
             n = len(rows)
             column = layout._boundary.column()
             grid = last_backend.as_array(column, device=self._device) if isinstance(column, list) else column
-            follows = last_backend.expand_dims(~adjacent, 1) & (grid[1:n] == int(EpisodeLayout.Boundary.NONE))
-            grid[1:n] = last_backend.where(follows, breaks, grid[1:n])
+            breaks = view_mask[1:n] & gap[1:n] & (grid[1:n] == int(EpisodeLayout.Boundary.NONE))
+            grid[1:n] = last_backend.where(breaks, starts[1:n], grid[1:n])
             if isinstance(column, list):
                 column[:] = list(grid)
         return layout
@@ -452,6 +469,25 @@ class GridLayout(EpisodeLayout):
         if self.backend_name == 'list':
             return self._backend.zeros(self._n_envs, dtype=self._backend.to_backend_dtype('int8'))
         return int(EpisodeLayout.Boundary.NONE)
+
+    def _previous_active(self, mask, backend):
+        """
+        Args:
+            mask: the mask of the rows;
+            backend (ArrayBackend): the backend of the mask.
+
+        Returns:
+            The row of the previous active step of every cell's environment, and whether that step exists.
+
+        """
+        n_rows = len(mask)
+        positions = backend.arange(0, n_rows, device=self._device)[:, None]
+        envs = backend.arange(0, self._n_envs, device=self._device)[None, :]
+        keys = envs * (n_rows + 1) + backend.where(mask, positions, n_rows)
+        active_rows = backend.argsort(keys.T.reshape(-1)) % n_rows
+        n_before = backend.cumsum(mask * 1, dim=0) - mask * 1
+        previous = active_rows[envs * n_rows + backend.clip(n_before - 1, 0, n_rows - 1)]
+        return previous, n_before > 0
 
     def _resized(self, n_rows):
         return (n_rows,) + tuple(self._shape[1:]) if self.backend_name != 'list' else ()

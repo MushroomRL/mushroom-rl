@@ -86,6 +86,10 @@ class VectorizedDataset(Dataset):
         self._layout.append(n_active == self._data.n_envs)
         self._extras.append_step(info)
 
+    def append_episode_info(self, info, mask=None, n_reset=None):
+        self._own_data()
+        super().append_episode_info(info, mask, n_reset)
+
     def append_theta_vectorized(self, theta, mask, n_reset=None):
         """
         Append the policy parameters of the episodes starting in the environments the mask selects.
@@ -96,6 +100,7 @@ class VectorizedDataset(Dataset):
             n_reset (int, None): number of environments selected by ``mask``, counted from ``mask`` when ``None``.
 
         """
+        self._own_data()
         self._extras.append_theta_vectorized(theta, mask, n_reset)
 
     def consume(self, n_steps=None):
@@ -109,7 +114,8 @@ class VectorizedDataset(Dataset):
             n_steps (int, None): number of steps to split off, at least the number of environments.
 
         Returns:
-            A vectorized dataset sharing this one's data and holding only the steps split off.
+            A vectorized dataset sharing this one's data and holding only the steps split off, along with the
+            episode information and the policy parameters of the episodes starting in them.
 
         Raises:
             AssertionError: if the dataset cannot be consumed.
@@ -138,13 +144,16 @@ class VectorizedDataset(Dataset):
         leftover_in_last_row = self._last_row_steps is not None and n_left <= self._last_row_steps
         if leftover_in_last_row:
             n_rows, open_row = None, n_left > 0
-            view._extras = self._extras
+            split_row = len(self) if n_left == 0 else len(self) - 1
+            split_consumed = consumed_mask[split_row] if 0 < n_left < self._last_row_steps else None
+            view._extras = self._extras.split(None, split_row, split_consumed)
             view._data = self._data
             view._agent_data = self._agent_data
             view_mask = consumed_mask
         else:
             n_rows, open_row = self._split_row(mask, n_steps)
-            view._extras = self._extras.get_view(slice(0, n_rows), keep_episodes=True)
+            split_row = n_rows - 1 if open_row else n_rows
+            view._extras = self._extras.split(n_rows, split_row, consumed_mask[split_row] if open_row else None)
             view._data = self._data.get_view(slice(0, n_rows))
             view._agent_data = self._agent_data.get_view(slice(0, n_rows)) if self._agent_data is not None else None
             view._owned_capacity = self._data.capacity
@@ -163,7 +172,8 @@ class VectorizedDataset(Dataset):
     def clear(self, history_context=None, keep_leftovers=False):
         """
         Clear the dataset. By default, the whole dataset is wiped. With ``keep_leftovers=True`` the steps still
-        active after a :meth:`consume` are kept, moved to the front.
+        active after a :meth:`consume` are kept, moved to the front, along with the episode information and the
+        policy parameters of the episodes starting in them.
 
         Args:
             history_context (HistoryContext, None): the history stream content around the most recent step; the
@@ -202,6 +212,7 @@ class VectorizedDataset(Dataset):
 
                 return n_carry
 
+        self._own_data()
         self._clear_rows()
         self._layout.clear()
         self._mask_data.clear()
@@ -220,7 +231,7 @@ class VectorizedDataset(Dataset):
         return self._flatten()
 
     def get_view(self, index, copy=False):
-        dataset = self._view_rows(index, copy, self._layout.view(index, self._last_array()))
+        dataset = self._view_rows(index, copy, self._layout.view(index, self._last_array(), self.mask))
         dataset._history_state = GridHistoryState(self._data.n_envs, self._dataset_info.agent_backend_name,
                                                   self._dataset_info.agent_device)
         dataset._mask_data = self._mask_data.get_view(index, copy)
@@ -283,17 +294,22 @@ class VectorizedDataset(Dataset):
         device = self._dataset_info.env_device
         layout, last = self._flat_episodes()
         kept = layout.first_episodes(last, n_episodes)
+        starts = layout.row_starts(last)
+        episodes = (mask_backend.cumsum(starts * 1) - 1)[kept & starts]
 
         envs, rows = mask_backend.where(mask.T)
         selected = mask_backend.zeros(*mask.shape, dtype=bool, device=device)
         selected[rows, envs] = kept
 
         view = self.create_raw_instance(self._dataset_info)
-        view._extras = self._extras
+        view._extras = self._extras.select_episodes(episodes)
         view._data = self._data
         view._agent_data = self._agent_data
+        view._data_shared = True
         view._layout = self._layout.fresh_view()
-        view._history_state = self._history_state
+        view._layout.mark_holes()
+        view._history_state = GridHistoryState(self._data.n_envs, self._dataset_info.agent_backend_name,
+                                               self._dataset_info.agent_device)
         view._mask_data = self._allocate_mask(selected)
         view._n_steps = int(mask_backend.sum(kept))
 
@@ -668,6 +684,9 @@ class VectorizedDataset(Dataset):
             self._data = self._data.get_view(slice(None), copy=True)
             if self._agent_data is not None:
                 self._agent_data = self._agent_data.get_view(slice(None), copy=True)
+            if self._layout.stores_boundary_codes:
+                self._layout = self._layout.copy()
+            self._history_state = self._history_state.copy()
             self._data_shared = False
             if self._owned_capacity is not None:
                 self.reserve(self._owned_capacity)

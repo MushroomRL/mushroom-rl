@@ -73,7 +73,8 @@ class VectorizedCircularBuffer(CircularBuffer):
         breaks = grid.breaks()
         if breaks is not None and n_rows > 1:
             self._layout.close_breaks(self.last, rows, breaks, mask)
-        self._layout.record_write(start, rows, mask, merged, grid.open_row, grid.has_holes)
+        holes = grid.has_holes or (grid.continues_row and not merged)
+        self._layout.record_write(start, rows, mask, merged, grid.open_row, holes)
 
         envs = backend.arange(0, self._layout.n_envs, device=device)
         cells = (backend.expand_dims(rows, 1) * self._layout.n_envs + envs).reshape(-1)

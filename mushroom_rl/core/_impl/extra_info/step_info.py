@@ -657,19 +657,6 @@ class StepInfo(MushroomBackendObject):
         return {key: ArrayBackend.convert(value, to=to, backend=self._backend, device=device)
                 for key, value in columns.items()}
 
-    @staticmethod
-    def _reported(info):
-        """
-        Args:
-            info (dict): the information reported at a step.
-
-        Returns:
-            The information without its ``None`` values and without the ``'_<key>'`` masks of its keys.
-
-        """
-        return {key: value for key, value in info.items()
-                if value is not None and not (key.startswith('_') and key[1:] in info)}
-
     def _selection_length(self, index):
         """
         Count the steps held by a selection.
@@ -691,3 +678,16 @@ class StepInfo(MushroomBackendObject):
             return int(backend.sum(index))
 
         return len(index)
+
+    @staticmethod
+    def _reported(info):
+        """
+        Args:
+            info (dict): the information reported at a step.
+
+        Returns:
+            The information without its ``None`` values and without the ``'_<key>'`` masks of its keys.
+
+        """
+        return {key: value for key, value in info.items()
+                if value is not None and not (key.startswith('_') and key[1:] in info)}

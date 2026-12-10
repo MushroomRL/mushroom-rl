@@ -66,6 +66,14 @@ def test_view(backend, device):
     assert len(view) == 2
     assert_equal(container.column(0)[0], [0.0, 0.0])
 
+    repeated = [0, 1, 2, 3] * 2 + [0, 1]
+    index = repeated if backend == 'list' else make_array(backend, repeated, device)
+    view = container.get_view(index, copy=True)
+
+    assert len(view) == 10 and view.capacity == (None if backend == 'list' else 10)
+    assert_equal(view.column(1), [0.0, 1.0, 2.0, 3.0] * 2 + [0.0, 1.0], backend, device)
+    assert container.get_view(slice(0, 2), copy=True).capacity == (None if backend == 'list' else 8)
+
 
 @pytest.mark.parametrize('backend, device', backend_devices())
 def test_concatenate(backend, device):

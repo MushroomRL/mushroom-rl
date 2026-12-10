@@ -43,45 +43,10 @@ class EpisodeInfo(MushroomBackendObject):
             _target_device='none'
         )
 
-    def __add__(self, other):
-        """
-        Combine two EpisodeInfo objects into a new one.
-
-        Args:
-            other (EpisodeInfo): EpisodeInfo which will be combined with this one.
-
-        Returns:
-            A new EpisodeInfo holding the episodes of both, environment by environment.
-
-        """
-        info = self.copy()
-        info += other
-
-        return info
-
-    def __iadd__(self, other):
-        """
-        In-place append: extend every environment's episodes with the ones of another EpisodeInfo.
-
-        Args:
-            other (EpisodeInfo): EpisodeInfo whose episodes will be appended.
-
-        """
-        assert self.n_envs == other.n_envs
-
-        if self._vectorized:
-            for block in other._blocks:
-                self._blocks[0] += block
-        else:
-            self._blocks += [block.copy() for block in other._blocks]
-        self._parsed = None
-
-        return self
-
     def __len__(self):
-        return sum(self._chunk_size(indices) for block in self._blocks for _, indices in block)
+        return sum(self._chunk_size(indices) for _, indices, _, _ in self._chunks())
 
-    def append(self, entry, mask=None, n_selected=None):
+    def append(self, entry, mask=None, n_selected=None, row=None):
         """
         Append the entries of the environments the mask selects, or a single entry when no mask is given.
 
@@ -90,14 +55,35 @@ class EpisodeInfo(MushroomBackendObject):
                 belonging to the only environment otherwise;
             mask (Array, None): boolean mask selecting the environments to append for;
             n_selected (int, None): the number of environments the mask selects, when known; with the torch backend,
-                the entries are then appended without synchronizing with the host.
+                the entries are then appended without synchronizing with the host;
+            row (int, None): the step the episodes start at, or ``None`` when it is not tracked.
 
         """
         if mask is None:
-            self._append_chunk(entry, None)
+            self._append_chunk(entry, None, row)
         else:
-            self._append_masked(entry, mask, n_selected)
+            self._append_masked(entry, mask, n_selected, row)
 
+        self._parsed = None
+
+    def extend(self, other, row_offset=0):
+        """
+        Extend every environment's episodes with the ones of another EpisodeInfo.
+
+        Args:
+            other (EpisodeInfo): EpisodeInfo whose episodes will be appended;
+            row_offset (int, 0): the number of steps preceding the steps of ``other``.
+
+        """
+        assert self.n_envs == other.n_envs
+
+        blocks = [[(entry, indices, None if row is None else row + row_offset, keep)
+                   for entry, indices, row, keep in block] for block in other._blocks]
+        if self._vectorized:
+            for block in blocks:
+                self._blocks[0] += block
+        else:
+            self._blocks += blocks
         self._parsed = None
 
     def parse(self):
@@ -146,24 +132,28 @@ class EpisodeInfo(MushroomBackendObject):
 
     def select(self, index):
         """
-        Select episodes of a single-environment EpisodeInfo.
+        Select episodes.
 
         Args:
-            index (Array): the episode placed at every position.
+            index (Array): the episode placed at every position, counting the episodes of every environment one after
+                the other.
 
         Returns:
-            A new EpisodeInfo holding the selected episodes, in the given order.
+            A new EpisodeInfo holding the selected episodes, in the given order within each environment.
 
         """
-        assert self.n_envs == 1, "Only the episodes of a single environment can be selected."
         values, masks = self._parse_rows()
         entry = {key: self._select(value, index) for key, value in values.items()}
         entry.update({'_' + key: self._select(mask, index) for key, mask in masks.items()})
+        if self._vectorized:
+            envs = self._parse_envs()[index]
+        else:
+            envs = self._backend.zeros(len(index), dtype=int, device=self._device)
 
         info = self.empty()
         info._target_backend_name = self._target_backend_name
         info._target_device = self._target_device
-        info._append_chunk(entry, self._backend.zeros(len(index), dtype=int, device=self._device))
+        info._append_chunk(entry, envs)
 
         return info
 
@@ -176,9 +166,57 @@ class EpisodeInfo(MushroomBackendObject):
         info = EpisodeInfo(1, self.backend_name, self._device, vectorized=False)
         info._target_backend_name = self._target_backend_name
         info._target_device = self._target_device
-        info._blocks = [block.copy() for block in self._blocks if block]
+        info._blocks = [[(entry, indices, None, keep) for entry, indices, _, keep in block]
+                        for block in self._blocks if block]
 
         return info
+
+    def split(self, row, consumed=None):
+        """
+        Split the episodes at a step.
+
+        Args:
+            row (int): the step the split falls in: the episodes starting before it are split off, the ones starting
+                after it are kept;
+            consumed (Array, None): boolean mask selecting the environments whose episodes starting at ``row`` are
+                split off, or ``None`` for none of them.
+
+        Returns:
+            Two new EpisodeInfo objects: the one holding the episodes split off and the one holding the episodes kept.
+
+        """
+        if consumed is not None:
+            consumed = ArrayBackend.convert_mask(consumed, to=self.backend_name, device=self._device)
+
+        taken, kept = self.copy(), self.copy()
+        taken._blocks, kept._blocks = list(), list()
+        for block in self._blocks:
+            taken_block, kept_block = list(), list()
+            for entry, indices, start, keep in block:
+                if start is None or start < row:
+                    taken_block.append((entry, indices, start, keep))
+                elif start > row or consumed is None:
+                    kept_block.append((entry, indices, start, keep))
+                else:
+                    selected = self._select(consumed, indices)
+                    taken_block.append((entry, indices, start, selected if keep is None else keep & selected))
+                    kept_block.append((entry, indices, start, ~selected if keep is None else keep & ~selected))
+            taken._blocks.append(taken_block)
+            kept._blocks.append(kept_block)
+
+        return taken, kept
+
+    def drop_before(self, row):
+        """
+        Drop the episodes starting before the given step, and the ones whose start is not tracked.
+
+        Args:
+            row (int): the first step whose episodes are kept; it becomes the first step.
+
+        """
+        self._blocks = [[(entry, indices, start - row, keep) for entry, indices, start, keep in block
+                         if start is not None and start >= row] for block in self._blocks]
+        self._parsed = None
 
     def empty(self):
         """
@@ -226,44 +264,73 @@ class EpisodeInfo(MushroomBackendObject):
         """
         return [[]] if self._vectorized else []
 
-    def _append_masked(self, entry, mask, n_selected):
+    def _append_masked(self, entry, mask, n_selected, row):
         """
         Append the entries of the environments the mask selects.
 
         Args:
             entry (dict): the entry covering every environment;
             mask (Array): boolean mask selecting the environments to append for;
-            n_selected (int, None): the number of environments the mask selects, when known.
+            n_selected (int, None): the number of environments the mask selects, when known;
+            row (int, None): the step the episodes start at, or ``None`` when it is not tracked.
 
         """
         mask = ArrayBackend.convert_mask(mask, to=self.backend_name, device=self._device)
         indices = ArrayBackend.get_array_backend_from(mask).nonzero(mask, size=n_selected)
 
         if len(indices) > 0:
-            self._append_chunk({key: self._select(value, indices) for key, value in entry.items()}, indices)
+            self._append_chunk({key: self._select(value, indices) for key, value in entry.items()}, indices, row)
 
-    def _append_chunk(self, entry, indices):
+    def _append_chunk(self, entry, indices, row=None):
         """
         Store an appended entry: in the only block when the entries are vectorized, in a new block otherwise.
 
         Args:
             entry (dict): the entry, restricted to the selected environments when ``indices`` is given;
             indices (Array, None): the environments the rows of the entry belong to, or ``None`` for a single
-                entry of the first environment.
+                entry of the first environment;
+            row (int, None): the step the episodes start at, or ``None`` when it is not tracked.
 
         """
         if self._vectorized:
-            self._blocks[0].append((entry, indices))
+            self._blocks[0].append((entry, indices, row, None))
         else:
-            self._blocks.append([(entry, indices)])
+            self._blocks.append([(entry, indices, row, None)])
 
     def _chunks(self):
         """
         Returns:
-            The stored chunks, as ``(entry, indices)`` pairs, block after block.
+            The stored chunks, as ``(entry, indices, row, keep)`` tuples, block after block, with their pending
+            selections applied.
 
         """
+        self._apply_selections()
         return [chunk for block in self._blocks for chunk in block]
+
+    def _apply_selections(self):
+        """
+        Restrict the chunks that carry a pending selection to the rows it keeps, with a single synchronization with
+        the host for all of them.
+
+        """
+        pending = [keep for block in self._blocks for _, _, _, keep in block if keep is not None]
+
+        if pending:
+            backend = ArrayBackend.get_array_backend_from(pending[0])
+            counts = iter(backend.to_numpy(backend.stack([backend.sum(keep) for keep in pending], dim=0)).tolist())
+
+            for block in self._blocks:
+                applied = list()
+                for entry, indices, row, keep in block:
+                    if keep is None:
+                        applied.append((entry, indices, row, keep))
+                    else:
+                        n_kept = next(counts)
+                        if n_kept > 0:
+                            positions = backend.nonzero(keep, size=n_kept)
+                            applied.append(({key: self._select(value, positions) for key, value in entry.items()},
+                                            self._select(indices, positions), row, None))
+                block[:] = applied
 
     def _write_chunk(self, values, masks, reported, entry, indices, offset, n_rows):
         """
@@ -303,7 +370,7 @@ class EpisodeInfo(MushroomBackendObject):
             device the episodes are stored in.
 
         """
-        chunks = [(self._reported(entry), entry, indices) for entry, indices in self._chunks()]
+        chunks = [(self._reported(entry), entry, indices) for entry, indices, _, _ in self._chunks()]
         n_rows = sum(self._chunk_size(indices) for _, _, indices in chunks)
 
         keys = list()
@@ -335,7 +402,7 @@ class EpisodeInfo(MushroomBackendObject):
 
         """
         order = None
-        all_indices = [indices for _, indices in self._chunks() if indices is not None]
+        all_indices = [indices for _, indices, _, _ in self._chunks() if indices is not None]
 
         if all_indices:
             backend = ArrayBackend.get_array_backend_from(all_indices[0])
@@ -345,13 +412,26 @@ class EpisodeInfo(MushroomBackendObject):
             offset = 0
             for block in self._blocks:
                 if block:
-                    envs = backend.concatenate([single if indices is None else indices for _, indices in block])
+                    envs = backend.concatenate([single if indices is None else indices for _, indices, _, _ in block])
                     orders.append(backend.argsort(envs) + offset)
                     offset += len(envs)
 
             order = backend.concatenate(orders)
 
         return order
+
+    def _parse_envs(self):
+        """
+        Returns:
+            The environment of every parsed row.
+
+        """
+        chunks = self._chunks()
+        all_indices = [indices for _, indices, _, _ in chunks if indices is not None]
+        backend = ArrayBackend.get_array_backend_from(all_indices[0])
+        single = backend.zeros(1, dtype=int, device=backend.get_device(all_indices[0]))
+        envs = backend.concatenate([single if indices is None else indices for _, indices, _, _ in chunks])
+        return envs[self._parse_order()]
 
     def _convert(self, columns):
         """

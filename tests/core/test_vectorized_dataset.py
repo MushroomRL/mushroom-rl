@@ -141,6 +141,18 @@ def test_array_view():
     converted = consumed.to_backend('torch', 'cpu')[np.array([0, 3])]
 
     assert np.array_equal(to_numpy(converted.compute_J(skip_incomplete=False)), np.array([1., 4., 1., 4.]))
+    assert len(consumed[np.array([2, 0])].get_init_states()) == 4
+
+    holes = VectorizedDataset(make_info(), n_steps=10)
+    for t, (mask, last) in enumerate(zip([[True, True], [False, True], [True, True]], [False, False, True])):
+        state = np.full((2, 2), float(t))
+        step = (state, np.zeros((2, 1)), np.full(2, 2. ** t), state + 1, np.zeros(2, dtype=bool),
+                np.array([last, False]), torch.zeros(2, 1), torch.zeros(2, 1))
+        holes.append_vectorized(step, {}, np.array(mask))
+    hole_view = holes[np.array([0, 2])]
+
+    assert np.array_equal(hole_view.compute_J(0.5, skip_incomplete=False), [3., 1., 4.])
+    assert np.array_equal(hole_view.episodes_length, [2])
 
 
 def test_grid_methods():
@@ -181,6 +193,29 @@ def test_grid_methods():
     with pytest.raises(IndexError):
         continued.select_first_episodes(5)
 
+    episodic = VectorizedDataset(make_info(), n_steps=10)
+    starts = np.array([True, True])
+    for t, last in enumerate([[False, False], [True, False], [False, True], [True, False], [False, True]]):
+        if starts.any():
+            episodic.append_theta_vectorized(torch.tensor([[t], [10. + t]]), starts)
+            episodic.append_episode_info({'ep': np.array([t, 10. + t])}, starts)
+        state = np.array([[t, t], [10. + t, 10. + t]])
+        step = (state, np.zeros((2, 1)), np.ones(2), state + 1, np.zeros(2, dtype=bool), np.array(last),
+                torch.zeros(2, 1), torch.zeros(2, 1))
+        episodic.append_vectorized(step, {}, np.array([True, True]))
+        starts = np.array(last)
+    returns = episodic.compute_J()
+    selected = episodic.select_first_episodes(3)
+
+    assert np.array_equal(selected.theta[:, 0], [0., 2., 10.])
+    assert np.array_equal(selected.episode_info['ep'], [0., 2., 10.])
+    assert np.array_equal(selected.flatten().get_init_states()[:, 0], [0., 2., 10.])
+
+    selected.clear()
+
+    assert episodic.n_steps == 10 and np.array_equal(episodic.compute_J(), returns)
+    assert np.array_equal(episodic.theta[:, 0], [0., 2., 4., 10., 13.])
+
 
 def test_clear_leftovers():
     dataset = VectorizedDataset(make_info(), n_steps=10)
@@ -192,6 +227,7 @@ def test_clear_leftovers():
     assert dataset.n_steps == 1
 
     consumed.flatten()
+    consumed.clear()
     n_carry = dataset.clear(keep_leftovers=True)
 
     assert int(n_carry) == 1
@@ -235,6 +271,41 @@ def test_clear_leftovers():
     dataset.clear(keep_leftovers=True)
 
     assert np.array_equal(dataset.parse().state[:, 0], np.array([2.0, 2.0]))
+
+    coded = VectorizedDataset(make_info(), n_steps=20)
+    append_steps(coded, 1)
+    coded += make_episodes()[np.array([0, 2])]
+    append_steps(coded, 1)
+    coded.consume(7).clear()
+
+    assert coded._layout.stores_boundary_codes and int(coded.clear(keep_leftovers=True)) == 1
+
+    split = VectorizedDataset(make_info(), n_steps=10)
+    starts = np.array([True, True])
+    for t, last in enumerate([[False, True], [False, False], [True, False], [False, False]]):
+        if starts.any():
+            split.append_episode_info({'ep': np.array([t, 10. + t])}, starts)
+            split.append_theta_vectorized(torch.tensor([[t], [10. + t]]), starts)
+        state = np.array([[t, t], [10. + t, 10. + t]])
+        step = (state, np.zeros((2, 1)), np.ones(2), state + 1, np.zeros(2, dtype=bool), np.array(last),
+                torch.zeros(2, 1), torch.zeros(2, 1))
+        split.append_vectorized(step, {}, np.array([True, True]))
+        starts = np.array(last)
+        if t == 1:
+            first = split.consume(3).flatten()
+            split.clear(keep_leftovers=True)
+    second = split.consume(3)
+
+    assert np.array_equal(second.theta[:, 0], [11.])
+
+    second = second.flatten()
+    split.clear(keep_leftovers=True)
+    third = split.consume().flatten()
+    joined = first + second + third
+
+    assert np.array_equal(first.episode_info['ep'], [0., 10.]) and np.array_equal(first.theta[:, 0], [0., 10.])
+    assert np.array_equal(second.episode_info['ep'], [11.]) and np.array_equal(third.theta[:, 0], [3.])
+    assert np.array_equal(joined.episode_info['ep'], joined.get_init_states()[:, 0])
 
 
 @pytest.mark.parametrize('episode_ends, lasts',

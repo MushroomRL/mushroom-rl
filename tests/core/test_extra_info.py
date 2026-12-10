@@ -827,12 +827,13 @@ def test_episode_info():
     second.append({'theta': np.array([[2.], [3.]])}, np.ones(2, dtype=bool))
     second.append({'theta': np.array([[4.], [5.]])}, np.array([False, True]))
 
-    merged = first + second
+    merged = first.copy()
+    merged.extend(second)
 
     assert np.array_equal(merged.parse()['theta'], np.array([[0.], [2.], [1.], [3.], [5.]]))
     assert np.array_equal(first.parse()['theta'], np.array([[0.], [1.]]))
 
-    first += second
+    first.extend(second)
 
     assert np.array_equal(first.parse()['theta'], np.array([[0.], [2.], [1.], [3.], [5.]]))
 

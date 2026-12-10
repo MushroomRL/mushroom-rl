@@ -69,9 +69,10 @@ class ExtraInfo(MushroomBackendObject):
             other (ExtraInfo): ExtraInfo whose content will be appended.
 
         """
+        n_steps = self._step_info.n_steps
         self._step_info += other._step_info
-        self._episode_info += other._episode_info
-        self._theta += other._theta
+        self._episode_info.extend(other._episode_info, n_steps)
+        self._theta.extend(other._theta, n_steps)
 
         return self
 
@@ -87,7 +88,8 @@ class ExtraInfo(MushroomBackendObject):
 
     def append_episode(self, info, mask=None, n_reset=None):
         """
-        Append the information reported by a reset, keeping only the environments that were reset.
+        Append the information reported by a reset, keeping only the environments that were reset. With a mask, the
+        episodes start at the next step appended.
 
         Args:
             info (dict): the information the reset reported;
@@ -95,7 +97,7 @@ class ExtraInfo(MushroomBackendObject):
             n_reset (int, None): number of environments reset in ``mask``, counted from ``mask`` when ``None``.
 
         """
-        self._episode_info.append(info, mask, n_reset)
+        self._episode_info.append(info, mask, n_reset, None if mask is None else self._step_info.n_steps)
 
     def append_theta(self, theta):
         """
@@ -109,7 +111,8 @@ class ExtraInfo(MushroomBackendObject):
 
     def append_theta_vectorized(self, theta, mask, n_reset=None):
         """
-        Append the policy parameters of the environments the mask selects.
+        Append the policy parameters of the environments the mask selects, whose episodes start at the next step
+        appended.
 
         Args:
             theta (Array): the policy parameters, one entry per environment;
@@ -117,7 +120,7 @@ class ExtraInfo(MushroomBackendObject):
             n_reset (int, None): number of environments reset in ``mask``, counted from ``mask`` when ``None``.
 
         """
-        self._theta.append({'theta': theta}, mask, n_reset)
+        self._theta.append({'theta': theta}, mask, n_reset, self._step_info.n_steps)
 
     def parse_steps(self):
         """
@@ -156,15 +159,13 @@ class ExtraInfo(MushroomBackendObject):
 
         return extras
 
-    def get_view(self, index, copy=False, keep_episodes=False):
+    def get_view(self, index, copy=False):
         """
         Select a subset of the stored steps.
 
         Args:
             index (int, slice, ndarray, tensor): the steps the result should contain;
-            copy (bool, False): whether the steps should be copied rather than shared;
-            keep_episodes (bool, False): whether the result shares the episode information and the policy
-                parameters of this one instead of dropping them.
+            copy (bool, False): whether the steps should be copied rather than shared.
 
         Returns:
             A new ExtraInfo holding only the selected steps.
@@ -172,23 +173,43 @@ class ExtraInfo(MushroomBackendObject):
         """
         extras = self.empty()
         extras._step_info = self._step_info.get_view(index, copy)
-        if keep_episodes:
-            extras._episode_info = self._episode_info
-            extras._theta = self._theta
+
+        return extras
+
+    def split(self, n_steps, step, consumed=None):
+        """
+        Split off the leading steps along with the episodes starting in them; this object keeps only the other
+        episodes.
+
+        Args:
+            n_steps (int, None): the number of leading steps the split-off part holds, or ``None`` for all of them;
+            step (int): the step the split falls in: the episodes starting before it are split off, the ones starting
+                after it are kept;
+            consumed (Array, None): boolean mask selecting the environments whose episodes starting at ``step`` are
+                split off, or ``None`` for none of them.
+
+        Returns:
+            A new ExtraInfo sharing the leading steps and holding the episodes split off.
+
+        """
+        extras = self.empty()
+        extras._step_info = self._step_info if n_steps is None else self._step_info.get_view(slice(0, n_steps))
+        extras._episode_info, self._episode_info = self._episode_info.split(step, consumed)
+        extras._theta, self._theta = self._theta.split(step, consumed)
 
         return extras
 
     def keep_from(self, first_step):
         """
-        Drop the steps before the given one, along with the episode information and the policy parameters.
+        Drop the steps before the given one, along with the episodes starting before it.
 
         Args:
             first_step (int): index of the first step to keep.
 
         """
         self._step_info.drop_before(first_step)
-        self._episode_info.clear()
-        self._theta.clear()
+        self._episode_info.drop_before(first_step)
+        self._theta.drop_before(first_step)
 
     def flatten(self, mask=None, n_steps=None):
         """
@@ -235,6 +256,26 @@ class ExtraInfo(MushroomBackendObject):
             extras._episode_info = self._episode_info.select(episodes[backend.nonzero(starts, len(self._episode_info))])
         if len(self._theta) > 0:
             extras._theta = self._theta.select(episodes[backend.nonzero(starts, len(self._theta))])
+
+        return extras
+
+    def select_episodes(self, index):
+        """
+        Copy the information keeping only the given episodes.
+
+        Args:
+            index (Array): the episodes to keep, counting the episodes of every environment one after the other.
+
+        Returns:
+            A copy sharing the step information, holding only the given episodes.
+
+        """
+        extras = self.empty()
+        extras._step_info = self._step_info
+        if len(self._episode_info) > 0:
+            extras._episode_info = self._episode_info.select(index)
+        if len(self._theta) > 0:
+            extras._theta = self._theta.select(index)
 
         return extras
 

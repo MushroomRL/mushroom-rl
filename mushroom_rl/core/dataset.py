@@ -532,6 +532,8 @@ class Dataset(DataBuffer):
         dataset._agent_data = (self._agent_data.get_view(self._agent_rows(index), copy)
                                if self._agent_data is not None else None)
         dataset._layout = layout
+        if copy and dataset._data.capacity is not None:
+            dataset._layout.reserve(dataset._data.capacity)
 
         return dataset
 
