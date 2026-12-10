@@ -49,10 +49,7 @@ class SequentialCore(Core):
 
         self._end(record)
 
-        if self._core_logic.n_steps_per_fit is None and self._core_logic.n_episodes_per_fit is None:
-            return dataset
-        else:
-            return None
+        return dataset
 
     def _step(self, draw_action, render, record):
         """
