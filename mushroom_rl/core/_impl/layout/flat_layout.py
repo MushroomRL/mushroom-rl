@@ -3,8 +3,8 @@ from .episode_layout import EpisodeLayout
 
 class FlatLayout(EpisodeLayout):
     """
-    Base class for the row structure of a flat dataset: where each stored row breaks from the previous one, and the
-    episodes left open to the datasets joined before and after it.
+    Base class for the row structure of a flat dataset: how its rows form episodes, including the episodes it
+    continues from the dataset before it and the ones it leaves open to the dataset after it.
 
     """
     def __init__(self, backend, shape=(), device=None):
@@ -34,10 +34,11 @@ class FlatLayout(EpisodeLayout):
 
     def append_batch(self, other, last):
         """
-        Append the rows of another layout, pairing its continuing episodes with the open ones of this layout.
+        Append the rows of another layout to this non-empty one, pairing its continuing episodes with the open ones of
+        this layout.
 
         Args:
-            other (FlatLayout): the layout to append;
+            other (FlatLayout): the non-empty layout to append;
             last: the ``last`` flags of this layout.
 
         Returns:
@@ -52,8 +53,9 @@ class FlatLayout(EpisodeLayout):
         stitched, tails, heads = self._pair(other, last)
         assert heads is None, \
             "Cannot append in place a dataset whose continuing episodes do not continue the final row."
+        open_heads, open_tails = self._joined_ends(other)
         layout = self._append(other, stitched)
-        layout._open_heads, layout._open_tails = self._joined_ends(other)
+        layout._open_heads, layout._open_tails = open_heads, open_tails
         return layout, stitched
 
     def concatenate(self, other, last, other_last):
@@ -171,6 +173,31 @@ class FlatLayout(EpisodeLayout):
         return self._coded_from_array(boundary_code,
                                       open_heads=self._backend.zeros(0, dtype=int, device=self._device),
                                       open_tails=self._backend.zeros(0, dtype=int, device=self._device))
+
+    def first_episodes(self, last, n_episodes):
+        """
+        Find the rows of the first complete episodes, the ones that start and end in this layout.
+
+        Args:
+            last: the ``last`` flags of this layout;
+            n_episodes (int): the number of episodes.
+
+        Returns:
+            Whether each row belongs to one of the first ``n_episodes`` complete episodes.
+
+        Raises:
+            IndexError: if the layout holds fewer than ``n_episodes`` complete episodes.
+
+        """
+        ends = self.segment_ends(last) > 0
+        flags = ends * 1
+        segment = self._backend.cumsum(flags) - flags
+        _, starts_episode = self.segment_starts(last)
+        complete = ((last[self._backend.where(ends)[0]] > 0) & starts_episode) * 1
+        n_complete = int(self._backend.sum(complete))
+        if n_complete < n_episodes:
+            raise IndexError(f"The dataset holds {n_complete} complete episodes, {n_episodes} were requested.")
+        return ((complete > 0) & (self._backend.cumsum(complete) <= n_episodes))[segment]
 
     def walk_back(self, last, anchors, n_hops):
         """
@@ -297,8 +324,4 @@ class FlatLayout(EpisodeLayout):
         return False, tails, heads
 
     def _joined_ends(self, other):
-        if len(other) == 0:
-            return self._open_heads, self._open_tails
-        if len(self) == 0:
-            return other._open_heads, other._open_tails
         return self._open_heads, None if other._open_tails is None else other._open_tails + len(self)

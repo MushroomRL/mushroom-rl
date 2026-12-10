@@ -7,7 +7,7 @@ from .ring_layout import RingLayout
 class StreamRingLayout(RingLayout):
     """
     Class for the row structure of a circular buffer of a single environment, whose stored episodes occupy
-    consecutive positions: the write head, whether the buffer has wrapped, and the open episode of the last write.
+    consecutive positions.
 
     """
     def __init__(self, backend, max_size, device=None):

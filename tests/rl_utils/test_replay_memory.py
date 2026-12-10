@@ -1318,8 +1318,6 @@ def test_joined_blocks():
 
     assert np.array_equal(in_place.state[:, 0], joined.state[:, 0])
     assert np.array_equal(in_place.last_or_boundary, joined.last_or_boundary)
-    with pytest.raises(AssertionError):
-        first.copy().append_batch(second)
 
     history_manager = HistoryManager.default_streams(make_scalar_mdp_info(), make_agent_info(), history_length=3)
     rm = ReplayMemory(initial_size=2, max_size=100)

@@ -26,6 +26,7 @@ class VectorizedDataset(Dataset):
                                            dataset_info.env_device, self._data.n_envs)
         self._mask_shared = False
         self._data_shared = False
+        self._owned_capacity = None
         self._n_steps = 0
         self._last_row_steps = 0
         self._stream = True
@@ -45,7 +46,7 @@ class VectorizedDataset(Dataset):
         result._extras = self._extras + other._extras
         result._data = self._data + other._data
         result._agent_data = (self._agent_data + other._agent_data) if self._agent_data is not None else None
-        result._layout = self._layout.join_rows(other._layout, self.mask, other.mask)
+        result._layout = self._layout.join_rows(other._layout, self.mask)
         result._mask_data = self._mask_data + other._mask_data
         result._history_state = self._history_state.copy()
         result._n_steps = self.n_steps + other.n_steps
@@ -54,33 +55,6 @@ class VectorizedDataset(Dataset):
 
     def append(self, step, info):
         raise RuntimeError("Trying to use append on a vectorized dataset")
-
-    def append_batch(self, other):
-        """
-        Append the steps of another vectorized dataset in place; nothing is appended for an empty dataset.
-
-        Args:
-            other (VectorizedDataset): dataset whose steps will be appended.
-
-        Raises:
-            AssertionError: if the two datasets hold a different number of environments.
-
-        """
-        if len(other) > 0:
-            assert self._data.n_envs == other._data.n_envs, \
-                "Only vectorized datasets of the same number of environments can be joined: flatten them first."
-            self._own_data()
-            n_steps = self.n_steps + other.n_steps
-            mask = self.mask
-            if len(self) == 0:
-                self._history_state = other._history_state.copy()
-            self._data.append_batch(other._data)
-            if self._agent_data is not None:
-                self._agent_data.append_batch(other._agent_data)
-            self._layout = self._layout.append_rows(other._layout, mask, other.mask)
-            self._mask_data.append_batch(other._mask_data)
-            self._n_steps = n_steps
-            self._last_row_steps = other._last_row_steps
 
     def reserve(self, capacity):
         self._own_data()
@@ -114,7 +88,7 @@ class VectorizedDataset(Dataset):
 
     def append_theta_vectorized(self, theta, mask, n_reset=None):
         """
-        Append the policy parameters of the active environments to their per-environment ``theta`` lists.
+        Append the policy parameters of the episodes starting in the environments the mask selects.
 
         Args:
             theta (Array): the policy parameters, one entry per environment;
@@ -171,8 +145,9 @@ class VectorizedDataset(Dataset):
         else:
             n_rows, open_row = self._split_row(mask, n_steps)
             view._extras = self._extras.get_view(slice(0, n_rows), keep_episodes=True)
-            view._data = self._first_rows(self._data, n_rows)
-            view._agent_data = self._first_rows(self._agent_data, n_rows) if self._agent_data is not None else None
+            view._data = self._data.get_view(slice(0, n_rows))
+            view._agent_data = self._agent_data.get_view(slice(0, n_rows)) if self._agent_data is not None else None
+            view._owned_capacity = self._data.capacity
             view_mask = consumed_mask[:n_rows]
         view._data_shared = True
         view._layout = self._layout.split(open_row, n_rows)
@@ -188,8 +163,7 @@ class VectorizedDataset(Dataset):
     def clear(self, history_context=None, keep_leftovers=False):
         """
         Clear the dataset. By default, the whole dataset is wiped. With ``keep_leftovers=True`` the steps still
-        active after a :meth:`consume` (the leftover the fit did not consume) are compacted to the front and
-        kept, so the next fit starts with them.
+        active after a :meth:`consume` are kept, moved to the front.
 
         Args:
             history_context (HistoryContext, None): the history stream content around the most recent step; the
@@ -231,8 +205,7 @@ class VectorizedDataset(Dataset):
         self._clear_rows()
         self._layout.clear()
         self._mask_data.clear()
-        self._history_state.reset(history_context, backend.zeros(self._data.n_envs, dtype=bool,
-                                                                 device=self._dataset_info.env_device), backend)
+        self._history_state.reset(history_context)
         self._n_steps = 0
         self._last_row_steps = 0
 
@@ -240,17 +213,16 @@ class VectorizedDataset(Dataset):
 
     def flatten(self):
         """
-        Turn the padded per-environment data into a flat :class:`Dataset`, dropping the inactive entries via the
-        mask and concatenating the environments end to end.
-
         Returns:
-            A flat :class:`Dataset`.
+            A flat :class:`Dataset` holding the active steps, the environments one after the other.
 
         """
         return self._flatten()
 
     def get_view(self, index, copy=False):
         dataset = self._view_rows(index, copy, self._layout.view(index, self._last_array()))
+        dataset._history_state = GridHistoryState(self._data.n_envs, self._dataset_info.agent_backend_name,
+                                                  self._dataset_info.agent_device)
         dataset._mask_data = self._mask_data.get_view(index, copy)
         dataset._mask_shared = not copy
         dataset._n_steps = None
@@ -263,7 +235,7 @@ class VectorizedDataset(Dataset):
         Args:
             anchors (Array): the starting cell of each walk, ``row * n_envs + env``;
             n_hops (int): the number of steps to walk;
-            last (None): the ``last`` flags of the steps; by default the ones of this dataset.
+            last (Array, None): the ``last`` flags of the steps; by default the ones of this dataset.
 
         Returns:
             The ``(positions, valid)`` arrays of shape ``(len(anchors), n_hops + 1)``: column ``k`` holds the cell
@@ -281,7 +253,7 @@ class VectorizedDataset(Dataset):
         Args:
             anchors (Array): the starting cell of each walk, ``row * n_envs + env``;
             n_hops (int): the number of steps to walk;
-            last (None): the ``last`` flags of the steps, as in :meth:`walk_back`.
+            last (Array, None): the ``last`` flags of the steps, as in :meth:`walk_back`.
 
         Returns:
             The ``(positions, valid)`` arrays, as in :meth:`walk_back`.
@@ -310,29 +282,17 @@ class VectorizedDataset(Dataset):
         mask_backend = ArrayBackend.get_array_backend_from(mask)
         device = self._dataset_info.env_device
         layout, last = self._flat_episodes()
-        ends = layout.segment_ends(last) > 0
-        flags = ends * 1
-        segment = mask_backend.cumsum(flags) - flags
-        complete = (last[mask_backend.where(ends)[0]] > 0) * 1
-        n_complete = int(mask_backend.sum(complete))
-        if n_complete < n_episodes:
-            raise IndexError(f"The dataset holds {n_complete} complete episodes, {n_episodes} were requested.")
-        kept = ((complete > 0) & (mask_backend.cumsum(complete) <= n_episodes))[segment]
+        kept = layout.first_episodes(last, n_episodes)
 
         envs, rows = mask_backend.where(mask.T)
         selected = mask_backend.zeros(*mask.shape, dtype=bool, device=device)
         selected[rows, envs] = kept
-        first_kept = mask_backend.min(mask_backend.where(selected, mask_backend.expand_dims(
-            mask_backend.arange(0, len(mask), device=device), 1), len(mask)), dim=0)
-        first_active = mask_backend.min(mask_backend.where(mask, mask_backend.expand_dims(
-            mask_backend.arange(0, len(mask), device=device), 1), len(mask)), dim=0)
-        head = mask_backend.where(first_kept == first_active, self._layout.head, int(EpisodeLayout.Boundary.FRESH))
 
         view = self.create_raw_instance(self._dataset_info)
         view._extras = self._extras
         view._data = self._data
         view._agent_data = self._agent_data
-        view._layout = self._layout.with_head(head)
+        view._layout = self._layout.fresh_view()
         view._history_state = self._history_state
         view._mask_data = self._allocate_mask(selected)
         view._n_steps = int(mask_backend.sum(kept))
@@ -341,7 +301,7 @@ class VectorizedDataset(Dataset):
 
     def select_random_samples(self, n_samples):
         """
-        Return the randomly picked desired number of steps, drawn among the active ones with replacement.
+        Pick ``n_samples`` active steps of this dataset at random, with replacement.
 
         Args:
             n_samples (int): the number of steps to pick from the dataset.
@@ -539,6 +499,7 @@ class VectorizedDataset(Dataset):
         new_dataset._mask_shared = False
         new_dataset._n_steps = None
         new_dataset._data_shared = False
+        new_dataset._owned_capacity = None
         new_dataset._last_row_steps = None
         new_dataset._stream = False
 
@@ -601,6 +562,20 @@ class VectorizedDataset(Dataset):
             self._n_steps = int(self._dataset_info.env_backend.as_array(
                 self.mask, device=self._dataset_info.env_device).sum())
         return self._n_steps
+
+    def _append_batch(self, other):
+        assert self._data.n_envs == other._data.n_envs, \
+            "Only vectorized datasets of the same number of environments can be joined: flatten them first."
+        self._own_data()
+        n_steps = self.n_steps + other.n_steps
+        mask = self.mask
+        self._data.append_batch(other._data)
+        if self._agent_data is not None:
+            self._agent_data.append_batch(other._agent_data)
+        self._layout = self._layout.append_rows(other._layout, mask)
+        self._mask_data.append_batch(other._mask_data)
+        self._n_steps = n_steps
+        self._last_row_steps = other._last_row_steps
 
     def _create_layout(self, dataset_info, n_steps, n_envs):
         boundary_shape = self._base_shape if self._base_shape is not None else ()
@@ -694,6 +669,8 @@ class VectorizedDataset(Dataset):
             if self._agent_data is not None:
                 self._agent_data = self._agent_data.get_view(slice(None), copy=True)
             self._data_shared = False
+            if self._owned_capacity is not None:
+                self.reserve(self._owned_capacity)
 
     def _flatten(self):
         if len(self) == 0:
@@ -753,16 +730,10 @@ class VectorizedDataset(Dataset):
             _mask_shared='primitive',
             _n_steps='primitive',
             _data_shared='primitive',
+            _owned_capacity='primitive',
             _last_row_steps='primitive',
             _stream='primitive'
         )
-
-    @staticmethod
-    def _first_rows(container, n_rows):
-        rows = container.get_view(slice(0, n_rows))
-        if container.capacity is not None:
-            rows.reserve(container.capacity)
-        return rows
 
     @staticmethod
     def _split_row(mask, n_steps):

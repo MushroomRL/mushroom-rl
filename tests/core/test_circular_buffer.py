@@ -79,7 +79,7 @@ def test_unsupported():
     block = make_block([0, 1], [False, True])
 
     with pytest.raises(AssertionError):
-        block.append_batch(source)
+        block += source
     with pytest.raises(AssertionError):
         buffer.append(source)
     with pytest.raises(AssertionError):

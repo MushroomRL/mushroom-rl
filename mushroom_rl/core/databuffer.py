@@ -83,8 +83,8 @@ class DataBuffer(MushroomObject):
         Args:
             anchors (Array): the storage position each walk starts from;
             n_hops (int): the number of steps to walk;
-            last (None): the flags of the final storage position of every stored segment; by default the ones of this
-                data buffer. The walk runs on their backend and device.
+            last (Array, None): the flags of the final storage position of every stored segment; by default the ones
+                of this data buffer. The walk runs on their backend and device.
 
         Returns:
             The ``(positions, valid)`` arrays of shape ``(len(anchors), n_hops + 1)``: column ``k`` holds the storage
@@ -101,7 +101,8 @@ class DataBuffer(MushroomObject):
         Args:
             anchors (Array): the storage position each walk starts from;
             n_hops (int): the number of steps to walk;
-            last (None): the flags of the final storage position of every stored segment, as in :meth:`walk_back`.
+            last (Array, None): the flags of the final storage position of every stored segment, as in
+                :meth:`walk_back`.
 
         Returns:
             The ``(positions, valid)`` arrays, as in :meth:`walk_back`.

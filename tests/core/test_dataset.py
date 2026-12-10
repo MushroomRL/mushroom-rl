@@ -345,7 +345,7 @@ def test_policy_backend_split():
 
     appended = dataset.copy()
     appended.reserve(2 * n)
-    appended.append_batch(dataset)
+    appended += dataset
 
     assert len(appended) == 2 * n
     assert torch.equal(appended.policy_state, torch.from_numpy(np.concatenate([policy_states, policy_states])))
@@ -413,6 +413,33 @@ def test_add():
     assert np.array_equal(a.reward, reference.reward)
     assert np.array_equal(a.info['idx'], reference.info['idx'])
     assert np.array_equal(a.episode_info['ep'], reference.episode_info['ep'])
+
+    first, second = build_continued_blocks()
+    joined = first + second
+
+    assert np.array_equal(joined.state[:, 0], [0., 1., 2., 3., 10., 11., 12., 13.])
+    assert np.array_equal(joined.get_init_states()[:, 0], [0., 3., 10., 12.])
+    assert np.array_equal(joined.episode_info['ep'], [0., 3., 10., 12.])
+    assert np.array_equal(joined.theta[:, 0], [0., 3., 10., 12.])
+
+
+def build_continued_blocks():
+    info = DataBufferInfo('numpy', 'numpy', None, None, 10, 0.9, (1,), float, (1,), float, None, n_envs=2)
+    grid = Dataset(info, n_steps=4)
+    lasts = [[False, False], [False, True], [True, False], [True, True]]
+    resets = [[True, True], [False, False], [False, True], [True, False]]
+    blocks = list()
+    for t in range(4):
+        if any(resets[t]):
+            grid.append_episode_info({'ep': np.array([t, 10. + t])}, np.array(resets[t]))
+            grid.append_theta_vectorized(np.array([[t], [10. + t]]), np.array(resets[t]))
+        states = np.array([[t], [10. + t]])
+        grid.append_vectorized((states, np.zeros((2, 1)), np.zeros(2), states + 0.5, np.zeros(2, dtype=bool),
+                                np.array(lasts[t])), {}, np.ones(2, dtype=bool))
+        if t % 2 == 1:
+            blocks.append(grid.consume().flatten())
+            grid.clear(keep_leftovers=True)
+    return blocks
 
 
 def build_info_dataset(n, first_reward, capacity):
@@ -483,7 +510,7 @@ def test_abstract():
     calls = [
         lambda: Dataset.__add__(None, None),
         lambda: Dataset.append(None, None, None),
-        lambda: Dataset.append_batch(None, None),
+        lambda: Dataset._append_batch(None, None),
         lambda: Dataset.clear(None),
         lambda: Dataset.get_view(None, None),
         lambda: Dataset.flatten(None),
@@ -604,6 +631,7 @@ def test_layout_edges():
         assert len(empty.episodes_length) == 0
         assert len(empty.get_init_states()) == 0
         assert len(empty.last_or_boundary) == 0
+        assert len(empty.to_backend('torch')) == 0
 
         empty.clear()
 
@@ -628,7 +656,11 @@ def test_layout_edges():
     appended.reserve(8)
     appended += coded
     stitched = make_coded((True, False)) + make_stream([4], [1], continuing=True)
+    doubled = make_coded()
+    doubled.reserve(8)
+    doubled += make_coded()
 
+    assert doubled._layout.open_tails.tolist() == (make_coded() + make_coded())._layout.open_tails.tolist() == [5]
     for dataset in (mixed, appended):
         assert isinstance(dataset._layout, CodedLayout)
         assert np.array_equal(dataset.state[:, 0], [5., 0., 1., 2., 3.])
@@ -639,6 +671,11 @@ def test_layout_edges():
     assert np.array_equal(stitched.episodes_length, [2, 3])
     with pytest.raises(ValueError):
         coded[0:4] + make_stream([4], [1], continuing=True)
+
+    continuing = make_stream([0, 1, 2, 3, 4], [0, 1, 0, 1, 1], continuing=True)
+
+    assert np.array_equal(continuing.select_first_episodes(2).state[:, 0], [2., 3., 4.])
+    assert len(continuing.select_first_episodes(2).get_init_states()) == 2
 
     coded.reserve(8)
     coded.append((np.array([9.]), np.zeros(1), 0., np.array([9.5]), False, True), {})
@@ -724,15 +761,20 @@ def test_policy_states_cross_device():
     assert np.array_equal(joined.policy_next_state[:, 0], joined.state[:, 0].cpu().numpy())
 
 
-def test_history_state_masks():
+def test_history_state():
     entries = HistoryState('torch', None, torch.tensor([0, 3]), {'obs_history': torch.tensor([[1.], [2.]])})
 
-    torch_view = entries.get_view(torch.tensor([False, True, False, True, True]), 5)
-    numpy_view = entries.get_view(np.array([False, True, False, True, True]), 5)
+    torch_view = entries.get_view(torch.tensor([2, 3, 1]), 5)
+    numpy_view = entries.get_view(np.array([2, 3, 1]), 5)
 
     for view in (torch_view, numpy_view):
         assert torch.equal(view.positions, torch.tensor([1]))
         assert torch.equal(view.windows('obs_history'), torch.tensor([[2.]]))
+
+    appended = HistoryState('torch').concatenate(entries, 4, True)
+
+    assert torch.equal(appended.positions, torch.tensor([7]))
+    assert torch.equal(appended.windows('obs_history'), torch.tensor([[2.]]))
 
 
 def test_integer_index():

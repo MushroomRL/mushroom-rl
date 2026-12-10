@@ -9,8 +9,7 @@ from .ring_layout import RingLayout
 class GridRingLayout(RingLayout):
     """
     Class for the row structure of a circular buffer of parallel environments: rows of one step per environment,
-    written at a row write head, with the steps indexed by cell, ``row * n_envs + env``. Every cell records whether it
-    holds a step of the current lap.
+    written at a row write head, with the steps indexed by cell, ``row * n_envs + env``.
 
     """
     def __init__(self, backend, n_rows, n_envs, device=None):

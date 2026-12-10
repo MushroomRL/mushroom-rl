@@ -110,26 +110,7 @@ class EpisodeInfo(MushroomBackendObject):
 
         """
         if self._parsed is None:
-            chunks = [(self._reported(entry), entry, indices) for entry, indices in self._chunks()]
-            n_rows = sum(self._chunk_size(indices) for _, _, indices in chunks)
-
-            keys = list()
-            for reported, _, _ in chunks:
-                keys += [key for key in reported if key not in keys]
-
-            values = dict()
-            masks = {key: self._backend.full((n_rows,), False, device=self._device) for key in keys
-                     if any(key not in reported or '_' + key in entry for reported, entry, _ in chunks)}
-
-            offset = 0
-            for reported, entry, indices in chunks:
-                self._write_chunk(values, masks, reported, entry, indices, offset, n_rows)
-                offset += self._chunk_size(indices)
-
-            order = self._parse_order()
-            if order is not None:
-                values = {key: self._select(value, order) for key, value in values.items()}
-                masks = {key: self._select(mask, order) for key, mask in masks.items()}
+            values, masks = self._parse_rows()
 
             if self._target_backend_name is not None:
                 values = self._convert(values)
@@ -160,6 +141,29 @@ class EpisodeInfo(MushroomBackendObject):
         else:
             info._target_backend_name = None
             info._target_device = None
+
+        return info
+
+    def select(self, index):
+        """
+        Select episodes of a single-environment EpisodeInfo.
+
+        Args:
+            index (Array): the episode placed at every position.
+
+        Returns:
+            A new EpisodeInfo holding the selected episodes, in the given order.
+
+        """
+        assert self.n_envs == 1, "Only the episodes of a single environment can be selected."
+        values, masks = self._parse_rows()
+        entry = {key: self._select(value, index) for key, value in values.items()}
+        entry.update({'_' + key: self._select(mask, index) for key, mask in masks.items()})
+
+        info = self.empty()
+        info._target_backend_name = self._target_backend_name
+        info._target_device = self._target_device
+        info._append_chunk(entry, self._backend.zeros(len(index), dtype=int, device=self._device))
 
         return info
 
@@ -291,6 +295,36 @@ class EpisodeInfo(MushroomBackendObject):
                 if key in masks:
                     masks[key][offset:offset + size] = entry['_' + key] if '_' + key in entry \
                         else self._backend.full((size,), True, device=self._device)
+
+    def _parse_rows(self):
+        """
+        Returns:
+            The parsed values and the masks of the keys that are not reported in every row, in the backend and on the
+            device the episodes are stored in.
+
+        """
+        chunks = [(self._reported(entry), entry, indices) for entry, indices in self._chunks()]
+        n_rows = sum(self._chunk_size(indices) for _, _, indices in chunks)
+
+        keys = list()
+        for reported, _, _ in chunks:
+            keys += [key for key in reported if key not in keys]
+
+        values = dict()
+        masks = {key: self._backend.full((n_rows,), False, device=self._device) for key in keys
+                 if any(key not in reported or '_' + key in entry for reported, entry, _ in chunks)}
+
+        offset = 0
+        for reported, entry, indices in chunks:
+            self._write_chunk(values, masks, reported, entry, indices, offset, n_rows)
+            offset += self._chunk_size(indices)
+
+        order = self._parse_order()
+        if order is not None:
+            values = {key: self._select(value, order) for key, value in values.items()}
+            masks = {key: self._select(mask, order) for key, mask in masks.items()}
+
+        return values, masks
 
     def _parse_order(self):
         """

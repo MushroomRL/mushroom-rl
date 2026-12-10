@@ -46,22 +46,10 @@ class StreamDataset(Dataset):
         self._store_step(step)
         self._extras.append_step(info)
 
-    def append_batch(self, other):
-        assert not other.is_circular, "Cannot append a circular buffer."
-        n = len(self)
-        self._layout, stitched = self._layout.append_batch(other._layout, self.last)
-        self._history_state = self._history_state.concatenate(other._history_state, n, stitched)
-        self._data.append_batch(other._data)
-        if self._agent_data is not None:
-            self._agent_data.append_batch(other._agent_data)
-
     def clear(self, history_context=None):
         self._layout.clear(self.last)
-        if history_context is not None and self._layout.first == EpisodeLayout.Boundary.CONTINUING:
-            self._history_state = HistoryState.from_context(self._dataset_info.agent_backend_name,
-                                                            self._dataset_info.agent_device, history_context)
-        else:
-            self._history_state = self._history_state.clear()
+        self._history_state = self._history_state.reset(history_context,
+                                                        self._layout.first == EpisodeLayout.Boundary.CONTINUING)
         self._clear_rows()
 
     def get_view(self, index, copy=False):
@@ -135,17 +123,8 @@ class StreamDataset(Dataset):
     def select_first_episodes(self, n_episodes):
         assert n_episodes > 0, 'Number of episodes must be greater than zero.'
 
-        backend = self._dataset_info.env_backend
-        last = self._last_array()
-        ends = self._segment_ends(last) > 0
-        flags = ends * 1
-        segment = backend.cumsum(flags) - flags
-        complete = (last[backend.where(ends)[0]] > 0) * 1
-        n_complete = int(backend.sum(complete))
-        if n_complete < n_episodes:
-            raise IndexError(f"The dataset holds {n_complete} complete episodes, {n_episodes} were requested.")
-        kept = (complete > 0) & (backend.cumsum(complete) <= n_episodes)
-        rows = backend.where(kept[segment])[0]
+        kept = self._layout.first_episodes(self._last_array(), n_episodes)
+        rows = self._dataset_info.env_backend.where(kept)[0]
         if int(rows[-1]) == len(rows) - 1:
             return self[:len(rows)]
         return self._view_episodes(rows)
@@ -195,13 +174,21 @@ class StreamDataset(Dataset):
     def n_steps(self):
         return len(self)
 
+    def _append_batch(self, other):
+        n = len(self)
+        self._layout, stitched = self._layout.append_batch(other._layout, self.last)
+        self._history_state = self._history_state.concatenate(other._history_state, n, stitched)
+        self._data.append_batch(other._data)
+        if self._agent_data is not None:
+            self._agent_data.append_batch(other._agent_data)
+
     def _reordered(self, order, paired):
         dataset = self.create_raw_instance(self._dataset_info)
-        dataset._extras = self._extras.reorder_steps(order)
         dataset._data = self._data.get_view(order, copy=True)
         dataset._agent_data = (self._agent_data.get_view(self._agent_rows(order), copy=True)
                                if self._agent_data is not None else None)
         dataset._layout = self._layout
+        dataset._extras = self._extras.reorder(order, self._layout.row_starts(dataset._last_array()))
         dataset._history_state = self._history_state.drop(paired, len(self)).get_view(order, len(self))
         return dataset
 

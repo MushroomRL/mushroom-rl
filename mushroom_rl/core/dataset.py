@@ -20,8 +20,8 @@ class Dataset(DataBuffer):
 
     - The environment data (state, action, reward, next state, absorbing and last flags), kept in the
       environment backend;
-    - The agent data (policy state and next policy state), kept in the agent backend so that it
-      never needs a per-step conversion. Not created when the agent is stateless.
+    - The agent data (policy state and next policy state), kept in the agent backend. Not created when the
+      agent is stateless.
 
     Step info, episode info and the per-episode policy parameters (``theta``) are stored alongside
     the transitions.
@@ -67,6 +67,21 @@ class Dataset(DataBuffer):
             raise IndexError
 
     def __add__(self, other):
+        """
+        Join two datasets: the transitions of ``other`` follow the ones of this dataset, and the episodes ``other``
+        continues are joined to the open episodes of this dataset. If ``other`` starts new episodes, the episodes of
+        this dataset they follow must be closed: otherwise, they may be merged.
+
+        Args:
+            other (Dataset): the dataset that follows.
+
+        Returns:
+            A new dataset holding the transitions of both.
+
+        Raises:
+            ValueError: if the two datasets cannot be joined.
+
+        """
         raise NotImplementedError
 
     def __iadd__(self, other):
@@ -80,28 +95,12 @@ class Dataset(DataBuffer):
         if capacity is not None and len(self) + len(other) > capacity:
             return self + other
 
-        self.append_batch(other)
+        self._append_batch(other)
         self._extras += other._extras
 
         return self
 
     def append(self, step, info):
-        raise NotImplementedError
-
-    def append_batch(self, other):
-        """
-        Append the transitions of another dataset in place without copying data. Only the transition data is
-        merged (env data and policy state); the step information, the per-episode information and the policy
-        parameters are not updated.
-
-        Args:
-            other (Dataset): dataset whose transitions will be appended.
-
-        Raises:
-            AssertionError: if ``other`` cannot be appended in place;
-            ValueError: if the two datasets cannot be joined.
-
-        """
         raise NotImplementedError
 
     def reserve(self, capacity):
@@ -221,10 +220,10 @@ class Dataset(DataBuffer):
 
     def select_first_episodes(self, n_episodes):
         """
-        Return the first ``n_episodes`` episodes in the provided dataset.
+        Return the first ``n_episodes`` full episodes of this dataset.
 
         Args:
-            n_episodes (int): the number of episodes to pick from the dataset;
+            n_episodes (int): the number of episodes to pick from the dataset.
 
         Returns:
             A subset of the dataset containing the first ``n_episodes`` episodes.
@@ -237,25 +236,23 @@ class Dataset(DataBuffer):
 
     def select_random_samples(self, n_samples):
         """
-        Return the randomly picked desired number of samples in the provided
-        dataset.
+        Pick ``n_samples`` samples of this dataset at random, with replacement.
 
         Args:
             n_samples (int): the number of samples to pick from the dataset.
 
         Returns:
-            A subset of the dataset containing randomly picked ``n_samples``
-            samples.
+            A subset of the dataset containing the picked samples.
 
         """
         raise NotImplementedError
 
     def get_init_states(self):
         """
-        Get the initial states of a dataset
+        Get the initial states of this dataset.
 
         Returns:
-            An array of initial states of the considered dataset.
+            An array of initial states of this dataset.
 
         """
         raise NotImplementedError
@@ -319,7 +316,7 @@ class Dataset(DataBuffer):
     @classmethod
     def create_raw_instance(cls, dataset_info=None):
         """
-        Creates an empty instance of the Dataset and populates essential data structures
+        Create an instance of the dataset holding no storage.
 
         Args:
             dataset_info (DataBufferInfo, None): the static information of the new instance.
@@ -371,7 +368,7 @@ class Dataset(DataBuffer):
                 one stream and row 0 continues nothing.
 
         Returns:
-            The list of transitions.
+            The dataset of the transitions.
 
         """
         layout = StreamLayout.from_rows(len(states), backend, device, continuing=continuing)
@@ -468,10 +465,27 @@ class Dataset(DataBuffer):
     @property
     def history_state(self):
         """
-        The history stream entries attached to the rows that start a segment continuing rows stored elsewhere.
+        The history stream entries preceding the rows that continue an episode whose previous steps are not stored in
+        this dataset.
 
         """
         return self._history_state
+
+    def _append_batch(self, other):
+        """
+        Append the transitions of another dataset in place without copying data, joining episodes as ``+`` does. Only
+        the transition data is merged (env data and policy state); the step information, the per-episode information
+        and the policy parameters are not updated.
+
+        Args:
+            other (Dataset): dataset whose transitions will be appended.
+
+        Raises:
+            AssertionError: if ``other`` cannot be appended in place;
+            ValueError: if the two datasets cannot be joined.
+
+        """
+        raise NotImplementedError
 
     def _agent_rows(self, rows):
         if isinstance(rows, (int, slice)):
@@ -518,7 +532,6 @@ class Dataset(DataBuffer):
         dataset._agent_data = (self._agent_data.get_view(self._agent_rows(index), copy)
                                if self._agent_data is not None else None)
         dataset._layout = layout
-        dataset._history_state = self._history_state.get_view(index, len(self))
 
         return dataset
 

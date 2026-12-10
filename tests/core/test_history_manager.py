@@ -62,7 +62,7 @@ class BlockRecordingAgent(Agent):
         if dataset.is_vectorized:
             batch = self._history_manager.parse_history(dataset)
             grid = dict(state=np.asarray(dataset.parse().state), batch=batch, mask=batch.mask,
-                        parse_state=np.asarray(self._history_manager.parse_state(dataset)))
+                        parse_state=np.asarray(self._history_manager.parse_state(dataset)), dataset=dataset.copy())
         dataset = dataset.flatten()
         state = self._history_manager.parse_state(dataset)
         batch = self._history_manager.parse_history(dataset)
@@ -1153,6 +1153,12 @@ def test_attachment(tmpdir):
 
     both = block + agent.blocks[2]['dataset']
     assert np.array_equal(both.history_state.positions, np.array([0, 18, 36]))
+
+    view = agent.blocks[1]['grid']['dataset'][np.array([0, 2])]
+    rows, envs = np.nonzero(np.asarray(view.mask))
+    order = np.argsort(envs * len(view.mask) + rows, kind='stable')
+    assert np.array_equal(agent.history_manager.parse_state(view)[order],
+                          agent.history_manager.parse_state(view.flatten()))
 
     path = tmpdir / 'block.msh'
     block.save(path)

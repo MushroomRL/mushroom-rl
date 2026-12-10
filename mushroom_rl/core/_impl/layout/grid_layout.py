@@ -6,10 +6,8 @@ from .episode_layout import EpisodeLayout
 
 class GridLayout(EpisodeLayout):
     """
-    Class for the row structure of a dataset of parallel environments: every row holds one step of each environment,
-    the first stored step of each environment starts or continues an episode, and episodes are delimited by their
-    ``last`` flags. Rows that cannot be expressed this way, after an array selection or after joining rows whose
-    first steps start new episodes, store the boundary code of each step.
+    Class for the episode structure of a dataset of parallel environments: every row holds one step of each
+    environment, and the steps of each environment form its episodes, possibly with holes.
 
     """
     def __init__(self, backend, n_envs, shape=(), device=None):
@@ -19,7 +17,7 @@ class GridLayout(EpisodeLayout):
         Args:
             backend (str): the array backend;
             n_envs (int): the number of parallel environments of each row;
-            shape (tuple, ()): the shape of the boundary column the layout would store, capacity included;
+            shape (tuple, ()): the shape of the boundary codes, when stored, capacity included;
             device (str, None): the device.
 
         """
@@ -34,7 +32,6 @@ class GridLayout(EpisodeLayout):
         self._continues_row = False
         self._open_row = False
         self._holes = False
-        self._fresh_start = True
 
         self._add_save_attr(
             _n_envs='primitive',
@@ -45,8 +42,7 @@ class GridLayout(EpisodeLayout):
             _carried='primitive',
             _continues_row='primitive',
             _open_row='primitive',
-            _holes='primitive',
-            _fresh_start='primitive'
+            _holes='primitive'
         )
 
     def __len__(self):
@@ -65,77 +61,65 @@ class GridLayout(EpisodeLayout):
         self._n_rows += 1
         self._holes = self._holes or not complete
 
-    def append_rows(self, other, mask, other_mask):
+    def append_rows(self, other, mask):
         """
-        Append the rows of another layout: the steps of each environment in ``other`` continue its steps in this
-        layout, unless ``other`` starts a new episode in every environment.
+        Append the rows of another layout to this non-empty one: the steps of each environment in ``other`` continue
+        its steps in this layout.
 
         Args:
             other (GridLayout): the non-empty layout to append;
-            mask: the mask of the rows of this layout;
-            other_mask: the mask of the rows of ``other``.
+            mask: the mask of the rows of this layout.
 
         Returns:
             This layout.
 
         """
-        if len(self) == 0:
-            self._head = ArrayBackend.get_array_backend_from(other._head).copy(other._head)
-            self._boundary = None if other._boundary is None else other._boundary.get_view(slice(None), copy=True)
-            self._continues_row = other._continues_row
-            self._fresh_start = other._fresh_start
-        else:
-            self._head = self._joined_head(other, mask)
-            appended = other._appended_rows(other_mask)
-            if self._boundary is not None or appended is not None:
-                self._boundary = self._rows()
-                self._boundary.append_batch(appended if appended is not None else other._rows())
-            self._fresh_start = self._fresh_start and other._fresh_start
+        self._head = self._joined_head(other, mask)
+        if self._boundary is not None or other._boundary is not None:
+            self._boundary = self._rows()
+            self._boundary.append_batch(other._rows())
         self._n_rows += len(other)
         self._open_row = other._open_row
         self._holes = self._holes or other._holes
         return self
 
-    def join_rows(self, other, mask, other_mask):
+    def join_rows(self, other, mask):
         """
         Join the rows of this layout and of another one, as :meth:`append_rows` does.
 
         Args:
             other (GridLayout): the layout that follows;
-            mask: the mask of the rows of this layout;
-            other_mask: the mask of the rows of ``other``.
+            mask: the mask of the rows of this layout.
 
         Returns:
             A layout with the rows of this layout followed by the rows of ``other``.
 
         """
         result = GridLayout(self.backend_name, self._n_envs, self._resized(len(self) + len(other)), self._device)
-        appended = other._appended_rows(other_mask)
-        if self._boundary is not None or appended is not None:
-            result._boundary = self._rows() + (appended if appended is not None else other._rows())
+        if self._boundary is not None or other._boundary is not None:
+            result._boundary = self._rows() + other._rows()
         result._n_rows = len(self) + len(other)
         result._head = self._joined_head(other, mask)
         result._continues_row, result._open_row = self._continues_row, other._open_row
         result._holes = self._holes or other._holes
-        result._fresh_start = self._fresh_start and other._fresh_start
         return result
 
     def split(self, open_row, n_rows=None):
         """
-        Build the layout of steps split off the front of these rows: the same rows, sharing their boundary codes, with
-        a copy of the episode state of the first step of each environment. Its first row continues the last row split
-        off before when these rows start with steps carried over from it.
+        Build the layout of steps split off the front of these rows, with a copy of the episode state of the first step
+        of each environment. Its first row continues the last row split off before when these rows start with steps
+        carried over from it.
 
         Args:
             open_row (bool): whether the last row of the split-off steps is completed by the next split;
-            n_rows (int, None): the number of rows of the split-off steps; all the rows by default.
+            n_rows (int, None): the number of rows of the split-off steps, which get a copy of their boundary codes;
+                by default all the rows, sharing their boundary codes.
 
         Returns:
             The layout of the split-off steps.
 
         """
         layout = self.with_head(ArrayBackend.get_array_backend_from(self._head).copy(self._head))
-        layout._fresh_start = self._fresh_start
         if n_rows is not None:
             layout._n_rows = n_rows
             if self._boundary is not None:
@@ -143,6 +127,14 @@ class GridLayout(EpisodeLayout):
         layout._continues_row, layout._open_row = self._carried, open_row
         self._carried = False
         return layout
+
+    def fresh_view(self):
+        """
+        Returns:
+            A layout of the same rows, sharing their boundary codes, whose first steps start episodes.
+
+        """
+        return self.with_head(self._fresh_head())
 
     def with_head(self, head):
         """
@@ -158,7 +150,6 @@ class GridLayout(EpisodeLayout):
         layout._head = head
         layout._boundary = self._boundary
         layout._holes = self._holes
-        layout._fresh_start = False
         return layout
 
     def walk_back(self, last, mask, anchors, n_hops):
@@ -251,7 +242,6 @@ class GridLayout(EpisodeLayout):
             continues = ~(last[last_row, envs] > 0)
             head = mask_backend.where(continues, int(EpisodeLayout.Boundary.CONTINUING), self._fresh_head())
             self._head = mask_backend.where(mask_backend.sum(consumed_mask, dim=0) > 0, head, self._head)
-            self._fresh_start = False
 
     def reserve(self, capacity):
         """
@@ -291,10 +281,9 @@ class GridLayout(EpisodeLayout):
 
     def view(self, index, last):
         """
-        Select rows as the layout of a standalone dataset: the first selected step of each environment starts an
-        episode, and every selected row that does not follow the previous selected one breaks from it: a step that
-        starts or continues an episode on its own keeps doing so, and any other step continues the episode of its
-        source row unless the row before it ended one.
+        Select rows as the layout of a standalone dataset, where the first selected step of each environment starts
+        an episode. After a gap in the selection, a step that starts or continues an episode on its own keeps doing
+        so; any other step continues its episode, or starts one if the step before it ended an episode.
 
         Args:
             index (slice or Array): the rows selected;
@@ -368,7 +357,6 @@ class GridLayout(EpisodeLayout):
         layout._n_rows = self._n_rows
         layout._carried, layout._continues_row = self._carried, self._continues_row
         layout._open_row, layout._holes = self._open_row, self._holes
-        layout._fresh_start = self._fresh_start
         layout._head = ArrayBackend.convert(self._head, to='numpy' if backend == 'list' else backend, device=device)
         if self._boundary is not None:
             target = ArrayBackend.get_array_backend(backend)
@@ -444,22 +432,6 @@ class GridLayout(EpisodeLayout):
         head = self._backend.zeros(self._n_envs, dtype=self._backend.to_backend_dtype('int8'), device=self._device)
         head[:] = int(EpisodeLayout.Boundary.FRESH)
         return head
-
-    def _appended_rows(self, mask):
-        if not self._fresh_start:
-            return self._boundary
-        rows = self._rows() if self._boundary is None else self._boundary.get_view(slice(None), copy=True)
-        mask_backend = ArrayBackend.get_array_backend_from(mask)
-        mask = mask > 0
-        steps = mask_backend.expand_dims(mask_backend.arange(0, self._n_rows, device=self._device), 1)
-        first_row = mask_backend.min(mask_backend.where(mask, steps, self._n_rows), dim=0)
-        starts = (steps == first_row) & mask
-        column = rows.column()
-        grid = mask_backend.as_array(column, device=self._device) if isinstance(column, list) else column
-        grid[:] = mask_backend.where(starts, int(EpisodeLayout.Boundary.FRESH), grid)
-        if isinstance(column, list):
-            column[:] = list(grid)
-        return rows
 
     def _joined_head(self, other, mask):
         head_backend = ArrayBackend.get_array_backend_from(self._head)

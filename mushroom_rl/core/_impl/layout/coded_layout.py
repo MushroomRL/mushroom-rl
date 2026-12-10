@@ -24,14 +24,13 @@ class CodedLayout(FlatLayout):
         Append the rows of another layout with their boundary codes.
 
         Args:
-            other (FlatLayout): the layout to append.
+            other (FlatLayout): the non-empty layout to append.
 
         Returns:
             This layout.
 
         """
-        if len(other) > 0:
-            self._boundary.append_batch(other._rows())
+        self._boundary.append_batch(other._rows())
         return self
 
     def reserve(self, capacity):

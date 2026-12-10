@@ -4,10 +4,9 @@ from mushroom_rl.core.array_backend import ArrayBackend
 
 class DataBufferInfo(MushroomObject):
     """
-    Static information needed to build a :class:`DataBuffer`. A data buffer keeps its data in two backend-aware
-    groups: the environment data (state, action, reward, next state, absorbing and last flags) and the agent data
-    (the policy state). This class stores the array backend and device of each group, together with the shapes and
-    dtypes of the states and actions, the horizon, the discount factor and the number of parallel environments.
+    Static information needed to build a :class:`DataBuffer`: the array backend and device of the environment data
+    and of the agent (policy state) data, the shapes and dtypes of the states and actions, the horizon, the discount
+    factor and the number of parallel environments.
 
     """
     def __init__(self, env_backend, agent_backend, env_device, agent_device, horizon, gamma, state_shape, state_dtype,

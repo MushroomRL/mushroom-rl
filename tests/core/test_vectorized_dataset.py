@@ -162,6 +162,25 @@ def test_grid_methods():
     with pytest.raises(IndexError):
         consumed.select_first_episodes(5)
 
+    continued = VectorizedDataset(make_info(), n_steps=10)
+    lasts = [[False, False], [False, False], [True, False], [False, True], [True, True], [True, True]]
+    for t, last in enumerate(lasts):
+        state = np.array([[t, t], [10. + t, 10. + t]])
+        step = (state, np.zeros((2, 1)), np.ones(2), state + 1, np.zeros(2, dtype=bool), np.array(last),
+                torch.zeros(2, 1), torch.zeros(2, 1))
+        continued.append_vectorized(step, {}, np.array([True, True]))
+        if t == 1:
+            continued.consume()
+            continued.clear(keep_leftovers=True)
+    selected = continued.select_first_episodes(3)
+    flat_selected = continued.flatten().select_first_episodes(3)
+
+    assert np.array_equal(selected.flatten().state[:, 0], [3., 4., 5., 14.])
+    assert np.array_equal(flat_selected.state[:, 0], [3., 4., 5., 14.])
+    assert len(selected.flatten().get_init_states()) == len(flat_selected.get_init_states()) == 3
+    with pytest.raises(IndexError):
+        continued.select_first_episodes(5)
+
 
 def test_clear_leftovers():
     dataset = VectorizedDataset(make_info(), n_steps=10)
@@ -189,8 +208,9 @@ def test_clear_leftovers():
     assert dataset.n_absorbing_episodes == 0
 
     append_steps(dataset, 3)
-    dataset.consume(3)
+    consumed = dataset.consume(3)
 
+    assert np.shares_memory(consumed.state, dataset.state)
     assert int(dataset.clear(keep_leftovers=True)) == 3
     assert len(dataset) == 2
     assert dataset.n_steps == 3
@@ -210,7 +230,7 @@ def test_clear_leftovers():
 
     dataset.clear()
     append_steps(dataset, 2)
-    dataset.append_batch(make_episodes()[np.array([0, 2])])
+    dataset += make_episodes()[np.array([0, 2])]
     dataset.consume(6)
     dataset.clear(keep_leftovers=True)
 
@@ -290,11 +310,11 @@ def test_join():
     append_steps(second, 2)
     unconsumed = first + second
     appended = first.copy()
-    appended.append_batch(second)
+    appended += second
     consumed = first.consume()
 
     assert len(unconsumed) == len(appended) == 4 and unconsumed.n_steps == appended.n_steps == 8
-    assert len(unconsumed.get_init_states()) == len(appended.flatten().get_init_states()) == 4
+    assert len(unconsumed.get_init_states()) == len(appended.flatten().get_init_states()) == 2
     assert consumed.copy().n_steps == 4
     with pytest.raises(AssertionError, match='consumed'):
         consumed.copy().consume()
@@ -306,7 +326,7 @@ def test_join():
     append_stateful_steps(list_first, 2)
     append_stateful_steps(list_second, 2)
 
-    assert len((list_first + list_second).get_init_states()) == 4
+    assert len((list_first + list_second).get_init_states()) == 2
 
     drained = VectorizedDataset(make_infinite_horizon_info(), n_steps=10)
     append_stateful_steps(drained, 2)
@@ -330,21 +350,21 @@ def test_join():
     assert len(rejoined.get_init_states()) == 2
 
     extended = consumed.copy()
-    extended.append_batch(VectorizedDataset(make_info(), n_steps=10))
+    extended += VectorizedDataset(make_info(), n_steps=10)
     filled = VectorizedDataset(make_info(), n_steps=10)
-    filled.append_batch(consumed)
+    filled += consumed
     empty = VectorizedDataset(make_info(), n_steps=10)
     joined = consumed + second.consume()
 
     assert len(extended) == 2
     assert len(filled) == 2 and np.array_equal(filled.state, consumed.state)
     assert len(consumed + empty) == 2 and len(empty + consumed) == 2
-    assert len(joined) == 4 and len(joined.flatten()) == 8 and len(joined.get_init_states()) == 4
+    assert len(joined) == 4 and len(joined.flatten()) == 8 and len(joined.get_init_states()) == 2
 
     third = VectorizedDataset(make_info(), n_steps=10)
     append_steps(third, 2)
     sliced = consumed.get_view(slice(None), copy=True)
-    sliced.append_batch(third.consume())
+    sliced += third.consume()
 
     assert sliced.n_steps == int(sliced.mask.sum()) == 8
 
@@ -374,18 +394,18 @@ def test_joined_grid():
     second = VectorizedDataset(make_info(), n_steps=10)
     append_steps(joined, 2)
     append_steps(second, 2)
-    joined.append_batch(second)
+    joined += second
     append_steps(joined, 1)
 
-    assert joined._layout.stores_boundary_codes and len(joined) == 5 and joined.n_steps == 10
-    assert len(joined.flatten().get_init_states()) == 4
-    assert np.array_equal(joined.walk_back(np.array([7]), 3)[0], [[7, 5, 5, 5]])
+    assert not joined._layout.stores_boundary_codes and len(joined) == 5 and joined.n_steps == 10
+    assert len(joined.flatten().get_init_states()) == 2
+    assert np.array_equal(joined.walk_back(np.array([7]), 3)[0], [[7, 5, 3, 1]])
 
     coded = joined.get_view(np.array([0, 2, 3]), copy=True)
     back = coded.walk_back(np.array([5]), 3)
     forward = coded.walk_forward(np.array([1]), 3)
 
-    assert coded._layout.stores_boundary_codes and len(coded.flatten().get_init_states()) == 4
+    assert coded._layout.stores_boundary_codes and len(coded.flatten().get_init_states()) == 2
     assert np.array_equal(back[0], [[5, 3, 3, 3]]) and np.array_equal(back[1], [[True, True, False, False]])
     assert np.array_equal(forward[0], [[1, 1, 1, 1]]) and np.array_equal(forward[1], [[True, False, False, False]])
     assert_grid_parse(joined)
@@ -395,12 +415,12 @@ def test_joined_grid():
     assert_converted(coded, 'torch', 'cpu')
 
     coded.reserve(20)
-    coded.append_batch(second)
+    coded += second
     append_steps(coded, 1)
     mixed = second + coded
 
-    assert len(coded) == 6 and coded._layout.stores_boundary_codes and len(coded.flatten().get_init_states()) == 6
-    assert len(mixed) == 8 and mixed._layout.stores_boundary_codes and len(mixed.flatten().get_init_states()) == 8
+    assert len(coded) == 6 and coded._layout.stores_boundary_codes and len(coded.flatten().get_init_states()) == 2
+    assert len(mixed) == 8 and mixed._layout.stores_boundary_codes and len(mixed.flatten().get_init_states()) == 2
     with pytest.raises(AssertionError, match='consumed'):
         coded.consume(2)
     with pytest.raises(AssertionError, match='leftovers'):
@@ -411,7 +431,7 @@ def test_joined_grid():
 
     piece = joined.consume(4)
     append_steps(piece, 1)
-    piece.append_batch(second)
+    piece += second
 
     assert len(joined) == 5 and joined.n_steps == 6 and len(piece) == 5 and piece.n_steps == 10
 

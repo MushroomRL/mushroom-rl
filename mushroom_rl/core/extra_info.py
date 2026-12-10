@@ -211,19 +211,30 @@ class ExtraInfo(MushroomBackendObject):
 
         return extras
 
-    def reorder_steps(self, index):
+    def reorder(self, index, starts):
         """
-        Copy the information with the steps reordered.
+        Copy the information of a single environment with the steps reordered, and the episodes in the order of their
+        first steps.
 
         Args:
-            index (Array): the step placed at every position.
+            index (Array): the step placed at every position;
+            starts (Array): whether the step placed at every position starts an episode.
 
         Returns:
-            A copy with the steps in the given order and the same episode information and policy parameters.
+            A copy with the steps and the episodes in the new order.
 
         """
         extras = self.copy()
         extras._step_info = self._step_info.get_view(index, copy=True)
+
+        backend = ArrayBackend.get_array_backend_from(starts)
+        stored_starts = backend.zeros(len(starts), dtype=bool, device=backend.get_device(starts))
+        stored_starts[index] = starts
+        episodes = (backend.cumsum(stored_starts * 1) - 1)[index]
+        if len(self._episode_info) > 0:
+            extras._episode_info = self._episode_info.select(episodes[backend.nonzero(starts, len(self._episode_info))])
+        if len(self._theta) > 0:
+            extras._theta = self._theta.select(episodes[backend.nonzero(starts, len(self._theta))])
 
         return extras
 

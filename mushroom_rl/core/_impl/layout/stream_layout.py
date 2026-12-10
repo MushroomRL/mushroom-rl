@@ -17,7 +17,7 @@ class StreamLayout(FlatLayout):
 
         Args:
             backend (str): the array backend;
-            shape (tuple, ()): the shape of the boundary column the layout would store, capacity included;
+            shape (tuple, ()): the shape of the boundary codes, when stored, capacity included;
             device (str, None): the device.
 
         """
@@ -58,20 +58,17 @@ class StreamLayout(FlatLayout):
         Copy the selected rows.
 
         Args:
-            index (slice or Array): the rows selected.
+            index (slice): the rows selected, with unit step.
 
         Returns:
-            A layout with a copy of the selected rows and their boundary codes.
+            A layout of the selected rows.
 
         """
-        if isinstance(index, slice) and index.step in (None, 1):
-            start, stop, _ = index.indices(self._n_rows)
-            layout = StreamLayout(self.backend_name, self._shape, self._device)
-            layout._n_rows = max(stop - start, 0)
-            layout._head = self._head if start == 0 else int(self.Boundary.NONE)
-            return layout
-        return CodedLayout.from_container(self._rows().get_view(index, copy=True), self.backend_name, self._shape,
-                                          self._device)
+        start, stop, _ = index.indices(self._n_rows)
+        layout = StreamLayout(self.backend_name, self._shape, self._device)
+        layout._n_rows = max(stop - start, 0)
+        layout._head = self._head if start == 0 else int(self.Boundary.NONE)
+        return layout
 
     def segment_ends(self, last):
         """
@@ -124,8 +121,7 @@ class StreamLayout(FlatLayout):
         """
         backend = ArrayBackend.get_array_backend_from(last)
         after_last = backend.concatenate([backend.zeros(1, dtype=bool, device=backend.get_device(last)), last[:-1] > 0])
-        if len(after_last) > 0:
-            after_last[0] = self._head == self.Boundary.FRESH
+        after_last[0] = self._head == self.Boundary.FRESH
         return after_last
 
     def breaks(self):
@@ -144,10 +140,8 @@ class StreamLayout(FlatLayout):
             A :class:`CodedLayout` holding the same rows and open episodes.
 
         """
-        rows = self._rows() if self._n_rows > 0 else None
         container = Container.create(self.backend_name, [self._shape], [self.dtype], self._device)
-        if rows is not None:
-            container.append_batch(rows)
+        container.append_batch(self._rows())
         layout = CodedLayout.from_container(container, self.backend_name, self._shape, self._device)
         return self._copy_state(layout)
 
@@ -191,8 +185,6 @@ class StreamLayout(FlatLayout):
 
     def _append(self, other, stitched):
         if isinstance(other, StreamLayout):
-            if len(self) == 0:
-                self._head = other._head
             self._n_rows += len(other)
             return self
         return self.to_coded_layout()._append(other, stitched)
@@ -237,6 +229,5 @@ class StreamLayout(FlatLayout):
 
     def _rows(self):
         codes = self._backend.zeros(self._n_rows, dtype=self.dtype, device=self._device)
-        if self._n_rows > 0:
-            codes[0] = self._head
+        codes[0] = self._head
         return Container.from_array([codes], device=self._device, backend=self.backend_name)
