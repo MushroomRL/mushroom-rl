@@ -85,7 +85,7 @@ def evaluate_branches(mdp, cases):
         mdp.has_hit, mdp.has_bounce = has_hit, has_bounce
         state = obs.copy()
         mdp.obs_helper.get_from_obs(state, 'puck_pos')[:] = position
-        mdp.obs_helper.get_from_obs(state, 'puck_vel')[1:] = velocity
+        mdp.obs_helper.get_from_obs(state, 'puck_vel')[0:2] = velocity
         values += [mdp.reward(obs, np.ones(3), state, absorbing), float(mdp.is_absorbing(state))]
 
     return np.array(values)
@@ -119,7 +119,7 @@ def test_double():
     obs, _ = mdp.reset()
     position, velocity, angular_velocity = mdp.get_puck(obs)
 
-    assert np.array_equal(position, obs[:2]) and np.array_equal(velocity, obs[3:5]) and angular_velocity == obs[2]
+    assert np.array_equal(position, obs[:2]) and np.array_equal(velocity, obs[2:4]) and angular_velocity == obs[4]
 
     mdp.robot_1_hit = mdp.robot_2_hit = mdp.has_bounce = True
     mdp.step(np.zeros(6))
