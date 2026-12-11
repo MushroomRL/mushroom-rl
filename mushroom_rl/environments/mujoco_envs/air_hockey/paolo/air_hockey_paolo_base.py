@@ -41,6 +41,12 @@ class AirHockeyPaoloBase(VelocityControl, AirHockeySingle):
         half_width = self._model.geom("rim_left").pos[1] - self._model.geom("rim_left").size[1]
         mallet_radius = self._model.geom("planar_robot_1/ee_collision").size[0]
 
+        # env_spec holds the stock MushroomRL table numbers (1.96, 1.02, 0.05). The Paolo XML table is
+        # slightly different (1.948, 1.038, 0.04815), as in the challenge. Take the values from the model.
+        self.env_spec['table']['length'] = 2 * half_length
+        self.env_spec['table']['width'] = 2 * half_width
+        self.env_spec['mallet']['radius'] = mallet_radius
+
         x_l = -base_x - (half_length - mallet_radius)
         y_l = -(half_width - mallet_radius)
         y_u = half_width - mallet_radius
