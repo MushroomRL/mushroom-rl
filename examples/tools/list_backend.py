@@ -5,7 +5,7 @@ When the environment horizon is not finite the collected dataset cannot be pre-a
 automatically switches its storage to the ``'list'`` backend, which grows the dataset one step at a time. No
 change to the agent is required.
 
-An environment can also request this backend directly by declaring ``'list'`` in its ``MDPInfo``, which is
+An environment can also request this backend directly by declaring ``'list'`` in its ``EnvInfo``, which is
 convenient when its states or actions are structured, non-array objects.
 
 """
@@ -23,12 +23,12 @@ from mushroom_rl.rl_utils.parameters import Parameter
 def experiment(alpha, n_episodes, n_steps_test, seed=0):
     np.random.seed(seed)
 
-    # MDP
-    mdp = Gymnasium(name='MountainCar-v0', horizon=np.inf, gamma=1.)
-    mdp.seed(seed)
+    # Environment
+    env = Gymnasium(name='MountainCar-v0', horizon=np.inf, gamma=1.)
+    env.seed(seed)
 
     logger = Logger('list_backend', results_dir=None)
-    logger.log_experiment_info(TrueOnlineSARSALambda, mdp, alpha=alpha, n_episodes=n_episodes,
+    logger.log_experiment_info(TrueOnlineSARSALambda, env, alpha=alpha, n_episodes=n_episodes,
                                n_steps_test=n_steps_test)
 
     # Policy
@@ -38,25 +38,25 @@ def experiment(alpha, n_episodes, n_steps_test, seed=0):
     # Agent
     n_tilings = 10
     tilings = Tiles.generate(n_tilings, [10, 10],
-                             mdp.info.observation_space.low,
-                             mdp.info.observation_space.high)
+                             env.info.observation_space.low,
+                             env.info.observation_space.high)
     features = Features(tilings)
 
     learning_rate = Parameter(alpha / n_tilings)
 
-    approximator_params = dict(input_shape=mdp.info.observation_space.shape,
-                               output_shape=(mdp.info.action_space.n,),
-                               n_actions=mdp.info.action_space.n,
+    approximator_params = dict(input_shape=env.info.observation_space.shape,
+                               output_shape=(env.info.action_space.n,),
+                               n_actions=env.info.action_space.n,
                                phi=features)
     algorithm_params = {'learning_rate': learning_rate,
                         'lambda_coeff': .9}
 
-    agent = TrueOnlineSARSALambda(mdp.info, pi,
+    agent = TrueOnlineSARSALambda(env.info, pi,
                                   approximator_params=approximator_params,
                                   **algorithm_params)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # Evaluate
     logger.info(f'- Evaluating the random policy for {n_steps_test} steps')

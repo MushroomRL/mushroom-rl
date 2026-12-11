@@ -1,6 +1,6 @@
 import numpy as np
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box, Discrete
 
 from mushroom_rl.utils.viewer import Viewer
@@ -23,10 +23,10 @@ class RoomToyEnv(Environment):
         shape = (2,)
         observation_space = Box(0, size, shape)
 
-        # Create the MDPInfo structure, needed by the environment interface
-        mdp_info = MDPInfo(observation_space, action_space, gamma=0.99, horizon=100, dt=0.1)
+        # Create the EnvInfo structure, needed by the environment interface
+        env_info = EnvInfo(observation_space, action_space, gamma=0.99, horizon=100, dt=0.1)
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
         # Create a state class variable to store the current state
         self._state = None

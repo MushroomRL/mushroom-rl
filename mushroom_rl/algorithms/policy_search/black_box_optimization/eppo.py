@@ -13,7 +13,7 @@ class ePPO(BlackBoxOptimization):
     Schulman J. et al. 2017.
 
     """
-    def __init__(self, mdp_info, distribution, policy, optimizer, n_epochs_policy, batch_size, eps_ppo, ent_coeff=0.0,
+    def __init__(self, env_info, distribution, policy, optimizer, n_epochs_policy, batch_size, eps_ppo, ent_coeff=0.0,
                  context_builder=None, device=None):
         """
         Constructor.
@@ -31,7 +31,7 @@ class ePPO(BlackBoxOptimization):
         self._eps_ppo = Parameter.make(eps_ppo, backend='torch', device=device)
         self._ent_coeff = Parameter.make(ent_coeff, backend='torch', device=device)
 
-        super().__init__(mdp_info, distribution, policy, context_builder=context_builder, backend='torch',
+        super().__init__(env_info, distribution, policy, context_builder=context_builder, backend='torch',
                          device=device)
 
         self._check_device(distribution, 'distribution')

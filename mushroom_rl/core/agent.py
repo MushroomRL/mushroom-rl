@@ -30,12 +30,12 @@ class Agent(MushroomObject):
 
     """
 
-    def __init__(self, mdp_info, policy, is_episodic=False, backend='numpy', device=None, **history_params):
+    def __init__(self, env_info, policy, is_episodic=False, backend='numpy', device=None, **history_params):
         """
         Constructor.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
+            env_info (EnvInfo): information about the environment;
             policy (Policy): the policy followed by the agent;
             is_episodic (bool, False): whether the agent is learning in an episodic fashion or not;
             backend (str, 'numpy'): array backend to be used by the algorithm;
@@ -44,7 +44,7 @@ class Agent(MushroomObject):
                 ``action_history_length``; see :meth:`~mushroom_rl.core.history_manager.HistoryManager.default_streams`.
 
         """
-        self.mdp_info = mdp_info
+        self.env_info = env_info
         self._info = AgentInfo(
             is_episodic=is_episodic,
             policy_state_shape=policy.policy_state_shape if policy.is_stateful else None,
@@ -62,7 +62,7 @@ class Agent(MushroomObject):
 
         self._add_save_attr(
             policy='mushroom',
-            mdp_info='mushroom',
+            env_info='mushroom',
             _info='mushroom',
             _history_manager='mushroom',
             _core_preprocessors='mushroom',
@@ -220,7 +220,7 @@ class Agent(MushroomObject):
         agent = super().load(path, device)
 
         if env_device is not None:
-            agent.mdp_info.to(env_device)
+            agent.env_info.to(env_device)
             for preprocessor in agent.core_preprocessors:
                 preprocessor.to(env_device)
 
@@ -280,7 +280,7 @@ class Agent(MushroomObject):
 
     def _build_history_manager(self, **history_params):
         """
-        Build the history manager of the agent. Called by the constructor, after ``mdp_info`` and ``info`` are set.
+        Build the history manager of the agent. Called by the constructor, after ``env_info`` and ``info`` are set.
 
         Args:
             **history_params: the parameters of the history manager given to the constructor.
@@ -289,7 +289,7 @@ class Agent(MushroomObject):
             The :class:`~mushroom_rl.core.history_manager.HistoryManager` of the agent.
 
         """
-        return HistoryManager.default_streams(self.mdp_info, self._info, **history_params)
+        return HistoryManager.default_streams(self.env_info, self._info, **history_params)
 
     def _augment(self, state):
         """
@@ -330,7 +330,7 @@ class Agent(MushroomObject):
             f"Build it with device='{self._info.device}'."
 
     def _convert_to_env_backend(self, array):
-        return self._env_backend.convert_to_backend(self._agent_backend, array, device=self.mdp_info.device)
+        return self._env_backend.convert_to_backend(self._agent_backend, array, device=self.env_info.device)
 
     def _convert_to_agent_backend(self, array):
         return self._agent_backend.convert_to_backend(self._env_backend, array, device=self._info.device)
@@ -341,7 +341,7 @@ class Agent(MushroomObject):
 
     @property
     def _env_backend(self):
-        return self.mdp_info.backend
+        return self.env_info.backend
 
 
 class HasNextAction:

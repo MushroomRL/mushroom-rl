@@ -31,7 +31,7 @@ With MushroomRL you can:
 
 Basic run example
 -----------------
-Solve a discrete MDP in few a lines. Firstly, create a **MDP**:
+Solve a discrete MDP in few a lines. Firstly, create an **environment**:
 
 .. literalinclude:: /source/tutorials/code/basic_run.py
    :lines: 1-3

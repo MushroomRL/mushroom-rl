@@ -40,8 +40,8 @@ max_replay_size = 500000
 test_samples = 125000
 max_steps = 50000000
 
-# MDP
-mdp = Atari('ALE/Breakout-v5', width, height)
+# Environment
+env = Atari('ALE/Breakout-v5', width, height)
 
 # Policy
 epsilon = LinearParameter(value=1.,
@@ -52,12 +52,12 @@ epsilon_random = Parameter(value=1)
 pi = EpsGreedy(epsilon=epsilon_random, backend='torch')
 
 # Approximator
-input_shape = (history_length,) + mdp.info.observation_space.shape
+input_shape = (history_length,) + env.info.observation_space.shape
 approximator_params = dict(
     network=AtariNetwork,
     input_shape=input_shape,
-    output_shape=(mdp.info.action_space.n,),
-    n_actions=mdp.info.action_space.n,
+    output_shape=(env.info.action_space.n,),
+    n_actions=env.info.action_space.n,
     n_features=512,
     optimizer=optimizer,
     loss=F.smooth_l1_loss
@@ -73,12 +73,12 @@ algorithm_params = dict(
     history_length=history_length
 )
 
-agent = DQN(mdp.info, pi, approximator,
+agent = DQN(env.info, pi, approximator,
             approximator_params=approximator_params,
             **algorithm_params)
 
 # Algorithm
-core = Core(agent, mdp)
+core = Core(agent, env)
 
 # RUN
 

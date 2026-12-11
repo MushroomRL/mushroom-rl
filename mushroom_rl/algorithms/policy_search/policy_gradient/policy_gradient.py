@@ -12,7 +12,7 @@ class PolicyGradient(Agent):
     al.. 2011.
 
     """
-    def __init__(self, mdp_info, policy, optimizer):
+    def __init__(self, env_info, policy, optimizer):
         """
         Constructor.
 
@@ -24,11 +24,11 @@ class PolicyGradient(Agent):
 
         self._add_save_attr(optimizer='mushroom')
 
-        super().__init__(mdp_info, policy)
+        super().__init__(env_info, policy)
 
     def fit(self, dataset):
         dataset = dataset.flatten()
-        J = dataset.compute_J(self.mdp_info.gamma)
+        J = dataset.compute_J(self.env_info.gamma)
         assert len(J) > 1, "More than one episode is needed to compute the gradient"
 
         grad = self._compute_gradient(dataset)

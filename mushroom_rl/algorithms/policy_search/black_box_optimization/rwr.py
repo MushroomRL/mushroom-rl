@@ -11,7 +11,7 @@ class RWR(BlackBoxOptimization):
     Deisenroth M. P. et al. 2013.
 
     """
-    def __init__(self, mdp_info, distribution, policy, beta):
+    def __init__(self, env_info, distribution, policy, beta):
         """
         Constructor.
 
@@ -24,7 +24,7 @@ class RWR(BlackBoxOptimization):
 
         self._beta = Parameter.make(beta)
 
-        super().__init__(mdp_info, distribution, policy)
+        super().__init__(env_info, distribution, policy)
 
         self._add_save_attr(_beta='mushroom')
 

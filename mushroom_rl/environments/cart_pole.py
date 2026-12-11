@@ -1,7 +1,7 @@
 import numpy as np
 from scipy.integrate import odeint
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box, Discrete
 from mushroom_rl.utils.angles import normalize_angle
 from mushroom_rl.utils.viewer import Viewer
@@ -30,7 +30,7 @@ class CartPole(Environment):
             gamma (float, .95): discount factor.
 
         """
-        # MDP parameters
+        # Environment parameters
         self._m = pole_mass
         self._M = cart_mass
         self._l = pole_length
@@ -41,18 +41,18 @@ class CartPole(Environment):
         self._noise_u = noise_u
         high = np.array([np.inf, np.inf])
 
-        # MDP properties
+        # Environment properties
         dt = .1
         observation_space = Box(low=-high, high=high)
         action_space = Discrete(3)
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
         # Visualization
         self._viewer = Viewer(2.5 * pole_length, 2.5 * pole_length)
         self._last_u = None
         self._state = None
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         if state is None:

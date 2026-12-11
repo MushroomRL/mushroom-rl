@@ -12,7 +12,7 @@ class MaxminQLearning(TD):
     Lan Q. et al. 2019.
 
     """
-    def __init__(self, mdp_info, policy, learning_rate, n_tables):
+    def __init__(self, env_info, policy, learning_rate, n_tables):
         """
         Constructor.
 
@@ -21,9 +21,9 @@ class MaxminQLearning(TD):
 
         """
         self._n_tables = n_tables
-        Q = Table(n_models=n_tables, prediction='min', shape=mdp_info.size)
+        Q = Table(n_models=n_tables, prediction='min', shape=env_info.size)
 
-        super().__init__(mdp_info, policy, Q, learning_rate)
+        super().__init__(env_info, policy, Q, learning_rate)
 
         self._alpha_mm = [deepcopy(self._alpha) for _ in range(n_tables)]
 
@@ -41,6 +41,6 @@ class MaxminQLearning(TD):
             q_next = 0.
 
         q = q_current + self._alpha_mm[approximator_idx](state, action) * (
-            reward + self.mdp_info.gamma * q_next - q_current)
+            reward + self.env_info.gamma * q_next - q_current)
 
         self.Q[approximator_idx][state, action] = q

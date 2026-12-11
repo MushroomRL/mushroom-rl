@@ -17,11 +17,11 @@ from mushroom_rl.rl_utils.parameters import Parameter
 def experiment(seed=0):
     np.random.seed(seed)
 
-    # MDP
-    mdp = CartPole()
+    # Environment
+    env = CartPole()
 
     logger = Logger(LSPI.name(), results_dir=None)
-    logger.log_experiment_info(LSPI, mdp)
+    logger.log_experiment_info(LSPI, env)
 
     # Policy
     epsilon = Parameter(value=1.)
@@ -37,14 +37,14 @@ def experiment(seed=0):
             basis.append(GaussianRBF(np.array([i, j]), np.array([1.])))
     features = Features(basis)
 
-    approximator_params = dict(input_shape=mdp.info.observation_space.shape,
-                               output_shape=(mdp.info.action_space.n,),
-                               n_actions=mdp.info.action_space.n,
+    approximator_params = dict(input_shape=env.info.observation_space.shape,
+                               output_shape=(env.info.action_space.n,),
+                               n_actions=env.info.action_space.n,
                                phi=features)
-    agent = LSPI(mdp.info, pi, approximator_params=approximator_params, fit_params=dict())
+    agent = LSPI(env.info, pi, approximator_params=approximator_params, fit_params=dict())
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # Visualize the initial policy
     core.evaluate(n_episodes=3, render=True)

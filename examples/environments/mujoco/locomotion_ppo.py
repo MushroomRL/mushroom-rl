@@ -24,7 +24,7 @@ def get_environments():
     return [Ant, HalfCheetah, Hopper, Walker2D]
 
 
-def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, render=True, use_cuda=False, seed=None):
+def experiment(env_class, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, render=True, use_cuda=False, seed=None):
     np.random.seed(seed)
     if seed is not None:
         torch.manual_seed(seed)
@@ -34,11 +34,11 @@ def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, render=
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
-    mdp = env()
+    # Environment
+    env = env_class()
 
-    logger = Logger(f'{PPO.name()}_{mdp.name()}', results_dir=None)
-    logger.log_experiment_info(PPO, mdp, n_epochs=n_epochs, n_steps=n_steps, n_steps_per_fit=n_steps_per_fit,
+    logger = Logger(f'{PPO.name()}_{env.name()}', results_dir=None)
+    logger.log_experiment_info(PPO, env, n_epochs=n_epochs, n_steps=n_steps, n_steps_per_fit=n_steps_per_fit,
                                n_episodes_test=n_episodes_test)
 
     # Settings
@@ -53,8 +53,8 @@ def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, render=
 
     # Policy
     policy = GaussianTorchPolicy(ActorNetwork,
-                                 mdp.info.observation_space.shape,
-                                 mdp.info.action_space.shape,
+                                 env.info.observation_space.shape,
+                                 env.info.action_space.shape,
                                  std_0=std_0, n_features=n_features, gain_scale=0.1)
 
     # Agent
@@ -64,10 +64,10 @@ def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, render=
                          n_features=n_features,
                          gain_scale=0.1,
                          batch_size=batch_size,
-                         input_shape=mdp.info.observation_space.shape,
+                         input_shape=env.info.observation_space.shape,
                          output_shape=())
 
-    agent = PPO(mdp.info, policy, critic_params=critic_params,
+    agent = PPO(env.info, policy, critic_params=critic_params,
                 actor_optimizer={'class': optim.Adam, 'params': {'lr': actor_lr}},
                 n_epochs_policy=n_epochs_policy,
                 batch_size=batch_size,
@@ -75,7 +75,7 @@ def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, render=
                 lam=lam)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # RUN
     dataset = core.evaluate(n_episodes=n_episodes_test, render=False)
@@ -104,7 +104,7 @@ def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, render=
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--env', choices=[env.name() for env in get_environments()], default=Ant.name(),
+    parser.add_argument('--env', choices=[env_class.name() for env_class in get_environments()], default=Ant.name(),
                         help='the locomotion environment to solve')
     parser.add_argument('--no-render', action='store_false', dest='render', help='skip the final visualization')
     parser.add_argument('--use-cuda', action='store_true', help='run on the GPU instead of the CPU')
@@ -115,7 +115,7 @@ def parse_args():
 
 if __name__ == '__main__':
     args = parse_args()
-    env = select_class(args.env, get_environments())
+    env_class = select_class(args.env, get_environments())
 
-    experiment(env=env, n_epochs=50, n_steps=30000, n_steps_per_fit=2000, n_episodes_test=10,
+    experiment(env_class=env_class, n_epochs=50, n_steps=30000, n_steps_per_fit=2000, n_episodes_test=10,
                render=args.render, use_cuda=args.use_cuda, seed=args.seed)

@@ -9,7 +9,7 @@ class ConstrainedREPS(BlackBoxOptimization):
     Episodic Relative Entropy Policy Search algorithm with constrained policy update.
 
     """
-    def __init__(self, mdp_info, distribution, policy, eps, kappa):
+    def __init__(self, env_info, distribution, policy, eps, kappa):
         """
         Constructor.
 
@@ -25,7 +25,7 @@ class ConstrainedREPS(BlackBoxOptimization):
         self._eps = Parameter.make(eps)
         self._kappa = Parameter.make(kappa)
 
-        super().__init__(mdp_info, distribution, policy)
+        super().__init__(env_info, distribution, policy)
 
         self._add_save_attr(
             _eps='mushroom',

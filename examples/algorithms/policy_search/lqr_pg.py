@@ -17,19 +17,19 @@ from mushroom_rl.rl_utils.optimizers import AdaptiveOptimizer
 def experiment(alg, n_epochs, n_iterations, ep_per_run, seed=None):
     np.random.seed(seed)
 
-    # MDP
-    mdp = LQR.generate(dimensions=2, max_action=1., max_pos=1.)
+    # Environment
+    env = LQR.generate(dimensions=2, max_action=1., max_pos=1.)
 
     logger = Logger(alg.name(), results_dir=None)
-    logger.log_experiment_info(alg, mdp, n_epochs=n_epochs, n_iterations=n_iterations,
+    logger.log_experiment_info(alg, env, n_epochs=n_epochs, n_iterations=n_iterations,
                                ep_per_run=ep_per_run)
 
     # Policy
-    approximator = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape)
+    approximator = LinearApproximator(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape)
 
-    sigma = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                               output_shape=mdp.info.action_space.shape)
+    sigma = LinearApproximator(input_shape=env.info.observation_space.shape,
+                               output_shape=env.info.action_space.shape)
 
     sigma_weights = 0.25 * np.ones(sigma.weights_size)
     sigma.set_weights(sigma_weights)
@@ -38,10 +38,10 @@ def experiment(alg, n_epochs, n_iterations, ep_per_run, seed=None):
 
     # Agent
     optimizer = AdaptiveOptimizer(eps=1e-2)
-    agent = alg(mdp.info, policy, optimizer=optimizer)
+    agent = alg(env.info, policy, optimizer=optimizer)
 
     # Train
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     dataset = core.evaluate(n_episodes=ep_per_run)
     J = dataset.discounted_return.mean()

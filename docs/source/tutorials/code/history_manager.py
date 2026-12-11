@@ -1,17 +1,17 @@
 import numpy as np
 
-from mushroom_rl.core import MDPInfo, AgentInfo, Box, Dataset
+from mushroom_rl.core import EnvInfo, AgentInfo, Box, Dataset
 from mushroom_rl.core.history_manager import HistoryManager
 from mushroom_rl.rl_utils.preprocessors import StandardizationPreprocessor
 
-# MDP and agent info
+# Environment and agent info
 observation_space = Box(low=-1., high=1., shape=(2,))
 action_space = Box(low=-1., high=1., shape=(1,))
-mdp_info = MDPInfo(observation_space, action_space, gamma=0.99, horizon=100)
+env_info = EnvInfo(observation_space, action_space, gamma=0.99, horizon=100)
 agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
 
 # History manager
-history = HistoryManager.default_streams(mdp_info, agent_info, history_length=3, action_history_length=2)
+history = HistoryManager.default_streams(env_info, agent_info, history_length=3, action_history_length=2)
 
 print('history_length:', history.history_length)
 print('action_history_length:', history.action_history_length)
@@ -69,7 +69,7 @@ print('n-step reward:\n', nstep_batch.reward)
 print('next state window, at the end of the return:\n', nstep_batch.next_state)
 
 # Observation preprocessing, applied before the stacking
-preprocessor = StandardizationPreprocessor(mdp_info)
+preprocessor = StandardizationPreprocessor(env_info)
 history.add_preprocessor(preprocessor)
 history.update_preprocessors(dataset)
 print('#' * 40)

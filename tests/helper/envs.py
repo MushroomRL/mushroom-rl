@@ -1,26 +1,26 @@
 import numpy as np
 
 
-def discrete_action(mdp):
-    return [np.random.randint(mdp.info.action_space.n)]
+def discrete_action(env):
+    return [np.random.randint(env.info.action_space.n)]
 
 
-def box_action(mdp):
-    return [np.random.rand(mdp.info.action_space.shape[0])]
+def box_action(env):
+    return [np.random.rand(env.info.action_space.shape[0])]
 
 
-def scalar_action(mdp):
+def scalar_action(env):
     return [np.random.rand()]
 
 
-def rollout(mdp, action, n_steps=10, render=False):
-    mdp.reset()
+def rollout(env, action, n_steps=10, render=False):
+    env.reset()
     if render:
-        mdp.render()
+        env.render()
 
     states, snapshots = list(), list()
     for _ in range(n_steps):
-        state, _, _, _ = mdp.step(action(mdp))
+        state, _, _, _ = env.step(action(env))
         states.append(state)
         snapshots.append(np.copy(state))
 
@@ -28,18 +28,18 @@ def rollout(mdp, action, n_steps=10, render=False):
         assert np.allclose(state, snapshot)
 
     if render:
-        mdp.render()
+        env.render()
 
     return state
 
 
-def constant_rollout(mdp, action, n_steps=20):
-    mdp.reset()
+def constant_rollout(env, action, n_steps=20):
+    env.reset()
     observations = list()
     for _ in range(n_steps):
-        observation, _, _, _ = mdp.step(action)
-        assert len(observation) == len(mdp.info.observation_space.low)
-        assert len(observation) == len(mdp.info.observation_space.high)
+        observation, _, _, _ = env.step(action)
+        assert len(observation) == len(env.info.observation_space.low)
+        assert len(observation) == len(env.info.observation_space.high)
         observations.append(observation)
 
     return observations

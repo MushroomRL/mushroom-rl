@@ -55,7 +55,7 @@ class QuantileDQN(AbstractDQN):
     Dabney W. et al. 2018.
 
     """
-    def __init__(self, mdp_info, policy, approximator_params, n_quantiles, **params):
+    def __init__(self, env_info, policy, approximator_params, n_quantiles, **params):
         """
         Constructor.
 
@@ -71,7 +71,7 @@ class QuantileDQN(AbstractDQN):
 
         params['approximator_params']['loss'] = QuantileHuberLoss(n_quantiles)
 
-        super().__init__(mdp_info, policy, TorchApproximator, **params)
+        super().__init__(env_info, policy, TorchApproximator, **params)
 
         self._n_quantiles = n_quantiles
         self._loss = self.approximator.loss
@@ -95,7 +95,7 @@ class QuantileDQN(AbstractDQN):
                                                       **self._predict_params)
         quant_next *= (~absorbing).unsqueeze(1)
 
-        return reward.unsqueeze(1) + self.mdp_info.gamma ** self._n_steps_return * quant_next
+        return reward.unsqueeze(1) + self.env_info.gamma ** self._n_steps_return * quant_next
 
     def _compute_priority(self, state, action, target):
         pred = self.approximator.predict(state, action, get_quantiles=True, **self._predict_params)

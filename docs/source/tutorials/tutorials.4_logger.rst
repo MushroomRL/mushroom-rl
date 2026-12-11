@@ -132,7 +132,7 @@ Alternatively, the logger can be passed directly as a constructor argument:
 
 .. code-block:: python
 
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
 Algorithms use the logger to describe some learning metrics after every fit, both as console output and,
 if enabled, as Weights & Biases logging, described next.
@@ -230,7 +230,7 @@ methods. The ``Core`` delegates recording to the agent's logger:
 .. code-block:: python
 
     logger = Logger('my_experiment', results_dir='./logs')
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # Record a video during evaluation
     core.evaluate(n_episodes=1, render=True, record=True)

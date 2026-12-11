@@ -2,7 +2,7 @@ import numpy as np
 import gymnasium as gym
 import ale_py
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box, Discrete
 from mushroom_rl.utils.viewer import ImageViewer
 
@@ -57,13 +57,13 @@ class Atari(Environment):
         horizon = 27_000
         gamma = .99
         dt = 1/60
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
         self._viewer = ImageViewer((self.original_state_width, self.original_state_height), dt, headless=self._headless)
 
         self._seed = None
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def full_name(self):
         return f'{self.name()}.{self.game_name}'

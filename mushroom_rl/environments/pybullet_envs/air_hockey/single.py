@@ -1,6 +1,6 @@
 import numpy as np
 import pybullet_utils.transformations as transformations
-from mushroom_rl.core import MDPInfo
+from mushroom_rl.core import EnvInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.environments.pybullet_envs.air_hockey.base import AirHockeyBaseBullet, PyBulletObservationType
 
@@ -31,7 +31,7 @@ class AirHockeySingleBullet(AirHockeyBaseBullet):
         self._change_dynamics()
         self._disable_collision()
 
-    def _modify_mdp_info(self, mdp_info):
+    def _modify_env_info(self, env_info):
         """
         puck position indexes: [0, 1]
         puck velocity indexes: [7, 8, 9]
@@ -39,12 +39,12 @@ class AirHockeySingleBullet(AirHockeyBaseBullet):
         joint velocity indexes: [16, 17, 18]
         """
         obs_idx = [0, 1, 7, 8, 9, 13, 14, 15, 16, 17, 18]
-        obs_low = np.append(mdp_info.observation_space.low[obs_idx], [0] * self.number_flags)
-        obs_high = np.append(mdp_info.observation_space.high[obs_idx], [1] * self.number_flags)
+        obs_low = np.append(env_info.observation_space.low[obs_idx], [0] * self.number_flags)
+        obs_high = np.append(env_info.observation_space.high[obs_idx], [1] * self.number_flags)
         obs_low[0:2] = [-1, -0.5]
         obs_high[0:2] = [1, 0.5]
         observation_space = Box(low=obs_low, high=obs_high)
-        return MDPInfo(observation_space, mdp_info.action_space, mdp_info.gamma, mdp_info.horizon)
+        return EnvInfo(observation_space, env_info.action_space, env_info.gamma, env_info.horizon)
 
     def _create_observation(self, state):
         puck_pose = self.get_sim_state(state, "puck", PyBulletObservationType.BODY_POS)

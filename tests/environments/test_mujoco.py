@@ -35,32 +35,32 @@ def make_multi_hopper():
 
 def test_multi_mujoco():
     np.random.seed(1)
-    mdp = make_multi_hopper()
+    env = make_multi_hopper()
 
-    obs, episode_info = mdp.reset()
+    obs, episode_info = env.reset()
 
-    assert obs.shape == mdp.info.observation_space.shape
+    assert obs.shape == env.info.observation_space.shape
     assert episode_info == {}
 
     np.random.seed(2)
-    mdp = make_multi_hopper()
+    env = make_multi_hopper()
 
-    dataset = Core(DummyAgent(mdp.info, ZeroPolicy(3)), mdp).evaluate(n_episodes=2, quiet=True)
+    dataset = Core(DummyAgent(env.info, ZeroPolicy(3)), env).evaluate(n_episodes=2, quiet=True)
 
     assert len(dataset) == 100
     assert dataset.n_episodes == 2
 
     np.random.seed(3)
-    mdp = make_multi_hopper()
+    env = make_multi_hopper()
 
-    mdp.reset()
-    first_model, first_helper = mdp._model, mdp.obs_helper
-    mdp.reset()
-    second_model, second_helper = mdp._model, mdp.obs_helper
+    env.reset()
+    first_model, first_helper = env._model, env.obs_helper
+    env.reset()
+    second_model, second_helper = env._model, env.obs_helper
 
     assert first_model is not second_model
     assert first_helper is not second_helper
-    assert second_helper is mdp.obs_helpers[mdp._current_model_idx]
+    assert second_helper is env.obs_helpers[env._current_model_idx]
 
 
 def make_spec():
@@ -90,20 +90,20 @@ def make_class(base):
 
 def test_mujoco():
     xml, actuation, observation = make_spec()
-    mdp = MuJoCo(xml, actuation, observation, .99, 50)
+    env = MuJoCo(xml, actuation, observation, .99, 50)
 
-    assert mdp.get_all_observation_keys() == ['z_pos', 'thigh_pos', 'z_vel']
-    assert np.array_equal(mdp.reset(np.array([1.5, -.2, .3]))[0], [1.5, -.2, .3])
+    assert env.get_all_observation_keys() == ['z_pos', 'thigh_pos', 'z_vel']
+    assert np.array_equal(env.reset(np.array([1.5, -.2, .3]))[0], [1.5, -.2, .3])
     assert MuJoCo(xml, [], observation, .99, 50).info.action_space.shape == (3,)
 
     with pytest.raises(NotImplementedError):
-        mdp.reward(None, None, None, None)
+        env.reward(None, None, None, None)
     with pytest.raises(NotImplementedError):
-        mdp.is_absorbing(None)
+        env.is_absorbing(None)
 
-    mdp.seed(5)
+    env.seed(5)
     first = np.random.rand()
-    mdp.seed(5)
+    env.seed(5)
 
     assert np.random.rand() == first
 
@@ -128,27 +128,27 @@ def test_mujoco():
 
         assert str(error.value) == message
 
-    mdp = make_class(MuJoCo)(xml, actuation, observation, .99, 50, n_intermediate_steps=2)
-    mdp.reset()
-    mdp.step(np.zeros(3))
+    env = make_class(MuJoCo)(xml, actuation, observation, .99, 50, n_intermediate_steps=2)
+    env.reset()
+    env.step(np.zeros(3))
 
-    assert mdp.calls == 2
+    assert env.calls == 2
 
 
 def test_multi_options():
     xml, actuation, observation = make_spec()
     np.random.seed(1)
-    mdp = make_class(MultiMuJoCo)([xml] * 3, actuation, observation, .99, 50, timestep=.004, n_intermediate_steps=2)
+    env = make_class(MultiMuJoCo)([xml] * 3, actuation, observation, .99, 50, timestep=.004, n_intermediate_steps=2)
     models = list()
     for _ in range(6):
-        mdp.reset()
-        models.append(mdp._current_model_idx)
-    mdp.step(np.zeros(3))
+        env.reset()
+        models.append(env._current_model_idx)
+    env.step(np.zeros(3))
 
     assert models == [1, 0, 0, 1, 1, 0]
-    assert mdp.calls == 2
-    assert mdp.more_than_one_env
-    assert mdp._model.opt.timestep == .004 and mdp.dt == .008
+    assert env.calls == 2
+    assert env.more_than_one_env
+    assert env._model.opt.timestep == .004 and env.dt == .008
     assert [MultiMuJoCo._get_env_id_map(i, n).tolist() for i, n in [(0, 1), (1, 2), (2, 4), (3, 4), (5, 8)]] == \
         [[0.], [1.], [1., 0.], [1., 1.], [1., 0., 1.]]
 

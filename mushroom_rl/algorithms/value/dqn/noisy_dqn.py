@@ -12,7 +12,7 @@ class NoisyDQN(DQN):
     Fortunato M. et al. 2018.
 
     """
-    def __init__(self, mdp_info, policy, approximator_params, sigma_coeff=.5, **params):
+    def __init__(self, env_info, policy, approximator_params, sigma_coeff=.5, **params):
         """
         Constructor.
 
@@ -26,4 +26,4 @@ class NoisyDQN(DQN):
         params['approximator_params']['features_network'] = features_network
         params['approximator_params']['sigma_coeff'] = sigma_coeff
 
-        super().__init__(mdp_info, policy, TorchApproximator, **params)
+        super().__init__(env_info, policy, TorchApproximator, **params)

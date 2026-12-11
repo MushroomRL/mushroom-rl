@@ -17,7 +17,7 @@ class GPOMDP(PolicyGradient):
         episode_step_mask = (step < dataset.episodes_length[:, None])[:, :, None]
 
         reward = split_episodes(dataset.last, dataset.reward)[1]
-        reward = (self.mdp_info.gamma ** step * reward)[:, :, None]
+        reward = (self.env_info.gamma ** step * reward)[:, :, None]
 
         sum_d_log_pi = np.cumsum(d_log_pi, axis=1) * episode_step_mask
 

@@ -40,7 +40,7 @@ By default, two streams are handled automatically:
 
 The two are orthogonal: either can be active on its own, or both together, and each keeps its own length. The
 usual way to build a manager is :meth:`~mushroom_rl.core.history_manager.HistoryManager.default_streams`, which
-reads the shapes and data types of the two reserved streams from the MDP and agent information and returns an
+reads the shapes and data types of the two reserved streams from the environment and agent information and returns an
 identity manager (no stacking) when no stream is active (``history_length`` 1 and ``action_history_length`` 0).
 In the following we construct a manager directly and exercise it, to illustrate its behaviour:
 
@@ -193,7 +193,7 @@ cannot disagree. Preprocessors are registered with
 
 A preprocessor must be built for the backend of the arrays it will see, which for an agent preprocessor is the
 agent backend, not necessarily the environment one: pass it as the ``backend`` argument of the preprocessor's
-constructor, which otherwise defaults to the MDP backend.
+constructor, which otherwise defaults to the environment backend.
 
 The observation is preprocessed **before** it is stacked, so the zero padding of a window shorter than its stream
 stays zero instead of being normalized into some other constant. Statistics never advance on their own: they are

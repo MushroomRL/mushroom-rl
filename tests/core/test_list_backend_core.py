@@ -3,7 +3,7 @@ import pytest
 
 from helper.dummies import DummyAgent
 
-from mushroom_rl.core import Agent, AgentInfo, Core, Dataset, Environment, VectorizedEnvironment, MDPInfo, Box
+from mushroom_rl.core import Agent, AgentInfo, Core, Dataset, Environment, VectorizedEnvironment, EnvInfo, Box
 from mushroom_rl.core.history_manager import HistoryManager
 from mushroom_rl.environments import Gymnasium
 from mushroom_rl.policy import Policy
@@ -12,8 +12,8 @@ from mushroom_rl.rl_utils.preprocessors import Preprocessor
 from mushroom_rl.core._impl.history_state import HistoryState
 
 
-def dummy_agent(mdp_info, action_fn):
-    agent = Agent(mdp_info, Policy('numpy'))
+def dummy_agent(env_info, action_fn):
+    agent = Agent(env_info, Policy('numpy'))
     agent.draw_action = action_fn
     agent.fit = lambda dataset: None
     return agent
@@ -48,10 +48,10 @@ class ListStepRecorder(object):
 
 class VariableLengthEnv(Environment):
     def __init__(self):
-        mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(1,)), Box(-1.0, 1.0, shape=(1,)),
+        env_info = EnvInfo(Box(-np.inf, np.inf, shape=(1,)), Box(-1.0, 1.0, shape=(1,)),
                            gamma=0.9, horizon=5, backend='list')
         self._t = 0
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         self._t = 0
@@ -71,10 +71,10 @@ class VariableLengthEnv(Environment):
 
 class ObjectEnv(Environment):
     def __init__(self):
-        mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(1,)), Box(-1.0, 1.0, shape=(1,)),
+        env_info = EnvInfo(Box(-np.inf, np.inf, shape=(1,)), Box(-1.0, 1.0, shape=(1,)),
                            gamma=0.9, horizon=5, backend='list')
         self._t = 0
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         self._t = 0
@@ -95,12 +95,12 @@ class ObjectEnv(Environment):
 class ListVecEnv(VectorizedEnvironment):
     def __init__(self, with_info=True, ragged=False):
         n_envs = 3
-        mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(2,)), Box(-1.0, 1.0, shape=(1,)),
+        env_info = EnvInfo(Box(-np.inf, np.inf, shape=(2,)), Box(-1.0, 1.0, shape=(1,)),
                            gamma=0.9, horizon=10, backend='list', n_envs=n_envs)
         self._with_info = with_info
         self._ragged = ragged
         self._t = np.zeros(n_envs, dtype=int)
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[np.asarray(env_mask)] = 0
@@ -130,11 +130,11 @@ class ListVecEnv(VectorizedEnvironment):
 class StaggeredListVecEnv(VectorizedEnvironment):
     def __init__(self):
         n_envs = 3
-        mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(2,)), Box(-1.0, 1.0, shape=(1,)),
+        env_info = EnvInfo(Box(-np.inf, np.inf, shape=(2,)), Box(-1.0, 1.0, shape=(1,)),
                            gamma=0.9, horizon=10, backend='list', n_envs=n_envs)
         self._episode_lengths = np.array([2, 3, 5])
         self._t = np.zeros(n_envs, dtype=int)
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[np.asarray(env_mask)] = 0
@@ -157,9 +157,9 @@ class StaggeredListVecEnv(VectorizedEnvironment):
 
 
 def test_ragged_states():
-    mdp = VariableLengthEnv()
-    agent = dummy_agent(mdp.info, lambda state: list(range(len(state))))
-    core = Core(agent, mdp)
+    env = VariableLengthEnv()
+    agent = dummy_agent(env.info, lambda state: list(range(len(state))))
+    core = Core(agent, env)
 
     dataset = core.evaluate(n_episodes=2, quiet=True)
 
@@ -174,16 +174,16 @@ def test_ragged_states():
     assert dataset[:4].info['v'] == [1, 2, 3, 4]
     assert np.array_equal(dataset.compute_J(), np.array([4.0, 4.0]))
 
-    vec_mdp = ListVecEnv(with_info=False, ragged=True)
-    vec_core = Core(dummy_agent(vec_mdp.info, lambda state: [np.array([0.0]) for _ in state]), vec_mdp)
+    vec_env = ListVecEnv(with_info=False, ragged=True)
+    vec_core = Core(dummy_agent(vec_env.info, lambda state: [np.array([0.0]) for _ in state]), vec_env)
 
     assert [len(x) for x in vec_core.evaluate(n_episodes=3, quiet=True).get_init_states()] == [1, 2, 3]
 
 
 def test_object_states():
-    mdp = ObjectEnv()
-    agent = dummy_agent(mdp.info, lambda state: {'move': state['id']})
-    core = Core(agent, mdp)
+    env = ObjectEnv()
+    agent = dummy_agent(env.info, lambda state: {'move': state['id']})
+    core = Core(agent, env)
 
     dataset = core.evaluate(n_episodes=1, quiet=True)
 
@@ -199,8 +199,8 @@ def test_object_states():
 
 
 def test_vectorized_info():
-    mdp = ListVecEnv(with_info=True)
-    core = Core(dummy_agent(mdp.info, lambda state: [np.array([0.0]) for _ in state]), mdp)
+    env = ListVecEnv(with_info=True)
+    core = Core(dummy_agent(env.info, lambda state: [np.array([0.0]) for _ in state]), env)
 
     dataset = core.evaluate(n_steps=30, quiet=True)
     empty = core.evaluate(n_steps=0, quiet=True)
@@ -221,8 +221,8 @@ def test_vectorized_info():
     core.learn(n_steps=40, n_steps_per_fit=7, quiet=True)
     core.learn(n_episodes=6, n_episodes_per_fit=2, quiet=True)
 
-    mdp = ListVecEnv(with_info=False)
-    core = Core(dummy_agent(mdp.info, lambda state: [np.array([0.0]) for _ in state]), mdp)
+    env = ListVecEnv(with_info=False)
+    core = Core(dummy_agent(env.info, lambda state: [np.array([0.0]) for _ in state]), env)
     dataset = core.evaluate(n_steps=30, quiet=True)
 
     assert dataset.n_steps == 30
@@ -232,13 +232,13 @@ def test_vectorized_info():
 def test_reset_preprocessing():
     np.random.seed(42)
 
-    mdp = StaggeredListVecEnv()
-    agent = dummy_agent(mdp.info, lambda state: [np.array([0.0]) for _ in state])
+    env = StaggeredListVecEnv()
+    agent = dummy_agent(env.info, lambda state: [np.array([0.0]) for _ in state])
     preprocessor = CountingListPreprocessor()
     agent.add_core_preprocessor(preprocessor)
 
     recorder = ListStepRecorder()
-    core = Core(agent, mdp, callback_step=recorder)
+    core = Core(agent, env, callback_step=recorder)
 
     core.evaluate(n_steps=90, quiet=True)
 
@@ -246,18 +246,18 @@ def test_reset_preprocessing():
     assert min(preprocessor.batch_sizes) > 0
 
     for t in range(1, len(recorder.states)):
-        for e in range(mdp.info.n_envs):
+        for e in range(env.info.n_envs):
             if not recorder.lasts[t - 1][e]:
                 assert np.array_equal(recorder.next_states[t - 1][e], recorder.states[t][e])
 
 
 def test_infinite_horizon():
     pytest.importorskip('gymnasium')
-    mdp = Gymnasium(name='MountainCar-v0', horizon=np.inf, gamma=1.)
-    mdp.seed(1)
+    env = Gymnasium(name='MountainCar-v0', horizon=np.inf, gamma=1.)
+    env.seed(1)
 
-    agent = dummy_agent(mdp.info, lambda state: np.array([2 if state[1] >= 0 else 0]))
-    core = Core(agent, mdp)
+    agent = dummy_agent(env.info, lambda state: np.array([2 if state[1] >= 0 else 0]))
+    core = Core(agent, env)
 
     dataset = core.evaluate(n_episodes=2, quiet=True)
 
@@ -272,9 +272,9 @@ class ListActionPolicy(Policy):
 
 
 def test_learn_through_resets():
-    mdp = ListVecEnv(with_info=False)
-    agent = DummyAgent(mdp.info, ListActionPolicy('numpy'), backend='list')
-    core = Core(agent, mdp)
+    env = ListVecEnv(with_info=False)
+    agent = DummyAgent(env.info, ListActionPolicy('numpy'), backend='list')
+    core = Core(agent, env)
 
     core.learn(n_steps=30, n_steps_per_fit=6, quiet=True)
 
@@ -284,8 +284,8 @@ def test_learn_through_resets():
 
 
 def test_unsupported():
-    mdp = ListVecEnv(with_info=False)
-    agent = DummyAgent(mdp.info, ListActionPolicy('numpy'), backend='list')
+    env = ListVecEnv(with_info=False)
+    agent = DummyAgent(env.info, ListActionPolicy('numpy'), backend='list')
     list_dataset = Dataset.from_array([[0.], [1.]], [[0.], [0.]], [1., 1.], [[1.], [2.]], [False, False],
                                       [False, True], gamma=0.9, backend='list')
 
@@ -301,7 +301,7 @@ def test_unsupported():
     plain = Dataset.from_array(states, actions, rewards, states + 1, absorbings, lasts, gamma=0.9)
 
     with pytest.raises(NotImplementedError):
-        DummyAgent(mdp.info, ListActionPolicy('numpy'), backend='list', history_length=2)
+        DummyAgent(env.info, ListActionPolicy('numpy'), backend='list', history_length=2)
     with pytest.raises(NotImplementedError):
         agent.history_manager.parse_nstep_history(list_dataset, gamma=0.9, n_steps_return=1)
     with pytest.raises(NotImplementedError):
@@ -314,8 +314,8 @@ def test_unsupported():
 
 
 def test_reset_last_action():
-    mdp_info = MDPInfo(Box(-1., 1., shape=(1,)), Box(-1., 1., shape=(1,)), 0.99, 10)
-    history_manager = HistoryManager(mdp_info, AgentInfo(is_episodic=False, policy_state_shape=None, backend='list'))
+    env_info = EnvInfo(Box(-1., 1., shape=(1,)), Box(-1., 1., shape=(1,)), 0.99, 10)
+    history_manager = HistoryManager(env_info, AgentInfo(is_episodic=False, policy_state_shape=None, backend='list'))
     action = [{'move': 0}, {'move': 1}, {'move': 2}]
 
     history_manager.reset_vectorized(np.array([True, True, True]))

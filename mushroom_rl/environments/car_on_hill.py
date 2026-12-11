@@ -1,7 +1,7 @@
 import numpy as np
 from scipy.integrate import odeint
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box, Discrete
 from mushroom_rl.utils.viewer import Viewer
 
@@ -22,7 +22,7 @@ class CarOnHill(Environment):
             gamma (float, .95): discount factor.
 
         """
-        # MDP parameters
+        # Environment parameters
         self.max_pos = 1.
         self.max_velocity = 3.
         high = np.array([self.max_pos, self.max_velocity])
@@ -30,16 +30,16 @@ class CarOnHill(Environment):
         self._m = 1.
         self._discrete_actions = [-4., 4.]
 
-        # MDP properties
+        # Environment properties
         dt = .1
         observation_space = Box(low=-high, high=high)
         action_space = Discrete(2)
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
         # Visualization
         self._viewer = Viewer(1, 1)
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         if state is None:

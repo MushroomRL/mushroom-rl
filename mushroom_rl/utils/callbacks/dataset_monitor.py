@@ -12,14 +12,14 @@ class DatasetMonitor(Callback):
     reward per step, reward per episode, episode length only for the training.
 
     """
-    def __init__(self, mdp_info, obs_normalized=False, title="Experiment Monitor", window_size=1000, update_freq=10,
+    def __init__(self, env_info, obs_normalized=False, title="Experiment Monitor", window_size=1000, update_freq=10,
                  show=True):
 
         """
         Constructor.
 
         Args:
-            mdp_info (MDPInfo): information of the environment;
+            env_info (EnvInfo): information of the environment;
             obs_normalized (bool, False): whether observation needs to be
                 normalized or not;
             title (str, "Experiment Monitor"): title of the window;
@@ -38,11 +38,11 @@ class DatasetMonitor(Callback):
         super().__init__()
 
         self.action_buffers_list = []
-        for i in range(mdp_info.action_space.shape[0]):
+        for i in range(env_info.action_space.shape[0]):
             self.action_buffers_list.append(PlotBuffer(f'Action {i}', window_size))
 
         self.observation_buffers_list = []
-        for i in range(mdp_info.observation_space.shape[0]):
+        for i in range(env_info.observation_space.shape[0]):
             self.observation_buffers_list.append(PlotBuffer(f'Observation {i}', window_size))
 
         self.instant_reward_buffer = PlotBuffer("Reward", window_size)
@@ -51,9 +51,9 @@ class DatasetMonitor(Callback):
 
         self.episodic_len_buffer_training = PlotBuffer("Length")
 
-        if isinstance(mdp_info.action_space, Box):
-            high_actions = mdp_info.action_space.high.tolist()
-            low_actions = mdp_info.action_space.low.tolist()
+        if isinstance(env_info.action_space, Box):
+            high_actions = env_info.action_space.high.tolist()
+            low_actions = env_info.action_space.low.tolist()
         else:
             high_actions = None
             low_actions = None
@@ -61,24 +61,24 @@ class DatasetMonitor(Callback):
         actions_plot = Actions(self.action_buffers_list, maxs=high_actions, mins=low_actions)
 
         dotted_limits = None
-        if isinstance(mdp_info.observation_space, Box):
-            high_mdp = mdp_info.observation_space.high.tolist()
-            low_mdp = mdp_info.observation_space.low.tolist()
+        if isinstance(env_info.observation_space, Box):
+            high_env = env_info.observation_space.high.tolist()
+            low_env = env_info.observation_space.low.tolist()
             if obs_normalized:
                 dotted_limits = []
-                for i in range(len(high_mdp)):
-                    if abs(high_mdp[i]) == np.inf:
+                for i in range(len(high_env)):
+                    if abs(high_env[i]) == np.inf:
                         dotted_limits.append(True)
                     else:
                         dotted_limits.append(False)
 
-                    high_mdp[i] = 1
-                    low_mdp[i] = -1
+                    high_env[i] = 1
+                    low_env[i] = -1
         else:
-            high_mdp = None
-            low_mdp = None
+            high_env = None
+            low_env = None
 
-        observation_plot = Observations(self.observation_buffers_list, maxs=high_mdp, mins=low_mdp,
+        observation_plot = Observations(self.observation_buffers_list, maxs=high_env, mins=low_env,
                                         dotted_limits=dotted_limits)
 
         step_reward_plot = RewardPerStep(self.instant_reward_buffer)

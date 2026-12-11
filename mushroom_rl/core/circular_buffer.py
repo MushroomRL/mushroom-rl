@@ -106,13 +106,13 @@ class CircularBuffer(DataBuffer):
         raise NotImplementedError
 
     @classmethod
-    def generate(cls, mdp_info, agent_info, max_size, store_policy_state=True):
+    def generate(cls, env_info, agent_info, max_size, store_policy_state=True):
         """
-        Build an empty circular buffer for the given MDP and agent, storing every array in the backend and on the
-        device of the agent.
+        Build an empty circular buffer for the given environment and agent, storing every array in the backend and on
+        the device of the agent.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
+            env_info (EnvInfo): information about the environment;
             agent_info (AgentInfo): information about the agent;
             max_size (int): the capacity of the circular buffer;
             store_policy_state (bool, True): whether the policy state of a stateful agent is stored.
@@ -125,12 +125,12 @@ class CircularBuffer(DataBuffer):
         backend = ArrayBackend.get_array_backend(backend_name)
         device = agent_info.device
         policy_state_shape = agent_info.policy_state_shape if store_policy_state else None
-        dataset_info = DataBufferInfo(backend_name, backend_name, device, device, mdp_info.horizon, mdp_info.gamma,
-                                      mdp_info.observation_space.shape,
-                                      backend.to_backend_dtype(mdp_info.observation_space.data_type),
-                                      mdp_info.action_space.shape,
-                                      backend.to_backend_dtype(mdp_info.action_space.data_type), policy_state_shape,
-                                      n_envs=mdp_info.n_envs)
+        dataset_info = DataBufferInfo(backend_name, backend_name, device, device, env_info.horizon, env_info.gamma,
+                                      env_info.observation_space.shape,
+                                      backend.to_backend_dtype(env_info.observation_space.data_type),
+                                      env_info.action_space.shape,
+                                      backend.to_backend_dtype(env_info.action_space.data_type), policy_state_shape,
+                                      n_envs=env_info.n_envs)
 
         return cls(dataset_info, max_size)
 
@@ -152,7 +152,7 @@ class CircularBuffer(DataBuffer):
             policy_state (array, None): array of policy internal states;
             policy_next_state (array, None): array of next policy internal states;
             extras (ExtraInfo, None): step info, episode info and policy parameters, dropped;
-            horizon (int, None): horizon of the mdp;
+            horizon (int, None): horizon of the environment;
             gamma (float, 0.99): discount factor;
             backend (str, 'numpy'): backend to be used by the circular buffer;
             policy_backend (str, None): backend to be used for the policy state arrays; defaults to ``backend``;

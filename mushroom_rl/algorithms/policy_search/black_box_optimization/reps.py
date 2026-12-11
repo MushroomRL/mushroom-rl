@@ -13,7 +13,7 @@ class REPS(BlackBoxOptimization):
     Deisenroth M. P. et al. 2013.
 
     """
-    def __init__(self, mdp_info, distribution, policy, eps):
+    def __init__(self, env_info, distribution, policy, eps):
         """
         Constructor.
 
@@ -26,7 +26,7 @@ class REPS(BlackBoxOptimization):
 
         self._eps = Parameter.make(eps)
 
-        super().__init__(mdp_info, distribution, policy)
+        super().__init__(env_info, distribution, policy)
 
         self._add_save_attr(_eps='mushroom')
 

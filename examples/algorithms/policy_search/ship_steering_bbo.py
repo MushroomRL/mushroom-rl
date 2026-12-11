@@ -21,11 +21,11 @@ from mushroom_rl.rl_utils.optimizers import AdaptiveOptimizer
 def experiment(alg, params, n_epochs, fit_per_epoch, ep_per_fit, ep_test, seed=None):
     np.random.seed(seed)
 
-    # MDP
-    mdp = ShipSteering()
+    # Environment
+    env = ShipSteering()
 
     logger = Logger(alg.name(), results_dir=None)
-    logger.log_experiment_info(alg, mdp, n_epochs=n_epochs, fit_per_epoch=fit_per_epoch,
+    logger.log_experiment_info(alg, env, n_epochs=n_epochs, fit_per_epoch=fit_per_epoch,
                                ep_per_fit=ep_per_fit, ep_test=ep_test, **params)
 
     # Policy
@@ -35,8 +35,8 @@ def experiment(alg, params, n_epochs, fit_per_epoch, ep_per_fit, ep_test, seed=N
 
     phi = Features(tilings)
 
-    approximator = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape, phi=phi)
+    approximator = LinearApproximator(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape, phi=phi)
 
     policy = DeterministicPolicy(approximator)
 
@@ -45,10 +45,10 @@ def experiment(alg, params, n_epochs, fit_per_epoch, ep_per_fit, ep_test, seed=N
     distribution = GaussianDiagonalDistribution(mu, sigma)
 
     # Agent
-    agent = alg(mdp.info, distribution, policy, **params)
+    agent = alg(env.info, distribution, policy, **params)
 
     # Train
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     dataset = core.evaluate(n_episodes=ep_test)
     J = dataset.discounted_return.mean()

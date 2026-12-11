@@ -31,13 +31,13 @@ def experiment(n_epochs, n_steps, n_episodes_test, render=True, use_cuda=False, 
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
+    # Environment
     horizon = 120
     gamma = 0.99
-    mdp = AirHockeyHit(n_intermediate_steps=4, gamma=gamma, horizon=horizon)
+    env = AirHockeyHit(n_intermediate_steps=4, gamma=gamma, horizon=horizon)
 
     logger = Logger(SAC.name(), results_dir=None)
-    logger.log_experiment_info(SAC, mdp, n_epochs=n_epochs, n_steps=n_steps, n_episodes_test=n_episodes_test)
+    logger.log_experiment_info(SAC, env, n_epochs=n_epochs, n_steps=n_steps, n_episodes_test=n_episodes_test)
 
     # Settings
     initial_replay_size = 5000
@@ -49,23 +49,23 @@ def experiment(n_epochs, n_steps, n_episodes_test, render=True, use_cuda=False, 
     lr_alpha = 3e-4
 
     # Approximator
-    actor_input_shape = mdp.info.observation_space.shape
+    actor_input_shape = env.info.observation_space.shape
     actor_mu_params = dict(network=ActorNetwork,
                            n_features=n_features,
                            input_shape=actor_input_shape,
-                           output_shape=mdp.info.action_space.shape)
+                           output_shape=env.info.action_space.shape)
     actor_sigma_params = dict(network=ActorNetwork,
                               n_features=n_features,
                               input_shape=actor_input_shape,
-                              output_shape=mdp.info.action_space.shape)
+                              output_shape=env.info.action_space.shape)
 
     policy = SquashedGaussianTorchPolicy(TorchApproximator(**actor_mu_params), TorchApproximator(**actor_sigma_params),
-                                         mdp.info.action_space.low, mdp.info.action_space.high, -20, 2)
+                                         env.info.action_space.low, env.info.action_space.high, -20, 2)
 
     actor_optimizer = {'class': optim.Adam,
                        'params': {'lr': 1e-4}}
 
-    critic_input_shape = [actor_input_shape, mdp.info.action_space.shape]
+    critic_input_shape = [actor_input_shape, env.info.action_space.shape]
     critic_params = dict(network=CriticNetwork,
                          optimizer={'class': optim.Adam,
                                     'params': {'lr': 1e-4}},
@@ -75,11 +75,11 @@ def experiment(n_epochs, n_steps, n_episodes_test, render=True, use_cuda=False, 
                          output_shape=())
 
     # Agent
-    agent = SAC(mdp.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size,
+    agent = SAC(env.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size,
                 warmup_transitions, tau, lr_alpha)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # RUN
     dataset = core.evaluate(n_episodes=n_episodes_test, render=False)

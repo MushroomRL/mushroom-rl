@@ -1,6 +1,6 @@
 import numpy as np
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.utils.angles import normalize_angle
 from mushroom_rl.utils.viewer import Viewer
@@ -23,7 +23,7 @@ class ShipSteering(Environment):
                                       step of the env.
 
         """
-        # MDP parameters
+        # Environment parameters
         self.field_size = 150 if small else 1000
         low = np.array([0, 0, -np.pi, -np.pi / 12.])
         high = np.array([self.field_size, self.field_size, np.pi, np.pi / 12.])
@@ -42,19 +42,19 @@ class ShipSteering(Environment):
         self._state = None
         self.n_steps_action = n_steps_action
 
-        # MDP properties
+        # Environment properties
         dt = .2
         observation_space = Box(low=low, high=high)
         action_space = Box(low=-self.omega_max, high=self.omega_max, shape=(1,))
         horizon = 5000
         gamma = .99
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
         # Visualization
         self._viewer = Viewer(self.field_size, self.field_size,
                               background=(66, 131, 237))
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         if state is None:

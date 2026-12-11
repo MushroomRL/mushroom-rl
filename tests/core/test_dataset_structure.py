@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from mushroom_rl.core import Dataset, MDPInfo, AgentInfo
+from mushroom_rl.core import Dataset, EnvInfo, AgentInfo
 from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.core.history_manager import HistoryManager
@@ -53,9 +53,9 @@ def make_block(lasts, start, continuing=False):
 
 
 def make_history_manager(history_length):
-    mdp_info = MDPInfo(Box(np.full(1, -100.), np.full(1, 100.), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 100)
+    env_info = EnvInfo(Box(np.full(1, -100.), np.full(1, 100.), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 100)
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
-    return HistoryManager.default_streams(mdp_info, agent_info, history_length=history_length)
+    return HistoryManager.default_streams(env_info, agent_info, history_length=history_length)
 
 
 def test_parse():

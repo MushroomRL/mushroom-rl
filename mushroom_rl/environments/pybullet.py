@@ -2,7 +2,7 @@ import numpy as np
 import pybullet
 import pybullet_data
 from pybullet_utils.bullet_client import BulletClient
-from mushroom_rl.core import Environment, MDPInfo
+from mushroom_rl.core import Environment, EnvInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.utils.pybullet import IndexMap, JointsHelper, PyBulletViewer
 
@@ -68,19 +68,19 @@ class PyBullet(Environment):
         self._indexer = IndexMap(self._client, self._model_map, actuation_spec, observation_spec)
         self.joints = JointsHelper(self._client, self._indexer, observation_spec)
 
-        # Finally, we create the MDP information and call the constructor of the parent class
+        # Finally, we create the environment information and call the constructor of the parent class
         action_space = Box(*self._indexer.action_limits)
 
         observation_space = Box(*self._indexer.observation_limits)
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, self.dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, self.dt)
 
-        # Let the child class modify the mdp_info data structure
-        mdp_info = self._modify_mdp_info(mdp_info)
+        # Let the child class modify the env_info data structure
+        env_info = self._modify_env_info(env_info)
 
         # Provide the structure to the superclass
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
-        # Save initial state of the MDP
+        # Save initial state of the environment
         self._initial_state = self._client.saveState()
 
     def seed(self, seed):
@@ -156,19 +156,19 @@ class PyBullet(Environment):
 
         return obs[indices]
 
-    def _modify_mdp_info(self, mdp_info):
+    def _modify_env_info(self, env_info):
         """
-        This method can be overridden to modify the automatically generated MDPInfo data structure.
-        By default, returns the given mdp_info structure unchanged.
+        This method can be overridden to modify the automatically generated EnvInfo data structure.
+        By default, returns the given env_info structure unchanged.
 
         Args:
-            mdp_info (MDPInfo): the MDPInfo structure automatically computed by the environment.
+            env_info (EnvInfo): the EnvInfo structure automatically computed by the environment.
 
         Returns:
-            The modified MDPInfo data structure.
+            The modified EnvInfo data structure.
 
         """
-        return mdp_info
+        return env_info
 
     def _create_observation(self, state):
         """

@@ -20,7 +20,7 @@ class SAC(OffPolicyDeepAC):
 
     """
 
-    def __init__(self, mdp_info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size,
+    def __init__(self, env_info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size,
                  max_replay_size, warmup_transitions, tau, lr_alpha, use_log_alpha_loss=False, target_entropy=None,
                  critic_fit_params=None, history_length=1, device=None):
         """
@@ -54,7 +54,7 @@ class SAC(OffPolicyDeepAC):
         self._use_log_alpha_loss = use_log_alpha_loss
 
         if target_entropy is None:
-            self._target_entropy = -math.prod(mdp_info.action_space.shape)
+            self._target_entropy = -math.prod(env_info.action_space.shape)
         else:
             self._target_entropy = target_entropy
 
@@ -77,11 +77,11 @@ class SAC(OffPolicyDeepAC):
 
         self._alpha_optim = optim.Adam([self._log_alpha], lr=lr_alpha)
 
-        super().__init__(mdp_info, policy, actor_optimizer, policy.parameters(), history_length=history_length,
+        super().__init__(env_info, policy, actor_optimizer, policy.parameters(), history_length=history_length,
                          device=device)
 
         self._replay_memory = ReplayMemory(initial_replay_size, max_replay_size)
-        self._replay_memory.bind(mdp_info, self.info, self.history_manager)
+        self._replay_memory.bind(env_info, self.info, self.history_manager)
 
         self._add_save_attr(
             _critic_fit_params='pickle',
@@ -116,7 +116,7 @@ class SAC(OffPolicyDeepAC):
                     self._logger.log_training('alpha', value=self._alpha.item(), loss=alpha_loss.item())
 
             with torch.no_grad():
-                q = batch.reward + self.mdp_info.gamma * self._next_q(batch)
+                q = batch.reward + self.env_info.gamma * self._next_q(batch)
 
             self._critic_approximator.fit(batch.critic_state, batch.action, q, **self._critic_fit_params)
 

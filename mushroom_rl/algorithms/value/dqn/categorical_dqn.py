@@ -27,7 +27,7 @@ class AbstractCategoricalDQN(AbstractDQN):
     Abstract class for DQN-based algorithms with a categorical (distributional) value function.
 
     """
-    def __init__(self, mdp_info, policy, approximator_params, n_atoms, v_min, v_max, **params):
+    def __init__(self, env_info, policy, approximator_params, n_atoms, v_min, v_max, **params):
         """
         Constructor.
 
@@ -40,7 +40,7 @@ class AbstractCategoricalDQN(AbstractDQN):
         approximator_params = dict(approximator_params)
         approximator_params.update(loss=categorical_loss)
 
-        super().__init__(mdp_info, policy, TorchApproximator, approximator_params=approximator_params, **params)
+        super().__init__(env_info, policy, TorchApproximator, approximator_params=approximator_params, **params)
 
         self._n_atoms = n_atoms
         self._v_min = v_min
@@ -102,7 +102,7 @@ class CategoricalDQN(AbstractCategoricalDQN):
     Bellemare M. et al. 2017.
 
     """
-    def __init__(self, mdp_info, policy, approximator_params, n_atoms, v_min, v_max, **params):
+    def __init__(self, env_info, policy, approximator_params, n_atoms, v_min, v_max, **params):
         """
         Constructor.
 
@@ -120,12 +120,12 @@ class CategoricalDQN(AbstractCategoricalDQN):
         approximator_params['v_min'] = v_min
         approximator_params['v_max'] = v_max
 
-        super().__init__(mdp_info, policy, approximator_params, n_atoms, v_min, v_max, **params)
+        super().__init__(env_info, policy, approximator_params, n_atoms, v_min, v_max, **params)
 
     def _compute_target(self, reward, next_state, absorbing):
         q_next = self.target_approximator.predict(next_state, **self._predict_params)
         a_max = torch.argmax(q_next, 1).unsqueeze(1)
-        gamma = self.mdp_info.gamma ** self._n_steps_return * ~absorbing
+        gamma = self.env_info.gamma ** self._n_steps_return * ~absorbing
         p_next = self.target_approximator.predict(next_state, a_max, get_distribution=True,
                                                   **self._predict_params)
 

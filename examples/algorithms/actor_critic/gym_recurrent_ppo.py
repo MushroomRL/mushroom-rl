@@ -22,7 +22,7 @@ from mushroom_rl.utils.torch_utils import TorchUtils
 from mushroom_rl.utils.experiments import get_log_dir
 
 
-def experiment(env, horizon, gamma, n_epochs, n_steps_per_epoch, n_steps_per_fit, n_episodes_test, lr_actor=5e-5,
+def experiment(env_name, horizon, gamma, n_epochs, n_steps_per_epoch, n_steps_per_fit, n_episodes_test, lr_actor=5e-5,
                lr_critic=5e-5, batch_size_actor=32, batch_size_critic=32, n_epochs_policy=10, clip_eps_ppo=0.2,
                gae_lambda=0.95, std_0=0.5, rnn_type='gru', n_hidden_features=128, num_hidden_layers=1,
                truncation_length=5, use_prev_action=True, use_cuda=False, seed=None):
@@ -35,19 +35,19 @@ def experiment(env, horizon, gamma, n_epochs, n_steps_per_epoch, n_steps_per_fit
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
-    mdp = Gymnasium(env, horizon=horizon, gamma=gamma)
-    mdp.seed(seed)
+    # Environment
+    env = Gymnasium(env_name, horizon=horizon, gamma=gamma)
+    env.seed(seed)
 
     logger = Logger('gym_recurrent_ppo', results_dir=get_log_dir(__file__), seed=seed)
-    logger.log_experiment_info(PPO_BPTT, mdp, n_epochs=n_epochs, n_steps_per_epoch=n_steps_per_epoch,
+    logger.log_experiment_info(PPO_BPTT, env, n_epochs=n_epochs, n_steps_per_epoch=n_steps_per_epoch,
                                n_steps_per_fit=n_steps_per_fit, rnn_type=rnn_type,
                                n_hidden_features=n_hidden_features, num_hidden_layers=num_hidden_layers,
                                truncation_length=truncation_length, use_prev_action=use_prev_action)
 
     # Policy
-    dim_env_state = mdp.info.observation_space.shape[0]
-    dim_action = mdp.info.action_space.shape[0]
+    dim_env_state = env.info.observation_space.shape[0]
+    dim_action = env.info.action_space.shape[0]
 
     policy = RecurrentGaussianTorchPolicy(network=RecurrentActorNetwork,
                                           input_shape=(dim_env_state,),
@@ -76,7 +76,7 @@ def experiment(env, horizon, gamma, n_epochs, n_steps_per_epoch, n_steps_per_fit
                          )
 
     # Agent
-    agent = PPO_BPTT(mdp.info, policy, critic_params=critic_params,
+    agent = PPO_BPTT(env.info, policy, critic_params=critic_params,
                      actor_optimizer={'class': optim.Adam,
                                       'params': {'lr': lr_actor, 'weight_decay': 0.0}},
                      n_epochs_policy=n_epochs_policy,
@@ -88,7 +88,7 @@ def experiment(env, horizon, gamma, n_epochs, n_steps_per_epoch, n_steps_per_fit
                      action_history_length=1 if use_prev_action else 0)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # RUN
     dataset = core.evaluate(n_episodes=5)
@@ -121,5 +121,5 @@ def parse_args():
 if __name__ == '__main__':
     args = parse_args()
 
-    experiment(env='HalfCheetah-v5', horizon=1000, gamma=0.99, n_epochs=25, n_steps_per_epoch=50000,
+    experiment(env_name='HalfCheetah-v5', horizon=1000, gamma=0.99, n_epochs=25, n_steps_per_epoch=50000,
                n_steps_per_fit=2000, n_episodes_test=10, use_cuda=args.use_cuda, seed=args.seed)

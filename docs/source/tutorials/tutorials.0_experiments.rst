@@ -10,19 +10,19 @@ experiment in MushroomRL, consists of:
 
 A RL experiment consists of:
 
-* a **MDP**;
+* an **environment**;
 * an **agent**;
 * a **core**.
 
-A **MDP** is the problem to be solved by the agent. It contains the function to move the agent in the environment
-according to the provided action. The MDP can be simply created with:
+An **environment** is the problem to be solved by the agent. It contains the function to move the agent in the
+environment according to the provided action. The environment can be simply created with:
 
 .. literalinclude:: code/simple_experiment.py
    :lines: 1-12
 
-A MushroomRL **agent** is the algorithm that is run to learn in the MDP. It consists of a policy approximator and of the
-methods to improve the policy during the learning. It also contains the features to extract in the case of MDP with
-continuous state and action spaces. An agent can be defined this way:
+A MushroomRL **agent** is the algorithm that is run to learn in the environment. It consists of a policy approximator
+and of the methods to improve the policy during the learning. It also contains the features to extract in the case of
+environments with continuous state and action spaces. An agent can be defined this way:
 
 .. literalinclude:: code/simple_experiment.py
    :lines: 14-29
@@ -33,8 +33,8 @@ This piece of code creates the policy followed by the agent (e.g. :math:`\vareps
 Eventually, the agent is created calling the algorithm class and providing the approximator and the policy, together
 with parameters used by the algorithm.
 
-To run the experiment, the **core** module has to be used. This module requires the agent and the MDP object and
-contains the function to learn in the MDP and evaluate the learned policy. It can be created with:
+To run the experiment, the **core** module has to be used. This module requires the agent and the environment object
+and contains the function to learn in the environment and evaluate the learned policy. It can be created with:
 
 .. literalinclude:: code/simple_experiment.py
    :lines: 30

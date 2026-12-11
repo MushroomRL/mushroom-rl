@@ -22,10 +22,10 @@ from mushroom_rl.approximators.parametric.networks import (
 )
 
 
-def learn(alg, policy, alg_params, mdp, n_steps=50, asymmetric=None, n_steps_per_fit=None):
+def learn(alg, policy, alg_params, env, n_steps=50, asymmetric=None, n_steps_per_fit=None):
     make = alg if asymmetric is None else partial(alg.asymmetric, **asymmetric)
-    agent = make(mdp.info, policy, **alg_params)
-    core = Core(agent, mdp)
+    agent = make(env.info, policy, **alg_params)
+    core = Core(agent, env)
     core.learn(n_steps=n_steps, n_steps_per_fit=n_steps_per_fit or n_steps)
     return agent
 
@@ -258,10 +258,10 @@ def test_asymmetric(device, tmpdir):
     tu.assert_save_load(agent, tmpdir / 'rudin.msh')
 
     policy, alg_params = make_bptt_setup(input_shape=(1,))
-    mdp = LQR.generate(s_dim=2, a_dim=1, horizon=50)
-    agent = learn(PPO_BPTT, policy, alg_params, mdp, asymmetric=dict(actor_indices=[1], critic_indices=[1, 0]))
+    env = LQR.generate(s_dim=2, a_dim=1, horizon=50)
+    agent = learn(PPO_BPTT, policy, alg_params, env, asymmetric=dict(actor_indices=[1], critic_indices=[1, 0]))
     tu.assert_recorded(agent.policy.get_weights(), 'test_asymmetric_PPO_BPTT', device)
-    dataset = Core(agent, mdp).evaluate(n_steps=20, quiet=True)
+    dataset = Core(agent, env).evaluate(n_steps=20, quiet=True)
     batch = agent.history_manager.parse_history(dataset, get_policy_state=True)
     sequences, _ = agent._transform_to_sequences(batch, batch.state)
 
@@ -311,8 +311,8 @@ def test_PPO_BPTT_sequence_cut():
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
     policy, alg_params = make_bptt_setup()
-    mdp = LQR.generate(s_dim=2, a_dim=1, horizon=50)
-    agent = PPO_BPTT(mdp.info, policy, **alg_params)
+    env = LQR.generate(s_dim=2, a_dim=1, horizon=50)
+    agent = PPO_BPTT(env.info, policy, **alg_params)
 
     n_samples, dim_env_state, dim_action = 8, 2, 1
     states = torch.arange(n_samples * dim_env_state, dtype=torch.float32).reshape(n_samples, dim_env_state)

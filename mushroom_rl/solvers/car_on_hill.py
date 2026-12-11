@@ -1,9 +1,9 @@
-def step(mdp, state, action):
+def step(env, state, action):
     """
     Perform a step in the tree.
 
     Args:
-        mdp (CarOnHill): the Car-On-Hill environment;
+        env (CarOnHill): the Car-On-Hill environment;
         state (np.array): the state;
         action (np.array): the action.
 
@@ -11,17 +11,17 @@ def step(mdp, state, action):
         The resulting transition executing ``action`` in ``state``.
 
     """
-    mdp.reset(state)
+    env.reset(state)
 
-    return mdp.step(action)
+    return env.step(action)
 
 
-def bfs(mdp, frontier, k, max_k):
+def bfs(env, frontier, k, max_k):
     """
     Perform Breadth-First tree search.
 
     Args:
-        mdp (CarOnHill): the Car-On-Hill environment;
+        env (CarOnHill): the Car-On-Hill environment;
         frontier (list): the state at the frontier of the BFS;
         k (int): the current depth of the tree;
         max_k (int): maximum depth to consider.
@@ -36,27 +36,27 @@ def bfs(mdp, frontier, k, max_k):
 
     new_frontier = list()
     for f in frontier:
-        s, r, _, _ = step(mdp, f, [0])
+        s, r, _, _ = step(env, f, [0])
         if r == 1:
             return True, k
         elif r == 0:
             new_frontier.append(s)
 
-        s, r, _, _ = step(mdp, f, [1])
+        s, r, _, _ = step(env, f, [1])
         if r == 1:
             return True, k
         elif r == 0:
             new_frontier.append(s)
 
-    return bfs(mdp, new_frontier, k + 1, max_k)
+    return bfs(env, new_frontier, k + 1, max_k)
 
 
-def solve_car_on_hill(mdp, states, actions, gamma, max_k=50):
+def solve_car_on_hill(env, states, actions, gamma, max_k=50):
     """
     Solver of the Car-On-Hill environment.
 
     Args:
-        mdp (CarOnHill): the Car-On-Hill environment;
+        env (CarOnHill): the Car-On-Hill environment;
         states (np.ndarray): the states;
         actions (np.ndarray): the actions;
         gamma (float): the discount factor;
@@ -69,8 +69,8 @@ def solve_car_on_hill(mdp, states, actions, gamma, max_k=50):
 
     q = list()
     for s, a in zip(states, actions):
-        mdp.reset(s)
-        state, reward, _, _ = mdp.step(a)
+        env.reset(s)
+        state, reward, _, _ = env.step(a)
 
         if reward == 1:
             k = 1
@@ -79,7 +79,7 @@ def solve_car_on_hill(mdp, states, actions, gamma, max_k=50):
             k = 1
             success = False
         else:
-            success, k = bfs(mdp, [state], 2, max_k)
+            success, k = bfs(env, [state], 2, max_k)
 
         if success:
             q.append(gamma ** (k - 1))

@@ -4,7 +4,7 @@ import warnings
 import gymnasium as gym
 from gymnasium import spaces as gym_spaces
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box, Discrete
 from mushroom_rl.utils.viewer import ImageViewer
 
@@ -36,7 +36,7 @@ class Gymnasium(Environment):
 
         """
 
-        # MDP creation
+        # Environment creation
         self._first = True
         self._headless = headless
         self._viewer = None
@@ -55,7 +55,7 @@ class Gymnasium(Environment):
 
         horizon = self._set_horizon(self.env, horizon)
 
-        # MDP properties
+        # Environment properties
         assert not isinstance(self.env.observation_space,
                               gym_spaces.MultiDiscrete)
         assert not isinstance(self.env.action_space, gym_spaces.MultiDiscrete)
@@ -63,7 +63,7 @@ class Gymnasium(Environment):
         dt = self.env.unwrapped.dt if hasattr(self.env.unwrapped, "dt") else 0.1
         action_space = self._convert_gym_space(self.env.action_space)
         observation_space = self._convert_gym_space(self.env.observation_space)
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
         if isinstance(action_space, Discrete):
             self._convert_action = lambda a: a[0]
@@ -72,7 +72,7 @@ class Gymnasium(Environment):
 
         self._seed = None
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def full_name(self):
         return f'{self.name()}.{self._env_name}'

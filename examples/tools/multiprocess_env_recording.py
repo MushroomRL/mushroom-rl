@@ -38,18 +38,18 @@ class RandomPolicy(Policy):
 def experiment(n_episodes_recorded, n_envs, seed=None):
     np.random.seed(seed)
 
-    # MDP
-    mdp = MultiprocessEnvironment(CarOnHill, n_envs=n_envs)
-    mdp.seed(seed)
+    # Environment
+    env = MultiprocessEnvironment(CarOnHill, n_envs=n_envs)
+    env.seed(seed)
 
     logger = Logger('multiprocess_env_recording', results_dir=get_log_dir(__file__), use_timestamp=True)
     logger.info(f'Recording {n_episodes_recorded} episodes of {n_envs} car on hill copies running in parallel')
 
     # Agent
-    agent = Agent(mdp.info, RandomPolicy(mdp.info.action_space))
+    agent = Agent(env.info, RandomPolicy(env.info.action_space))
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # RUN. The recorded episodes are stored one after the other in a single video file
     core.evaluate(n_episodes=n_episodes_recorded, render=True, record=True)

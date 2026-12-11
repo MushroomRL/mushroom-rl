@@ -26,28 +26,28 @@ from mushroom_rl.policy import SquashedGaussianTorchPolicy
 from mushroom_rl.utils.experiments import get_log_dir
 
 
-def build_agent(mdp, batch_size, initial_replay_size, max_replay_size, warmup_transitions, tau, lr_alpha, n_features):
+def build_agent(env, batch_size, initial_replay_size, max_replay_size, warmup_transitions, tau, lr_alpha, n_features):
     """
     Build the SAC agent, with a Gaussian actor and a pair of critics.
 
     """
-    actor_input_shape = mdp.info.observation_space.shape
+    actor_input_shape = env.info.observation_space.shape
     actor_mu_params = dict(network=ActorNetwork,
                            n_features=n_features,
                            input_shape=actor_input_shape,
-                           output_shape=mdp.info.action_space.shape)
+                           output_shape=env.info.action_space.shape)
     actor_sigma_params = dict(network=ActorNetwork,
                               n_features=n_features,
                               input_shape=actor_input_shape,
-                              output_shape=mdp.info.action_space.shape)
+                              output_shape=env.info.action_space.shape)
 
     policy = SquashedGaussianTorchPolicy(TorchApproximator(**actor_mu_params), TorchApproximator(**actor_sigma_params),
-                                         mdp.info.action_space.low, mdp.info.action_space.high, -20, 2)
+                                         env.info.action_space.low, env.info.action_space.high, -20, 2)
 
     actor_optimizer = {'class': optim.Adam,
                        'params': {'lr': 3e-4}}
 
-    critic_input_shape = [actor_input_shape, mdp.info.action_space.shape]
+    critic_input_shape = [actor_input_shape, env.info.action_space.shape]
     critic_params = dict(network=CriticNetwork,
                          optimizer={'class': optim.Adam,
                                     'params': {'lr': 3e-4}},
@@ -56,7 +56,7 @@ def build_agent(mdp, batch_size, initial_replay_size, max_replay_size, warmup_tr
                          input_shape=critic_input_shape,
                          output_shape=())
 
-    return SAC(mdp.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size,
+    return SAC(env.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size,
                warmup_transitions, tau, lr_alpha)
 
 
@@ -70,14 +70,14 @@ def experiment(n_epochs, n_steps, n_steps_test, save=False, agent_dir=None, rend
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
+    # Environment
     horizon = 200
     gamma = 0.99
-    mdp = Gymnasium('Pendulum-v1', horizon, gamma, headless=False)
-    mdp.seed(seed)
+    env = Gymnasium('Pendulum-v1', horizon, gamma, headless=False)
+    env.seed(seed)
 
     logger = Logger(SAC.name(), results_dir=get_log_dir(__file__) if save else None)
-    logger.log_experiment_info(SAC, mdp, n_epochs=n_epochs, n_steps=n_steps, n_steps_test=n_steps_test)
+    logger.log_experiment_info(SAC, env, n_epochs=n_epochs, n_steps=n_steps, n_steps_test=n_steps_test)
 
     # Settings
     initial_replay_size = 64
@@ -92,11 +92,11 @@ def experiment(n_epochs, n_steps, n_steps_test, save=False, agent_dir=None, rend
     if agent_dir is not None:
         agent = SAC.load(agent_dir / 'agent-best.msh')
     else:
-        agent = build_agent(mdp, batch_size, initial_replay_size, max_replay_size, warmup_transitions,
+        agent = build_agent(env, batch_size, initial_replay_size, max_replay_size, warmup_transitions,
                             tau, lr_alpha, n_features)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # RUN
     dataset = core.evaluate(n_steps=n_steps_test, render=False)

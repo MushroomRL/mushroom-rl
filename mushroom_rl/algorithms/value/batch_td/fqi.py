@@ -12,7 +12,7 @@ class FQI(BatchTD):
     Ernst D. et al. 2005.
 
     """
-    def __init__(self, mdp_info, policy, approximator, n_iterations, approximator_params=None, fit_params=None,
+    def __init__(self, env_info, policy, approximator, n_iterations, approximator_params=None, fit_params=None,
                  quiet=False, history_length=1):
         """
         Constructor.
@@ -33,7 +33,7 @@ class FQI(BatchTD):
             _target='pickle'
         )
 
-        super().__init__(mdp_info, policy, approximator, approximator_params, fit_params, history_length)
+        super().__init__(env_info, policy, approximator, approximator_params, fit_params, history_length)
 
     def fit(self, dataset):
         dataset = dataset.flatten()
@@ -48,7 +48,7 @@ class FQI(BatchTD):
                     q *= 1 - absorbing.reshape(-1, 1)
 
                 max_q = np.max(q, axis=1)
-                self._target = reward + self.mdp_info.gamma * max_q
+                self._target = reward + self.env_info.gamma * max_q
 
             self.approximator.fit(state, action, self._target, **self._fit_params)
 

@@ -9,11 +9,11 @@ from mushroom_rl.environments.mujoco_envs.air_hockey import (  # noqa: E402
     AirHockeyDefend, AirHockeyHit, AirHockeyPrepare, AirHockeyRepel, double)
 
 
-@pytest.mark.parametrize('env, n_actions, name', [(double.AirHockeyDouble, 6, 'double'), (AirHockeyDefend, 3, 'defend'),
-                                                  (AirHockeyHit, 3, 'hit'), (AirHockeyPrepare, 3, 'prepare'),
-                                                  (AirHockeyRepel, 3, 'repel')])
-def test_air_hockey(env, n_actions, name):
-    observations = constant_rollout(env(), np.array([1] * n_actions))
+@pytest.mark.parametrize('env_class, n_actions, name', [(double.AirHockeyDouble, 6, 'double'),
+                                                        (AirHockeyDefend, 3, 'defend'), (AirHockeyHit, 3, 'hit'),
+                                                        (AirHockeyPrepare, 3, 'prepare'), (AirHockeyRepel, 3, 'repel')])
+def test_air_hockey(env_class, n_actions, name):
+    observations = constant_rollout(env_class(), np.array([1] * n_actions))
 
     assert np.allclose(observations, np.load(f'tests/environments/mujoco_envs/data/test_air_hockey_{name}.npy'))
 
@@ -29,13 +29,13 @@ def reward_variants():
             pytest.param('repel', AirHockeyRepel, dict(random_init=True), id='repel')]
 
 
-def reward_rollout(mdp, n_steps=100):
+def reward_rollout(env, n_steps=100):
     np.random.seed(0)
-    mdp.reset()
+    env.reset()
     rewards = list()
     for _ in range(n_steps):
-        observation, reward, absorbing, _ = mdp.step(np.random.uniform(mdp.info.action_space.low,
-                                                                       mdp.info.action_space.high))
+        observation, reward, absorbing, _ = env.step(np.random.uniform(env.info.action_space.low,
+                                                                       env.info.action_space.high))
         rewards.append(reward)
 
         assert not absorbing
@@ -43,9 +43,9 @@ def reward_rollout(mdp, n_steps=100):
     return np.array(rewards, dtype=float), observation
 
 
-@pytest.mark.parametrize('name, env, params', reward_variants())
-def test_rewards(name, env, params):
-    rewards, observation = reward_rollout(env(**params))
+@pytest.mark.parametrize('name, env_class, params', reward_variants())
+def test_rewards(name, env_class, params):
+    rewards, observation = reward_rollout(env_class(**params))
 
     assert np.allclose(rewards, np.load(f'tests/environments/mujoco_envs/data/test_rewards_{name}.npy'))
     assert np.allclose(observation, np.load(f'tests/environments/mujoco_envs/data/test_rewards_{name}_obs.npy'))
@@ -77,34 +77,34 @@ def branch_cases():
                                    (True, False, [.3, .1], [2., 0.], False)], id='repel')]
 
 
-def evaluate_branches(mdp, cases):
+def evaluate_branches(env, cases):
     np.random.seed(0)
-    obs, _ = mdp.reset()
+    obs, _ = env.reset()
     values = list()
     for has_hit, has_bounce, position, velocity, absorbing in cases:
-        mdp.has_hit, mdp.has_bounce = has_hit, has_bounce
+        env.has_hit, env.has_bounce = has_hit, has_bounce
         state = obs.copy()
-        mdp.obs_helper.get_from_obs(state, 'puck_pos')[:] = position
-        mdp.obs_helper.get_from_obs(state, 'puck_vel')[1:] = velocity
-        values += [mdp.reward(obs, np.ones(3), state, absorbing), float(mdp.is_absorbing(state))]
+        env.obs_helper.get_from_obs(state, 'puck_pos')[:] = position
+        env.obs_helper.get_from_obs(state, 'puck_vel')[1:] = velocity
+        values += [env.reward(obs, np.ones(3), state, absorbing), float(env.is_absorbing(state))]
 
     return np.array(values)
 
 
-@pytest.mark.parametrize('name, env, params, cases', branch_cases())
-def test_reward_branches(name, env, params, cases):
-    values = evaluate_branches(env(**params), cases)
+@pytest.mark.parametrize('name, env_class, params, cases', branch_cases())
+def test_reward_branches(name, env_class, params, cases):
+    values = evaluate_branches(env_class(**params), cases)
 
     assert np.allclose(values, np.load(f'tests/environments/mujoco_envs/data/test_reward_branches_{name}.npy'))
 
 
-@pytest.mark.parametrize('env, n_actions', [(AirHockeyHit, 3), (double.AirHockeyDouble, 6)])
-def test_constraints(env, n_actions):
-    mdp = env()
-    mdp.reset()
-    obs, _, _, info = mdp.step(np.ones(n_actions))
-    q_pos = mdp.obs_helper.get_joint_pos_from_obs(obs)
-    low, high = mdp.obs_helper.get_joint_pos_limits()
+@pytest.mark.parametrize('env_class, n_actions', [(AirHockeyHit, 3), (double.AirHockeyDouble, 6)])
+def test_constraints(env_class, n_actions):
+    env = env_class()
+    env.reset()
+    obs, _, _, info = env.step(np.ones(n_actions))
+    q_pos = env.obs_helper.get_joint_pos_from_obs(obs)
+    low, high = env.obs_helper.get_joint_pos_limits()
     prefixes = [''] if n_actions == 3 else ['agent_1_', 'agent_2_']
 
     for i, prefix in enumerate(prefixes):
@@ -115,32 +115,32 @@ def test_constraints(env, n_actions):
 
 
 def test_double():
-    mdp = double.AirHockeyDouble()
-    obs, _ = mdp.reset()
-    position, velocity, angular_velocity = mdp.get_puck(obs)
+    env = double.AirHockeyDouble()
+    obs, _ = env.reset()
+    position, velocity, angular_velocity = env.get_puck(obs)
 
     assert np.array_equal(position, obs[:2]) and np.array_equal(velocity, obs[3:5]) and angular_velocity == obs[2]
 
-    mdp.robot_1_hit = mdp.robot_2_hit = mdp.has_bounce = True
-    mdp.step(np.zeros(6))
+    env.robot_1_hit = env.robot_2_hit = env.has_bounce = True
+    env.step(np.zeros(6))
 
-    assert mdp.robot_1_hit and mdp.robot_2_hit and mdp.has_bounce
+    assert env.robot_1_hit and env.robot_2_hit and env.has_bounce
 
     for robot, hits in [(1, (True, False)), (2, (False, True))]:
-        mdp = double.AirHockeyDouble()
-        mdp.reset()
-        ee_pos, ee_vel = mdp.get_ee(robot)
+        env = double.AirHockeyDouble()
+        env.reset()
+        ee_pos, ee_vel = env.get_ee(robot)
 
-        assert np.array_equal(ee_pos, mdp._read_data(f'robot_{robot}/ee_pos'))
-        assert np.array_equal(ee_vel, mdp._read_data(f'robot_{robot}/ee_vel'))
+        assert np.array_equal(ee_pos, env._read_data(f'robot_{robot}/ee_pos'))
+        assert np.array_equal(ee_vel, env._read_data(f'robot_{robot}/ee_vel'))
         assert np.allclose(ee_pos, [-.81 if robot == 1 else .81, 0., 0.], atol=1e-3)
 
-        puck = mdp._read_data('puck_pos').copy()
+        puck = env._read_data('puck_pos').copy()
         puck[:2] = ee_pos[:2]
-        mdp._write_data('puck_pos', puck)
-        mdp.step(np.zeros(6))
+        env._write_data('puck_pos', puck)
+        env.step(np.zeros(6))
 
-        assert (mdp.robot_1_hit, mdp.robot_2_hit) == hits
+        assert (env.robot_1_hit, env.robot_2_hit) == hits
 
     _, observation = reward_rollout(double.AirHockeyDouble(env_noise=True, obs_noise=True))
 

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from mushroom_rl.core import MDPInfo, AgentInfo, Dataset
+from mushroom_rl.core import EnvInfo, AgentInfo, Dataset
 from mushroom_rl.core.circular_buffer import CircularBuffer, SequentialCircularBuffer, VectorizedCircularBuffer
 from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
@@ -249,17 +249,17 @@ def test_from_array():
 
 
 def test_generate():
-    mdp_info = MDPInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10)
+    env_info = EnvInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10)
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
 
-    buffer = CircularBuffer.generate(mdp_info, agent_info, 4)
+    buffer = CircularBuffer.generate(env_info, agent_info, 4)
     buffer.append(make_block([1], [True]))
 
     assert isinstance(buffer, SequentialCircularBuffer) and buffer.max_size == 4
     assert len(buffer) == 1 and buffer.write_head == 1 and not buffer.full
     assert np.array_equal(buffer.state[:, 0], np.array([1.]))
 
-    vectorized_info = MDPInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10,
+    vectorized_info = EnvInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10,
                               n_envs=2)
     ring = CircularBuffer.generate(vectorized_info, agent_info, 8)
     ring.append(make_grid(3))
@@ -267,8 +267,8 @@ def test_generate():
     assert isinstance(ring, VectorizedCircularBuffer) and ring.max_size == 8 and len(ring) == 3
 
     torch_agent_info = AgentInfo(is_episodic=False, policy_state_shape=(2,), backend='torch')
-    stateful = CircularBuffer.generate(mdp_info, torch_agent_info, 4)
-    stateless = CircularBuffer.generate(mdp_info, torch_agent_info, 4, store_policy_state=False)
+    stateful = CircularBuffer.generate(env_info, torch_agent_info, 4)
+    stateless = CircularBuffer.generate(env_info, torch_agent_info, 4, store_policy_state=False)
 
     assert torch.is_tensor(stateful.state) and torch.is_tensor(stateful.policy_state) and not stateless.is_stateful
 

@@ -14,7 +14,7 @@ class COPDAC_Q(ClassicAC):
 
     """
 
-    def __init__(self, mdp_info, policy, mu, alpha_theta, alpha_omega, alpha_v, value_function_features=None):
+    def __init__(self, env_info, policy, mu, alpha_theta, alpha_omega, alpha_v, value_function_features=None):
         """
         Constructor.
 
@@ -33,7 +33,7 @@ class COPDAC_Q(ClassicAC):
 
         self._A = LinearApproximator(input_shape=(self._mu.weights_size,), output_shape=())
 
-        super().__init__(mdp_info, policy, alpha_theta, alpha_v, value_function_features)
+        super().__init__(env_info, policy, alpha_theta, alpha_v, value_function_features)
 
         self._add_save_attr(
             _mu='mushroom',
@@ -46,7 +46,7 @@ class COPDAC_Q(ClassicAC):
         grad_mu_s = self._mu.diff(state)
         omega = self._A.get_weights()
 
-        delta = reward + self.mdp_info.gamma * v_next - self._Q(state, action)
+        delta = reward + self.env_info.gamma * v_next - self._Q(state, action)
         delta_theta = self._alpha_theta(state, action) * (grad_mu_s @ (grad_mu_s.T @ omega))
         delta_omega = self._alpha_omega(state, action) * delta * self._nu(state, action)
         delta_v = self._alpha_v(state, action) * delta * state_psi

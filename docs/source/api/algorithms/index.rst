@@ -1,7 +1,7 @@
 Algorithms
 ==========
 
-Every learning algorithm in MushroomRL is an ``Agent``: it is built from an ``MDPInfo`` describing the problem and,
+Every learning algorithm in MushroomRL is an ``Agent``: it is built from an ``EnvInfo`` describing the problem and,
 where applicable, a ``Policy``, and it learns inside ``Agent.fit``, which ``Core`` calls with the samples collected
 so far. The algorithms are grouped in three families by what they learn:
 

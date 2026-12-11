@@ -14,7 +14,7 @@ important.
 This tutorial shows how to solve a continuous MDP in MushroomRL using an
 algorithm that requires the use of a linear approximator.
 
-Initially, the MDP and the policy are created:
+Initially, the environment and the policy are created:
 
 .. literalinclude:: code/advanced_experiment.py
    :lines: 1-17
@@ -23,7 +23,7 @@ This is an environment created with the MushroomRL interface to the Gymnasium
 library. Each environment offered by Gymnasium can be created this way simply
 providing the corresponding id in the ``name`` parameter, except for the Atari
 that are managed by a separate class.
-After the creation of the MDP, the tiles features are created:
+After the creation of the environment, the tiles features are created:
 
 .. literalinclude:: code/advanced_experiment.py
    :lines: 19-28

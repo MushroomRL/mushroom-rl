@@ -101,12 +101,12 @@ class Display:
 def experiment(n_epochs, n_episodes, render=True, seed=None):
     np.random.seed(seed)
 
-    # MDP
+    # Environment
     n_steps = 5000
-    mdp = InvertedPendulum(horizon=n_steps)
+    env = InvertedPendulum(horizon=n_steps)
 
     logger = Logger(COPDAC_Q.name(), results_dir=None)
-    logger.log_experiment_info(COPDAC_Q, mdp, n_epochs=n_epochs, n_episodes=n_episodes)
+    logger.log_experiment_info(COPDAC_Q, env, n_epochs=n_epochs, n_episodes=n_episodes)
 
     # Agent
     n_tilings = 10
@@ -114,31 +114,31 @@ def experiment(n_epochs, n_episodes, render=True, seed=None):
     alpha_omega = Parameter(0.5 / n_tilings)
     alpha_v = Parameter(0.5 / n_tilings)
     tilings = Tiles.generate(n_tilings, [10, 10],
-                             mdp.info.observation_space.low,
-                             mdp.info.observation_space.high + 1e-3)
+                             env.info.observation_space.low,
+                             env.info.observation_space.high + 1e-3)
 
     phi = Features(tilings)
 
-    input_shape = mdp.info.observation_space.shape
+    input_shape = env.info.observation_space.shape
 
     mu = LinearApproximator(input_shape=input_shape,
-                            output_shape=mdp.info.action_space.shape,
+                            output_shape=env.info.action_space.shape,
                             phi=phi)
 
     sigma = 1e-1 * np.eye(1)
     policy = GaussianPolicy(mu, sigma)
 
-    agent = COPDAC_Q(mdp.info, policy, mu,
+    agent = COPDAC_Q(env.info, policy, mu,
                      alpha_theta, alpha_omega, alpha_v,
                      value_function_features=phi)
 
     # Train
     dataset_callback = CollectDataset()
     visualization_callback = Display(agent._V, mu,
-                                     mdp.info.observation_space.low,
-                                     mdp.info.observation_space.high,
+                                     env.info.observation_space.low,
+                                     env.info.observation_space.high,
                                      phi)
-    core = Core(agent, mdp, logger=logger, callbacks_fit=[dataset_callback],
+    core = Core(agent, env, logger=logger, callbacks_fit=[dataset_callback],
                 callback_step=visualization_callback.pump)
 
     for i in trange(n_epochs, leave=False):

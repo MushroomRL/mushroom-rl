@@ -10,17 +10,17 @@ from mushroom_rl.environments.atari import Atari  # noqa: E402
 
 def test_atari():
     np.random.seed(1)
-    mdp = Atari(name='ALE/Pong-v5')
-    mdp.seed(1)
-    ns = rollout(mdp, discrete_action)
+    env = Atari(name='ALE/Pong-v5')
+    env.seed(1)
+    ns = rollout(env, discrete_action)
 
     assert np.allclose(ns, np.load('tests/environments/data/test_atari.npy'))
 
 
 def test_render():
-    mdp = Atari(name='ALE/Pong-v5', headless=True)
-    mdp.reset()
+    env = Atari(name='ALE/Pong-v5', headless=True)
+    env.reset()
 
-    assert mdp.full_name() == 'Atari.ALE/Pong-v5'
-    assert mdp.render(record=True).shape == (210, 160, 3)
-    assert mdp.render() is None
+    assert env.full_name() == 'Atari.ALE/Pong-v5'
+    assert env.render(record=True).shape == (210, 160, 3)
+    assert env.render() is None

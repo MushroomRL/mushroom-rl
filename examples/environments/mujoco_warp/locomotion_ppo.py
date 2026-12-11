@@ -34,7 +34,8 @@ def get_environments():
     return [AntWarp, HalfCheetahWarp, HopperWarp, Walker2DWarp]
 
 
-def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, n_envs, use_graph_capture=True, seed=None):
+def experiment(env_class, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, n_envs, use_graph_capture=True,
+               seed=None):
     np.random.seed(seed)
     if seed is not None:
         torch.manual_seed(seed)
@@ -44,13 +45,13 @@ def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, n_envs,
 
     TorchUtils.set_default_device("cuda:0")
 
-    # MDP
-    mdp = env(num_envs=n_envs, use_graph_capture=use_graph_capture)
+    # Environment
+    env = env_class(num_envs=n_envs, use_graph_capture=use_graph_capture)
 
-    logger = Logger(f"{PPO.name()}_{mdp.name()}", results_dir=None, seed=seed)
+    logger = Logger(f"{PPO.name()}_{env.name()}", results_dir=None, seed=seed)
     logger.log_experiment_info(
         PPO,
-        mdp,
+        env,
         n_epochs=n_epochs,
         n_steps=n_steps,
         n_steps_per_fit=n_steps_per_fit,
@@ -72,8 +73,8 @@ def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, n_envs,
     # Policy
     policy = GaussianTorchPolicy(
         ActorNetwork,
-        mdp.info.observation_space.shape,
-        mdp.info.action_space.shape,
+        env.info.observation_space.shape,
+        env.info.action_space.shape,
         std_0=std_0,
         n_features=n_features,
         gain_scale=0.1,
@@ -87,12 +88,12 @@ def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, n_envs,
         n_features=n_features,
         gain_scale=0.1,
         batch_size=batch_size,
-        input_shape=mdp.info.observation_space.shape,
+        input_shape=env.info.observation_space.shape,
         output_shape=(),
     )
 
     agent = PPO(
-        mdp.info,
+        env.info,
         policy,
         critic_params=critic_params,
         actor_optimizer={"class": optim.Adam, "params": {"lr": actor_lr}},
@@ -103,10 +104,10 @@ def experiment(env, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, n_envs,
         ent_coeff=ent_coeff,
     )
 
-    agent.add_core_preprocessor(StandardizationPreprocessor(mdp.info))
+    agent.add_core_preprocessor(StandardizationPreprocessor(env.info))
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # RUN
     dataset = core.evaluate(n_episodes=n_episodes_test, render=False)
@@ -132,7 +133,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--env",
-        choices=[env.name() for env in get_environments()],
+        choices=[env_class.name() for env_class in get_environments()],
         default=HopperWarp.name(),
         help="the locomotion environment to solve",
     )
@@ -157,10 +158,10 @@ def parse_args():
 
 if __name__ == "__main__":
     args = parse_args()
-    env = select_class(args.env, get_environments())
+    env_class = select_class(args.env, get_environments())
 
     experiment(
-        env=env,
+        env_class=env_class,
         n_epochs=50,
         n_steps=1_000_000,
         n_steps_per_fit=100_000,

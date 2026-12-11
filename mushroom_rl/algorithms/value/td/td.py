@@ -7,7 +7,7 @@ class TD(Agent):
 
     """
 
-    def __init__(self, mdp_info, policy, approximator, learning_rate):
+    def __init__(self, env_info, policy, approximator, learning_rate):
         """
         Constructor.
 
@@ -21,7 +21,7 @@ class TD(Agent):
         policy.set_q(approximator)
         self.Q = approximator
 
-        super().__init__(mdp_info, policy)
+        super().__init__(env_info, policy)
 
         self._add_save_attr(_alpha='mushroom', Q='mushroom')
         self._add_logger_attr('_alpha', group='alpha')

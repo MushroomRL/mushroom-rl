@@ -7,7 +7,7 @@ import torch
 from helper.cases import needs_cuda
 from helper.dummies import DummyAgent
 
-from mushroom_rl.core import Agent, ArrayBackend, Core, VectorizedEnvironment, MDPInfo, Box
+from mushroom_rl.core import Agent, ArrayBackend, Core, VectorizedEnvironment, EnvInfo, Box
 from mushroom_rl.core.core import SequentialCore
 from mushroom_rl.policy import Policy
 from mushroom_rl.rl_utils.preprocessors import Preprocessor
@@ -32,8 +32,8 @@ class RandomContinuousPolicy(Policy):
 
 
 class RandomContinuousAgent(DummyAgent):
-    def __init__(self, mdp_info, backend):
-        super().__init__(mdp_info, RandomContinuousPolicy(mdp_info.action_space.shape, backend), backend=backend)
+    def __init__(self, env_info, backend):
+        super().__init__(env_info, RandomContinuousPolicy(env_info.action_space.shape, backend), backend=backend)
 
     def fit(self, dataset):
         dataset = dataset.flatten()
@@ -41,8 +41,8 @@ class RandomContinuousAgent(DummyAgent):
 
 
 class RandomContinuousEpisodicAgent(DummyAgent):
-    def __init__(self, mdp_info, backend):
-        super().__init__(mdp_info, RandomContinuousPolicy(mdp_info.action_space.shape, backend), backend=backend,
+    def __init__(self, env_info, backend):
+        super().__init__(env_info, RandomContinuousPolicy(env_info.action_space.shape, backend), backend=backend,
                          is_episodic=True)
         self._counter = 0
 
@@ -122,17 +122,17 @@ class DummyVecEnv(VectorizedEnvironment):
         observation_space = Box(0, 200, shape=(3,))
         action_space = Box(0, 200, shape=(2,))
 
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, backend=backend, device=device,
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, backend=backend, device=device,
                            n_envs=n_envs)
 
         if backend == 'torch':
-            self._state = torch.empty(n_envs, state_dim).to(mdp_info.device)
+            self._state = torch.empty(n_envs, state_dim).to(env_info.device)
         elif backend == 'numpy':
             self._state = np.empty((n_envs, state_dim))
         else:
             raise NotImplementedError
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         if state is not None:
@@ -357,9 +357,9 @@ class StaleAbsorbingVecEnv(VectorizedEnvironment):
     def __init__(self):
         self._episode_lengths = np.array([2, 3, 5, 7])
         self._t = np.zeros(4, dtype=int)
-        mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(1,)), Box(-1., 1., shape=(1,)),
+        env_info = EnvInfo(Box(-np.inf, np.inf, shape=(1,)), Box(-1., 1., shape=(1,)),
                            gamma=.99, horizon=100, backend='numpy', n_envs=4)
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[env_mask] = 0
@@ -383,9 +383,9 @@ class StaleAbsorbingVecEnv(VectorizedEnvironment):
 class DictInfoVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs):
         self._t = np.zeros(n_envs, dtype=int)
-        mdp_info = MDPInfo(Box(-np.inf, np.inf, shape=(1,)), Box(-1., 1., shape=(1,)),
+        env_info = EnvInfo(Box(-np.inf, np.inf, shape=(1,)), Box(-1., 1., shape=(1,)),
                            gamma=.99, horizon=10, backend='numpy', n_envs=n_envs)
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[np.asarray(env_mask)] = 0
@@ -427,8 +427,8 @@ def test_dict_info():
     assert np.array_equal(dataset.info['k'], np.array([1, 2, 3, 1, 2, 3]))
 
 
-def dict_info_agent(mdp_info):
-    agent = Agent(mdp_info, Policy('numpy'))
+def dict_info_agent(env_info):
+    agent = Agent(env_info, Policy('numpy'))
     agent.draw_action = lambda state: np.zeros(1) if state.ndim == 1 else np.zeros((state.shape[0], 1))
     agent.fit = lambda dataset: None
 
@@ -539,8 +539,8 @@ def test_env_device():
 def test_logic_reset_count():
     observation_space = Box(-1., 1., shape=(1,))
     action_space = Box(-1., 1., shape=(1,))
-    mdp_info = MDPInfo(observation_space, action_space, .99, 100, n_envs=10)
-    logic = VectorizedCoreLogic(mdp_info)
+    env_info = EnvInfo(observation_space, action_space, .99, 100, n_envs=10)
+    logic = VectorizedCoreLogic(env_info)
     last = logic.converter.ones(10, dtype=bool)
 
     assert logic.n_reset_envs == 0

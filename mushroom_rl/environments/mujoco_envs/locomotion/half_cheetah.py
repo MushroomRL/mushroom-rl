@@ -70,12 +70,12 @@ class HalfCheetah(MuJoCo):
             **viewer_params,
         )
 
-    def _modify_mdp_info(self, mdp_info):
+    def _modify_env_info(self, env_info):
         if not self._exclude_current_positions_from_observation:
             self.obs_helper.add_obs("x_pos", 1)
-        mdp_info = super()._modify_mdp_info(mdp_info)
-        mdp_info.observation_space = Box(*self.obs_helper.get_obs_limits())
-        return mdp_info
+        env_info = super()._modify_env_info(env_info)
+        env_info.observation_space = Box(*self.obs_helper.get_obs_limits())
+        return env_info
 
     def _create_observation(self, obs):
         obs = super()._create_observation(obs)

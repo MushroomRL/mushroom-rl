@@ -11,7 +11,7 @@ class SARSALambdaContinuous(HasNextAction, TD):
     Continuous version of SARSA(lambda) algorithm.
 
     """
-    def __init__(self, mdp_info, policy, approximator, learning_rate, lambda_coeff, approximator_params=None):
+    def __init__(self, env_info, policy, approximator, learning_rate, lambda_coeff, approximator_params=None):
         """
         Constructor.
 
@@ -30,19 +30,19 @@ class SARSALambdaContinuous(HasNextAction, TD):
             e='numpy'
         )
 
-        super().__init__(mdp_info, policy, Q, learning_rate)
+        super().__init__(env_info, policy, Q, learning_rate)
 
     def _update(self, state, action, reward, next_state, absorbing):
         q_current = self.Q.predict(state, action)
 
         alpha = self._alpha(state, action)
 
-        self.e = self.mdp_info.gamma * self._lambda() * self.e + self.Q.diff(state, action)
+        self.e = self.env_info.gamma * self._lambda() * self.e + self.Q.diff(state, action)
 
         self._next_action = self.draw_action(next_state)
         q_next = self.Q.predict(next_state, self._next_action) if not absorbing else 0.
 
-        delta = reward + self.mdp_info.gamma * q_next - q_current
+        delta = reward + self.env_info.gamma * q_next - q_current
 
         theta = self.Q.get_weights()
         theta += alpha * delta * self.e

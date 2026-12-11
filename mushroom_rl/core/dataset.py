@@ -294,12 +294,12 @@ class Dataset(DataBuffer):
             return dict(n_episodes=0)
 
     @classmethod
-    def generate(cls, mdp_info, agent_info, n_steps=None, n_episodes=None, core_counts_episodes=False):
+    def generate(cls, env_info, agent_info, n_steps=None, n_episodes=None, core_counts_episodes=False):
         """
-        Build an empty dataset collecting the steps of one environment of the given MDP.
+        Build an empty dataset collecting the steps of one copy of the given environment.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
+            env_info (EnvInfo): information about the environment;
             agent_info (AgentInfo): information about the agent;
             n_steps (int, None): the number of steps to preallocate;
             n_episodes (int, None): the number of episodes to preallocate;
@@ -309,7 +309,7 @@ class Dataset(DataBuffer):
             The empty dataset.
 
         """
-        dataset_info = cls._create_info(mdp_info, agent_info).flat()
+        dataset_info = cls._create_info(env_info, agent_info).flat()
 
         return cls(dataset_info, n_steps, n_episodes, core_counts_episodes)
 
@@ -357,7 +357,7 @@ class Dataset(DataBuffer):
             policy_state (array, None): array of policy internal states;
             policy_next_state (array, None): array of next policy internal states;
             extras (ExtraInfo, None): step info, episode info and policy parameters to copy into the dataset;
-            horizon (int, None): horizon of the mdp;
+            horizon (int, None): horizon of the environment;
             gamma (float, 0.99): discount factor;
             backend (str, 'numpy'): backend to be used by the dataset;
             policy_backend (str, None): backend to be used for the policy state arrays; defaults to ``backend``;
@@ -591,18 +591,18 @@ class Dataset(DataBuffer):
         return dataset
 
     @staticmethod
-    def _create_info(mdp_info, agent_info):
-        env_backend_name = mdp_info.backend_name
-        if not np.isfinite(mdp_info.horizon):
+    def _create_info(env_info, agent_info):
+        env_backend_name = env_info.backend_name
+        if not np.isfinite(env_info.horizon):
             assert env_backend_name != 'torch', "Infinite-horizon collection is not supported for the torch backend."
             assert agent_info.policy_state_shape is None or agent_info.backend_name != 'torch', \
                 "Infinite-horizon collection is not supported for a stateful torch agent."
             env_backend_name = 'list'
 
-        return DataBufferInfo(env_backend_name, agent_info.backend_name, mdp_info.device, agent_info.device,
-                              mdp_info.horizon, mdp_info.gamma, mdp_info.observation_space.shape,
-                              mdp_info.observation_space.data_type, mdp_info.action_space.shape,
-                              mdp_info.action_space.data_type, agent_info.policy_state_shape, n_envs=mdp_info.n_envs)
+        return DataBufferInfo(env_backend_name, agent_info.backend_name, env_info.device, agent_info.device,
+                              env_info.horizon, env_info.gamma, env_info.observation_space.shape,
+                              env_info.observation_space.data_type, env_info.action_space.shape,
+                              env_info.action_space.data_type, agent_info.policy_state_shape, n_envs=env_info.n_envs)
 
     @staticmethod
     def _infer_shape(data):

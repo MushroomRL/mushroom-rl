@@ -17,11 +17,11 @@ def seed_all():
     torch.manual_seed(42)
 
 
-@pytest.mark.parametrize('env, n_actions, name', [(Reach, 7, 'reach'), (Pick, 8, 'pick'), (Push, 7, 'push'),
-                                                  (PegInsertion, 7, 'peg_insertion')])
-def test_rollout(env, n_actions, name):
+@pytest.mark.parametrize('env_class, n_actions, name', [(Reach, 7, 'reach'), (Pick, 8, 'pick'), (Push, 7, 'push'),
+                                                        (PegInsertion, 7, 'peg_insertion')])
+def test_rollout(env_class, n_actions, name):
     seed_all()
-    observations = constant_rollout(env(), np.zeros(n_actions))
+    observations = constant_rollout(env_class(), np.zeros(n_actions))
 
     assert np.allclose(observations, np.load(f'tests/environments/mujoco_envs/data/test_rollout_{name}.npy'))
 
@@ -29,10 +29,10 @@ def test_rollout(env, n_actions, name):
 def test_additional_data():
     seed_all()
 
-    mdp = PegInsertion()
-    mdp.reset()
+    env = PegInsertion()
+    env.reset()
 
-    sizes = {key: len(mdp._read_data(key)) for key in mdp.additional_data}
+    sizes = {key: len(env._read_data(key)) for key in env.additional_data}
 
     assert sizes == {'peg_pos': 3, 'peg_rot': 4, 'goal_pos': 3, 'goal_rot': 4, 'joint1_pos': 1, 'joint2_pos': 1,
                      'joint3_pos': 1, 'joint4_pos': 1, 'joint5_pos': 1, 'joint6_pos': 1, 'joint7_pos': 1,
@@ -42,8 +42,8 @@ def test_additional_data():
 def test_rewards():
     seed_all()
 
-    mdp = Push()
-    mdp.reset()
+    env = Push()
+    env.reset()
     action = np.zeros(7)
     action[0] = 2.17
     action[1] = 2.17
@@ -54,12 +54,12 @@ def test_rewards():
     gripper_forces = []
 
     for _ in range(100):
-        observation, reward, _, info = mdp.step(action)
+        observation, reward, _, info = env.step(action)
         assert np.ndim(reward) == 0
         rewards.append(reward)
         contact_costs.append(info["contact_cost"])
-        robot_forces.append(mdp.obs_helper.get_from_obs(observation, "robot_contact_force").copy())
-        gripper_forces.append(mdp.obs_helper.get_from_obs(observation, "gripper_contact_force").copy())
+        robot_forces.append(env.obs_helper.get_from_obs(observation, "robot_contact_force").copy())
+        gripper_forces.append(env.obs_helper.get_from_obs(observation, "gripper_contact_force").copy())
 
     robot_forces = np.array(robot_forces)
     gripper_forces = np.array(gripper_forces)
@@ -78,8 +78,8 @@ def test_rewards():
 
     seed_all()
 
-    mdp = Pick()
-    mdp.reset()
+    env = Pick()
+    env.reset()
     action = np.zeros(8)
     action[0] = 2.17
     action[1] = 2.17
@@ -90,12 +90,12 @@ def test_rewards():
     gripper_forces = []
 
     for _ in range(100):
-        observation, reward, _, info = mdp.step(action)
+        observation, reward, _, info = env.step(action)
         assert np.ndim(reward) == 0
         rewards.append(reward)
         contact_costs.append(info["contact_cost"])
-        robot_forces.append(mdp.obs_helper.get_from_obs(observation, "robot_contact_force").copy())
-        gripper_forces.append(mdp.obs_helper.get_from_obs(observation, "gripper_contact_force").copy())
+        robot_forces.append(env.obs_helper.get_from_obs(observation, "robot_contact_force").copy())
+        gripper_forces.append(env.obs_helper.get_from_obs(observation, "gripper_contact_force").copy())
 
     robot_forces = np.array(robot_forces)
     gripper_forces = np.array(gripper_forces)
@@ -114,8 +114,8 @@ def test_rewards():
 
     seed_all()
 
-    mdp = PegInsertion()
-    mdp.reset()
+    env = PegInsertion()
+    env.reset()
     action = np.zeros(7)
     action[0] = 2.17
     action[1] = 2.17
@@ -125,11 +125,11 @@ def test_rewards():
     gripper_forces = []
 
     for _ in range(100):
-        observation, reward, _, info = mdp.step(action)
+        observation, reward, _, info = env.step(action)
         assert np.ndim(reward) == 0
         rewards.append(reward)
-        robot_forces.append(mdp.obs_helper.get_from_obs(observation, "robot_collision_force").copy())
-        gripper_forces.append(mdp.obs_helper.get_from_obs(observation, "gripper_collision_force").copy())
+        robot_forces.append(env.obs_helper.get_from_obs(observation, "robot_collision_force").copy())
+        gripper_forces.append(env.obs_helper.get_from_obs(observation, "gripper_collision_force").copy())
 
     robot_forces = np.array(robot_forces)
     gripper_forces = np.array(gripper_forces)
@@ -148,21 +148,21 @@ def test_rewards():
 def test_alignment():
     seed_all()
 
-    mdp = PegInsertion()
-    observation = mdp.reset()[0]
+    env = PegInsertion()
+    observation = env.reset()[0]
 
     aligned = observation.copy()
-    mdp.obs_helper.get_from_obs(aligned, "rel_goal_pos")[:] = [0.0, 0.0, 0.05]
+    env.obs_helper.get_from_obs(aligned, "rel_goal_pos")[:] = [0.0, 0.0, 0.05]
 
     misaligned = observation.copy()
-    mdp.obs_helper.get_from_obs(misaligned, "rel_goal_pos")[:] = [0.5, 0.5, 0.05]
+    env.obs_helper.get_from_obs(misaligned, "rel_goal_pos")[:] = [0.5, 0.5, 0.05]
 
-    mdp._obs = misaligned
+    env._obs = misaligned
 
-    assert mdp._is_aligned(aligned)
-    assert np.allclose(mdp._get_insertion_reward(aligned), 8.068242641099854)
+    assert env._is_aligned(aligned)
+    assert np.allclose(env._get_insertion_reward(aligned), 8.068242641099854)
 
-    mdp._obs = aligned
+    env._obs = aligned
 
-    assert not mdp._is_aligned(misaligned)
-    assert np.allclose(mdp._get_insertion_reward(misaligned), 0.0)
+    assert not env._is_aligned(misaligned)
+    assert np.allclose(env._get_insertion_reward(misaligned), 0.0)

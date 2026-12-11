@@ -15,7 +15,7 @@ class TRPO(OnPolicyDeepAC):
 
     """
 
-    def __init__(self, mdp_info, policy, critic_params, ent_coeff=0., max_kl=.001, lam=1., n_epochs_line_search=10,
+    def __init__(self, env_info, policy, critic_params, ent_coeff=0., max_kl=.001, lam=1., n_epochs_line_search=10,
                  n_epochs_cg=10, cg_damping=1e-2, cg_residual_tol=1e-10, critic_fit_params=None, backend='torch',
                  history_length=1, action_history_length=0, device=None):
         """
@@ -55,7 +55,7 @@ class TRPO(OnPolicyDeepAC):
 
         self._old_policy = None
 
-        super().__init__(mdp_info, policy, backend=backend, device=device, history_length=history_length,
+        super().__init__(env_info, policy, backend=backend, device=device, history_length=history_length,
                          action_history_length=action_history_length)
 
         self._add_save_attr(
@@ -77,7 +77,7 @@ class TRPO(OnPolicyDeepAC):
 
         batch, state_old = self._parse_dataset(dataset)
 
-        v_target, adv = compute_gae(self._V, batch, self.mdp_info.gamma, self._lambda())
+        v_target, adv = compute_gae(self._V, batch, self.env_info.gamma, self._lambda())
         adv = (adv - torch.mean(adv)) / (torch.std(adv) + 1e-8)
 
         adv = adv.detach()

@@ -18,11 +18,11 @@ from mushroom_rl.rl_utils.parameters import Parameter
 def experiment(alpha, n_epochs, n_steps, seed=None):
     np.random.seed(seed)
 
-    # MDP
-    mdp = PuddleWorld(horizon=1000)
+    # Environment
+    env = PuddleWorld(horizon=1000)
 
     logger = Logger(TrueOnlineSARSALambda.name(), results_dir=None)
-    logger.log_experiment_info(TrueOnlineSARSALambda, mdp, alpha=alpha, n_epochs=n_epochs, n_steps=n_steps)
+    logger.log_experiment_info(TrueOnlineSARSALambda, env, alpha=alpha, n_epochs=n_epochs, n_steps=n_steps)
 
     # Policy
     epsilon = Parameter(value=0.1)
@@ -31,24 +31,24 @@ def experiment(alpha, n_epochs, n_steps, seed=None):
     # Agent
     n_tilings = 10
     tilings = Tiles.generate(n_tilings, [10, 10],
-                             mdp.info.observation_space.low,
-                             mdp.info.observation_space.high)
+                             env.info.observation_space.low,
+                             env.info.observation_space.high)
     features = Features(tilings)
 
     learning_rate = Parameter(alpha / n_tilings)
 
-    approximator_params = dict(input_shape=mdp.info.observation_space.shape,
-                               output_shape=(mdp.info.action_space.n,),
-                               n_actions=mdp.info.action_space.n,
+    approximator_params = dict(input_shape=env.info.observation_space.shape,
+                               output_shape=(env.info.action_space.n,),
+                               n_actions=env.info.action_space.n,
                                phi=features)
 
     algorithm_params = {'learning_rate': learning_rate,
                         'lambda_coeff': .9}
 
-    agent = TrueOnlineSARSALambda(mdp.info, pi, approximator_params=approximator_params, **algorithm_params)
+    agent = TrueOnlineSARSALambda(env.info, pi, approximator_params=approximator_params, **algorithm_params)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # Train
     dataset = core.evaluate(n_episodes=5, render=False)

@@ -13,7 +13,7 @@ class TD3(DDPG):
     Fujimoto S. et al. 2018.
 
     """
-    def __init__(self, mdp_info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size,
+    def __init__(self, env_info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size,
                  max_replay_size, tau, policy_delay=2, noise_std=.2, noise_clip=.5, critic_fit_params=None,
                  history_length=1, device=None):
         """
@@ -51,7 +51,7 @@ class TD3(DDPG):
         else:
             critic_params['n_models'] = 2
 
-        super().__init__(mdp_info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size,
+        super().__init__(env_info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size,
                          max_replay_size, tau, policy_delay, critic_fit_params, history_length=history_length,
                          device=device)
 
@@ -93,8 +93,8 @@ class TD3(DDPG):
 
     @cached_property
     def _action_low(self):
-        return torch.as_tensor(self.mdp_info.action_space.low, device=self._info.device)
+        return torch.as_tensor(self.env_info.action_space.low, device=self._info.device)
 
     @cached_property
     def _action_high(self):
-        return torch.as_tensor(self.mdp_info.action_space.high, device=self._info.device)
+        return torch.as_tensor(self.env_info.action_space.high, device=self._info.device)

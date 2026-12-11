@@ -29,7 +29,7 @@ constructor parameters of the algorithm, the actor entries, the critic entries a
 
 .. code-block:: python
 
-    agent = RudinPPO.asymmetric(mdp.info, policy, critic_params=critic_params, actor_indices=actor_indices,
+    agent = RudinPPO.asymmetric(env.info, policy, critic_params=critic_params, actor_indices=actor_indices,
                                 critic_history_length=1, history_length=8, **ppo_params)
 
 The base classes these algorithms extend, to build a new one on, are listed in the following table and documented in

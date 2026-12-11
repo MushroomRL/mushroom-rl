@@ -1,7 +1,7 @@
 import numpy as np
 from scipy.stats import norm
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box, Discrete
 from mushroom_rl.utils.viewer import Viewer
 
@@ -33,7 +33,7 @@ class PuddleWorld(Environment):
             horizon (int, 5000): horizon of the problem;
 
         """
-        # MDP parameters
+        # Environment parameters
         self._start = np.array([.2, .4]) if start is None else start
         self._goal = np.array([1., 1.]) if goal is None else goal
         self._goal_threshold = goal_threshold
@@ -50,17 +50,17 @@ class PuddleWorld(Environment):
         for i in range(4):
             self._actions[i][i // 2] = thrust * (i % 2 * 2 - 1)
 
-        # MDP properties
+        # Environment properties
         dt = 0.1
         action_space = Discrete(5)
         observation_space = Box(0., 1., shape=(2,))
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
         # Visualization
         self._pixels = None
         self._viewer = Viewer(1.0, 1.0)
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         if state is None:

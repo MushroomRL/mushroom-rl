@@ -15,7 +15,7 @@ class TrueOnlineSARSALambda(HasNextAction, TD):
     Seijen H. V. et al. 2014.
 
     """
-    def __init__(self, mdp_info, policy, learning_rate, lambda_coeff, approximator_params=None):
+    def __init__(self, env_info, policy, learning_rate, lambda_coeff, approximator_params=None):
         """
         Constructor.
 
@@ -36,7 +36,7 @@ class TrueOnlineSARSALambda(HasNextAction, TD):
             e='numpy'
         )
 
-        super().__init__(mdp_info, policy, Q, learning_rate)
+        super().__init__(env_info, policy, Q, learning_rate)
 
     def episode_start(self, initial_state, episode_info, greedy=False):
         self._q_old = None
@@ -46,7 +46,7 @@ class TrueOnlineSARSALambda(HasNextAction, TD):
 
     def _update(self, state, action, reward, next_state, absorbing):
         phi_state = self.Q.model.phi(state)
-        phi_state_action = Features.get_action_features(phi_state, action, self.mdp_info.action_space.n)
+        phi_state_action = Features.get_action_features(phi_state, action, self.env_info.action_space.n)
         q_current = self.Q.predict(state, action)
 
         if self._q_old is None:
@@ -55,13 +55,13 @@ class TrueOnlineSARSALambda(HasNextAction, TD):
         alpha = self._alpha(state, action)
 
         e_phi = self.e.dot(phi_state_action)
-        self.e = (self.mdp_info.gamma * self._lambda() * self.e +
-                  alpha * (1. - self.mdp_info.gamma * self._lambda.get_value() * e_phi) * phi_state_action)
+        self.e = (self.env_info.gamma * self._lambda() * self.e +
+                  alpha * (1. - self.env_info.gamma * self._lambda.get_value() * e_phi) * phi_state_action)
 
         self._next_action = self.draw_action(next_state)
         q_next = self.Q.predict(next_state, self._next_action) if not absorbing else 0.
 
-        delta = reward + self.mdp_info.gamma * q_next - self._q_old
+        delta = reward + self.env_info.gamma * q_next - self._q_old
 
         theta = self.Q.get_weights()
         theta += delta * self.e + alpha * (self._q_old - q_current) * phi_state_action

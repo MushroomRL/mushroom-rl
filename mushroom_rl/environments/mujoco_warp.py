@@ -4,7 +4,7 @@ import torch
 
 import warp as wp
 
-from mushroom_rl.core import VectorizedEnvironment, MDPInfo
+from mushroom_rl.core import VectorizedEnvironment, EnvInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.utils.mujoco import WarpObservationHelper, MujocoViewer
 from mushroom_rl.utils.torch_utils import TorchUtils
@@ -52,7 +52,7 @@ class MuJoCoWarp(VectorizedEnvironment):
                during simulation via ``_check_collision``. The entries are given as: ``(key, geom_names)``, where
                key is a string for later referencing in the "_check_collision" method, and geom_names is a list of
                geom names in the XML specification.
-            max_joint_vel (list, None): A list with the maximum joint velocities which are provided in the mdp_info.
+            max_joint_vel (list, None): A list with the maximum joint velocities which are provided in the env_info.
                The list has to define a maximum velocity for every occurrence of JOINT_VEL in the observation_spec.
                The velocity will not be limited in mujoco;
             nconmax (int, None): Number of contacts to allocate per world. If None, mujoco_warp picks a default
@@ -147,7 +147,7 @@ class MuJoCoWarp(VectorizedEnvironment):
             self._collision_masks[name] = mask
         self._contact_slots = torch.arange(self._data_wp.naconmax, dtype=torch.int32, device=device)
 
-        mdp_info = MDPInfo(
+        env_info = EnvInfo(
             observation_space,
             action_space,
             gamma,
@@ -157,7 +157,7 @@ class MuJoCoWarp(VectorizedEnvironment):
             device=device,
             n_envs=num_envs,
         )
-        mdp_info = self._modify_mdp_info(mdp_info)
+        env_info = self._modify_env_info(env_info)
 
         mujoco.set_mju_user_warning(MuJoCo.user_warning_raise_exception)
 
@@ -169,7 +169,7 @@ class MuJoCoWarp(VectorizedEnvironment):
             self._action_indices, device=device, dtype=torch.long
         )
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     # ------------------------------------------------------------------
     # VectorizedEnvironment interface
@@ -340,19 +340,19 @@ class MuJoCoWarp(VectorizedEnvironment):
     # Overridable hooks
     # ------------------------------------------------------------------
 
-    def _modify_mdp_info(self, mdp_info):
+    def _modify_env_info(self, env_info):
         """
-        This method can be overridden to modify the automatically generated MDPInfo data structure.
-        By default, returns the given mdp_info structure unchanged.
+        This method can be overridden to modify the automatically generated EnvInfo data structure.
+        By default, returns the given env_info structure unchanged.
 
         Args:
-            mdp_info (MDPInfo): the MDPInfo structure automatically computed by the environment.
+            env_info (EnvInfo): the EnvInfo structure automatically computed by the environment.
 
         Returns:
-            The modified MDPInfo data structure.
+            The modified EnvInfo data structure.
 
         """
-        return mdp_info
+        return env_info
 
     def _create_observation(self, obs):
         """

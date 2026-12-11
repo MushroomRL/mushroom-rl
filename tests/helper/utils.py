@@ -3,7 +3,7 @@ import numpy as np
 import itertools
 
 import mushroom_rl
-from mushroom_rl.core import Agent, MDPInfo, AgentInfo, Dataset
+from mushroom_rl.core import Agent, EnvInfo, AgentInfo, Dataset
 from mushroom_rl.core._impl.layout import GridLayout, GridRingLayout, StreamRingLayout
 from mushroom_rl.core.circular_buffer import CircularBuffer
 from mushroom_rl.core.spaces import Discrete
@@ -131,9 +131,9 @@ class TestUtils:
         return res
 
     @classmethod
-    def eq_mdp_info(cls, this, that):
+    def eq_env_info(cls, this, that):
         """
-        Compare two mdp_info objects for equality
+        Compare two env_info objects for equality
         """
         res = True
         if isinstance(this.observation_space, mushroom_rl.core.spaces.Box):
@@ -158,7 +158,7 @@ class TestUtils:
     @classmethod
     def eq_agent_info(cls, this, that):
         """
-                Compare two mdp_info objects for equality
+                Compare two env_info objects for equality
                 """
         res = this.is_episodic == that.is_episodic
         res &= this.is_stateful == that.is_stateful
@@ -265,7 +265,7 @@ class TestUtils:
         res = this._initial_size == that._initial_size
         res &= this._max_size == that._max_size
         res &= this._n_steps_return == that._n_steps_return
-        res &= cls.eq_mdp_info(this._mdp_info, that._mdp_info)
+        res &= cls.eq_env_info(this._env_info, that._env_info)
         res &= cls.eq_agent_info(this._agent_info, that._agent_info)
         res &= this._buffer.write_head == that._buffer.write_head
         res &= this._buffer.full == that._buffer.full
@@ -485,7 +485,7 @@ class TestUtils:
             (sub, TDPolicy, lambda a, b: cls.assert_eq(a.get_q(), b.get_q())),
             (exact, torch.optim.Optimizer, asserting(lambda a, b: cls.eq_save_dict(a.state_dict(), b.state_dict()))),
             (exact, itertools.chain, asserting(cls.eq_chain)),
-            (exact, MDPInfo, asserting(cls.eq_mdp_info)),
+            (exact, EnvInfo, asserting(cls.eq_env_info)),
             (exact, AgentInfo, asserting(cls.eq_agent_info)),
             (exact, Dataset, asserting(cls.eq_dataset)),
             (exact, CircularBuffer, asserting(cls.eq_circular_buffer)),

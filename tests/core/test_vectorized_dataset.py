@@ -6,7 +6,7 @@ from helper.arrays import to_numpy
 from helper.cases import backend_devices
 from helper.dummies import DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import Core, MDPInfo, StreamDataset, VectorizedEnvironment
+from mushroom_rl.core import Core, EnvInfo, StreamDataset, VectorizedEnvironment
 from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
@@ -20,11 +20,11 @@ def make_info():
 
 class StaggeredVecEnv(VectorizedEnvironment):
     def __init__(self, backend, device):
-        mdp_info = MDPInfo(Box(-100., 100., shape=(2,)), Box(-1., 1., shape=(1,)), .9, 6, backend=backend,
+        env_info = EnvInfo(Box(-100., 100., shape=(2,)), Box(-1., 1., shape=(1,)), .9, 6, backend=backend,
                            device=device, n_envs=3)
         self._lengths = np.array([3, 4, 7])
         self._t = np.zeros(3, dtype=int)
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[self._mask(env_mask)] = 0

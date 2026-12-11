@@ -11,7 +11,7 @@ class AveragedDQN(AbstractDQN):
     Anschel O. et al. 2017.
 
     """
-    def __init__(self, mdp_info, policy, approximator=TorchApproximator, n_approximators=5, **params):
+    def __init__(self, env_info, policy, approximator=TorchApproximator, n_approximators=5, **params):
         """
         Constructor.
 
@@ -25,7 +25,7 @@ class AveragedDQN(AbstractDQN):
         params['approximator_params'] = dict(params['approximator_params'])
         params['approximator_params']['n_models'] = n_approximators
 
-        super().__init__(mdp_info, policy, approximator, **params)
+        super().__init__(env_info, policy, approximator, **params)
 
         self._n_fitted_target_models = 1
 

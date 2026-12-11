@@ -3,7 +3,7 @@ import warnings
 from mushroom_rl.core.mushroom_backend_object import MushroomBackendObject
 
 
-class MDPInfo(MushroomBackendObject):
+class EnvInfo(MushroomBackendObject):
     """
     This class is used to store the information of the environment.
 
@@ -144,15 +144,15 @@ class Environment(object):
         else:
             return env(*args, **kwargs)
 
-    def __init__(self, mdp_info):
+    def __init__(self, env_info):
         """
         Constructor.
 
         Args:
-             mdp_info (MDPInfo): an object containing the info of the environment.
+             env_info (EnvInfo): an object containing the info of the environment.
 
         """
-        self._mdp_info = mdp_info
+        self._env_info = env_info
 
     def seed(self, seed):
         """
@@ -222,7 +222,7 @@ class Environment(object):
              An object containing the info of the environment.
 
         """
-        return self._mdp_info
+        return self._env_info
 
     def _bound(self, x, min_value, max_value):
         """

@@ -13,13 +13,14 @@ class AsymmetricHistoryManager(HistoryManager):
     ``critic_next_state`` of the returned batches: the critic entries, stacked over the critic history length.
 
     """
-    def __init__(self, mdp_info, agent_info, streams=None, preprocessors=None, actor_indices=None,
+    def __init__(self, env_info, agent_info, streams=None, preprocessors=None, actor_indices=None,
                  critic_indices=None):
         """
         Constructor.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP, providing the observation space the indices select from;
+            env_info (EnvInfo): information about the environment, providing the observation space the indices select
+                from;
             agent_info (AgentInfo): information about the agent, providing the array backend and the device of the
                 returned arrays;
             streams (dict, None): the named streams assembled by the manager, as in
@@ -34,10 +35,10 @@ class AsymmetricHistoryManager(HistoryManager):
                 out of range or repeated, or if a reserved stream does not match the entries it stacks.
 
         """
-        self._actor_indices = self._validated_indices(actor_indices, mdp_info, 'actor_indices')
-        self._critic_indices = self._validated_indices(critic_indices, mdp_info, 'critic_indices')
+        self._actor_indices = self._validated_indices(actor_indices, env_info, 'actor_indices')
+        self._critic_indices = self._validated_indices(critic_indices, env_info, 'critic_indices')
 
-        super().__init__(mdp_info, agent_info, streams=streams, preprocessors=preprocessors)
+        super().__init__(env_info, agent_info, streams=streams, preprocessors=preprocessors)
 
         self._actor_selection = self._build_selection(self._actor_indices)
         self._critic_selection = self._build_selection(self._critic_indices)
@@ -73,7 +74,7 @@ class AsymmetricHistoryManager(HistoryManager):
         return self._convert_output(to, critic_state)
 
     @classmethod
-    def default_streams(cls, mdp_info, agent_info, history_length=None, action_history_length=None, actor_indices=None,
+    def default_streams(cls, env_info, agent_info, history_length=None, action_history_length=None, actor_indices=None,
                         critic_indices=None, critic_history_length=1):
         """
         Build a manager wired up with the default reserved streams, as
@@ -81,7 +82,7 @@ class AsymmetricHistoryManager(HistoryManager):
         of the observation.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
+            env_info (EnvInfo): information about the environment;
             agent_info (AgentInfo): information about the agent;
             history_length (int, None): number of observations stacked as actor input;
             action_history_length (int, None): number of previous actions stacked as policy input;
@@ -97,15 +98,15 @@ class AsymmetricHistoryManager(HistoryManager):
                 out of range or repeated.
 
         """
-        streams = cls._default_specs(mdp_info, history_length, action_history_length)
+        streams = cls._default_specs(env_info, history_length, action_history_length)
         if actor_indices is not None and 'obs_history' in streams:
             streams['obs_history']['shape'] = (len(actor_indices),)
         if critic_history_length > 1:
-            shape = mdp_info.observation_space.shape if critic_indices is None else (len(critic_indices),)
+            shape = env_info.observation_space.shape if critic_indices is None else (len(critic_indices),)
             streams['critic_history'] = dict(length=critic_history_length, shape=shape,
-                                             dtype=mdp_info.observation_space.data_type)
+                                             dtype=env_info.observation_space.data_type)
 
-        return cls(mdp_info, agent_info, streams=streams, actor_indices=actor_indices, critic_indices=critic_indices)
+        return cls(env_info, agent_info, streams=streams, actor_indices=actor_indices, critic_indices=critic_indices)
 
     @property
     def actor_indices(self):
@@ -131,11 +132,11 @@ class AsymmetricHistoryManager(HistoryManager):
         """
         return self._stream_specs['critic_history']['length'] if 'critic_history' in self._stream_specs else 1
 
-    def _reserved_entries(self, mdp_info):
-        entries = super()._reserved_entries(mdp_info)
-        dtype = mdp_info.observation_space.data_type
-        entries.update(obs_history=(self._selected_shape(mdp_info, self._actor_indices), dtype),
-                       critic_history=(self._selected_shape(mdp_info, self._critic_indices), dtype))
+    def _reserved_entries(self, env_info):
+        entries = super()._reserved_entries(env_info)
+        dtype = env_info.observation_space.data_type
+        entries.update(obs_history=(self._selected_shape(env_info, self._actor_indices), dtype),
+                       critic_history=(self._selected_shape(env_info, self._critic_indices), dtype))
         return entries
 
     def _observation_streams(self):
@@ -155,9 +156,9 @@ class AsymmetricHistoryManager(HistoryManager):
         self._critic_selection = self._build_selection(self._critic_indices)
 
     @staticmethod
-    def _validated_indices(indices, mdp_info, name):
+    def _validated_indices(indices, env_info, name):
         if indices is not None:
-            shape = mdp_info.observation_space.shape
+            shape = env_info.observation_space.shape
             values = indices.tolist() if hasattr(indices, 'tolist') else list(indices)
             assert len(shape) == 1, \
                 f"{name}: entries can be selected only from a vector observation, got shape {shape}."
@@ -172,5 +173,5 @@ class AsymmetricHistoryManager(HistoryManager):
         return indices
 
     @staticmethod
-    def _selected_shape(mdp_info, indices):
-        return mdp_info.observation_space.shape if indices is None else (len(indices),)
+    def _selected_shape(env_info, indices):
+        return env_info.observation_space.shape if indices is None else (len(indices),)

@@ -16,7 +16,7 @@ class MORE(BlackBoxOptimization):
     Abdolmaleki, A. et al. 2015.
 
     """
-    def __init__(self, mdp_info, distribution, policy, eps, h0=-75, kappa=0.99):
+    def __init__(self, env_info, distribution, policy, eps, h0=-75, kappa=0.99):
         """
         Constructor.
 
@@ -42,7 +42,7 @@ class MORE(BlackBoxOptimization):
         self.phi_linear_ = Features(poly_basis_linear)
         self.regressor_linear = LinearApproximator(input_shape=(len(poly_basis_linear),), output_shape=())
 
-        super().__init__(mdp_info, distribution, policy)
+        super().__init__(env_info, distribution, policy)
 
         self._add_save_attr(
             eps='primitive',

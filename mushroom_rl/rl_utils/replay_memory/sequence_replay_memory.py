@@ -32,12 +32,12 @@ class SequenceReplayMemory(ReplayMemory):
             _truncation_length='primitive'
         )
 
-    def bind(self, mdp_info, agent_info, history_manager, n_steps_return=1):
+    def bind(self, env_info, agent_info, history_manager, n_steps_return=1):
         """
         Connect the replay memory to the agent that owns it, allocating the buffer if none is stored.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
+            env_info (EnvInfo): information about the environment;
             agent_info (AgentInfo): information about the agent;
             history_manager (HistoryManager): the history manager of the agent;
             n_steps_return (int, 1): number of steps used for the n-step return; only 1 is supported.
@@ -49,7 +49,7 @@ class SequenceReplayMemory(ReplayMemory):
         if n_steps_return != 1:
             raise NotImplementedError("The sequence replay memory does not support n-step returns.")
 
-        super().bind(mdp_info, agent_info, history_manager, n_steps_return)
+        super().bind(env_info, agent_info, history_manager, n_steps_return)
 
     def get(self, n_samples):
         """

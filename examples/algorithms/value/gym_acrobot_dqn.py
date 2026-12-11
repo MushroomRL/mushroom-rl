@@ -31,14 +31,14 @@ def experiment(n_epochs, n_steps, n_steps_test, render=True, use_cuda=False, see
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
+    # Environment
     horizon = 1000
     gamma = 0.99
-    mdp = Gymnasium('Acrobot-v1', horizon, gamma, headless=False)
-    mdp.seed(seed)
+    env = Gymnasium('Acrobot-v1', horizon, gamma, headless=False)
+    env.seed(seed)
 
     logger = Logger(DQN.name(), results_dir=None)
-    logger.log_experiment_info(DQN, mdp, n_epochs=n_epochs, n_steps=n_steps, n_steps_test=n_steps_test)
+    logger.log_experiment_info(DQN, env, n_epochs=n_epochs, n_steps=n_steps, n_steps_test=n_steps_test)
 
     # Policy
     epsilon = LinearParameter(value=1., threshold_value=.01, n=5000)
@@ -54,23 +54,23 @@ def experiment(n_epochs, n_steps, n_steps_test, render=True, use_cuda=False, see
     train_frequency = 1
 
     # Approximator
-    input_shape = mdp.info.observation_space.shape
+    input_shape = env.info.observation_space.shape
     approximator_params = dict(network=QNetwork,
                                optimizer={'class': optim.Adam,
                                           'params': {'lr': .001}},
                                loss=F.smooth_l1_loss,
                                n_features=n_features,
                                input_shape=input_shape,
-                               output_shape=mdp.info.action_space.size,
-                               n_actions=mdp.info.action_space.n)
+                               output_shape=env.info.action_space.size,
+                               n_actions=env.info.action_space.n)
 
     # Agent
-    agent = DQN(mdp.info, pi, approximator_params=approximator_params, batch_size=batch_size,
+    agent = DQN(env.info, pi, approximator_params=approximator_params, batch_size=batch_size,
                 replay_memory=ReplayMemory(initial_replay_size, max_replay_size),
                 target_update_frequency=target_update_frequency)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     core.learn(n_steps=initial_replay_size, n_steps_per_fit=initial_replay_size)
 

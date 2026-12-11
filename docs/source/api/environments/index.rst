@@ -11,7 +11,7 @@ the ``register_env`` decorator. Environments standing for a family of tasks acce
 separator, e.g. ``Environment.make('Gymnasium.Pendulum-v1')``.
 
 The tables below index every registered environment. The names are the keys :meth:`~mushroom_rl.core.Environment.make`
-accepts. The spaces are the ones the environment reports in ``MDPInfo`` when built with its default arguments; where the
+accepts. The spaces are the ones the environment reports in ``EnvInfo`` when built with its default arguments; where the
 environment stands for a family of tasks they are task dependent, and where it is built from a user-supplied model
 — ``FiniteMDP`` and ``LQR`` —  they follow the size of that model. Environments requiring an extra dependency are
 registered only if that dependency imports successfully, so an environment missing from

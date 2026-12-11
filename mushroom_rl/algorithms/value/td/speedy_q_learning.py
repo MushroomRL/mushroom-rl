@@ -12,13 +12,13 @@ class SpeedyQLearning(TD):
     Ghavamzadeh et. al. 2011.
 
     """
-    def __init__(self, mdp_info, policy, learning_rate):
-        Q = Table(mdp_info.size)
+    def __init__(self, env_info, policy, learning_rate):
+        Q = Table(env_info.size)
         self.old_q = deepcopy(Q)
 
         self._add_save_attr(old_q='mushroom')
 
-        super().__init__(mdp_info, policy, Q, learning_rate)
+        super().__init__(env_info, policy, Q, learning_rate)
 
     def _update(self, state, action, reward, next_state, absorbing):
         old_q = deepcopy(self.Q)
@@ -26,8 +26,8 @@ class SpeedyQLearning(TD):
         max_q_cur = np.max(self.Q[next_state, :]) if not absorbing else 0.
         max_q_old = np.max(self.old_q[next_state, :]) if not absorbing else 0.
 
-        target_cur = reward + self.mdp_info.gamma * max_q_cur
-        target_old = reward + self.mdp_info.gamma * max_q_old
+        target_cur = reward + self.env_info.gamma * max_q_cur
+        target_old = reward + self.env_info.gamma * max_q_old
 
         alpha = self._alpha(state, action)
         q_cur = self.Q[state, action]

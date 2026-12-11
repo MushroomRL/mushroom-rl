@@ -19,19 +19,19 @@ from mushroom_rl.utils.callbacks import DatasetMonitor
 def experiment(n_epochs, n_iterations, ep_per_run, seed=None):
     np.random.seed(seed)
 
-    # MDP
-    mdp = LQR.generate(dimensions=2, max_pos=10., max_action=5., episodic=True)
+    # Environment
+    env = LQR.generate(dimensions=2, max_pos=10., max_action=5., episodic=True)
 
     logger = Logger('monitoring_and_normalization', results_dir=None)
-    logger.log_experiment_info(REINFORCE, mdp, n_epochs=n_epochs, n_iterations=n_iterations,
+    logger.log_experiment_info(REINFORCE, env, n_epochs=n_epochs, n_iterations=n_iterations,
                                ep_per_run=ep_per_run)
 
     # Policy
-    approximator = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape)
+    approximator = LinearApproximator(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape)
 
-    sigma = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                               output_shape=mdp.info.action_space.shape)
+    sigma = LinearApproximator(input_shape=env.info.observation_space.shape,
+                               output_shape=env.info.action_space.shape)
 
     sigma_weights = 2 * np.ones(sigma.weights_size)
     sigma.set_weights(sigma_weights)
@@ -39,16 +39,16 @@ def experiment(n_epochs, n_iterations, ep_per_run, seed=None):
     policy = StateStdGaussianPolicy(approximator, sigma)
 
     # Agent
-    agent = REINFORCE(mdp.info, policy, optimizer=AdaptiveOptimizer(eps=.01))
+    agent = REINFORCE(env.info, policy, optimizer=AdaptiveOptimizer(eps=.01))
 
     # normalization preprocessor
-    agent.add_core_preprocessor(MinMaxPreprocessor(mdp_info=mdp.info))
+    agent.add_core_preprocessor(MinMaxPreprocessor(env_info=env.info))
 
     # monitoring callback
-    monitor = DatasetMonitor(mdp.info, obs_normalized=True)
+    monitor = DatasetMonitor(env.info, obs_normalized=True)
 
     # Train
-    core = Core(agent, mdp, logger=logger, callback_step=monitor)
+    core = Core(agent, env, logger=logger, callback_step=monitor)
 
     for n in trange(n_epochs, leave=False):
         core.learn(n_episodes=n_iterations * ep_per_run,

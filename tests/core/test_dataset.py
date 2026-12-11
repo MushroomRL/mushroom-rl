@@ -5,7 +5,7 @@ import torch
 from helper.cases import needs_cuda
 from helper.dummies import DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import AgentInfo, Core, Dataset, MDPInfo, StreamDataset, VectorizedDataset, \
+from mushroom_rl.core import AgentInfo, Core, Dataset, EnvInfo, StreamDataset, VectorizedDataset, \
     VectorizedEnvironment
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.databuffer_info import DataBufferInfo
@@ -19,26 +19,26 @@ from mushroom_rl.core._impl.layout import CodedLayout, EpisodeLayout, StreamLayo
 from mushroom_rl.core._impl.history_state import HistoryState
 
 
-def generate_dataset(mdp, n_episodes):
+def generate_dataset(env, n_episodes):
     epsilon = Parameter(value=0.)
     alpha = Parameter(value=0.)
     pi = EpsGreedy(epsilon=epsilon)
 
-    agent = SARSA(mdp.info, pi, alpha)
-    core = Core(agent, mdp)
+    agent = SARSA(env.info, pi, alpha)
+    core = Core(agent, env)
 
     return core.evaluate(n_episodes=n_episodes)
 
 
 def test_dataset():
     np.random.seed(42)
-    mdp = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
-    dataset = generate_dataset(mdp, 10)
+    env = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
+    dataset = generate_dataset(env, 10)
 
     assert dataset.n_episodes == 10
     assert dataset.n_absorbing_episodes == 10
 
-    J = dataset.compute_J(mdp.info.gamma)
+    J = dataset.compute_J(env.info.gamma)
     J_test = np.load('tests/core/data/test_dataset.npy')
     assert np.allclose(J, J_test)
 
@@ -47,7 +47,7 @@ def test_dataset():
     assert np.array_equal(L, L_test)
 
     dataset_ep = dataset.select_first_episodes(3)
-    J = dataset_ep.compute_J(mdp.info.gamma)
+    J = dataset_ep.compute_J(env.info.gamma)
     assert np.allclose(J, J_test[:3])
 
     L = dataset_ep.episodes_length
@@ -75,7 +75,7 @@ def test_dataset():
     assert np.array_equal(s0, s0_test)
 
     index = np.sum(L_test[:3]) + L_test[3]//2
-    metrics = dataset[:index].compute_metrics(mdp.info.gamma)
+    metrics = dataset[:index].compute_metrics(env.info.gamma)
     assert metrics['min_J'] == 0.0636268544113595
     assert metrics['max_J'] == 2.287679245496101
     assert metrics['mean_J'] == 0.8281113487934574
@@ -86,15 +86,15 @@ def test_dataset():
 def test_from_array_backends():
     np.random.seed(42)
 
-    mdp = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
-    dataset = generate_dataset(mdp, 5)
+    env = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
+    dataset = generate_dataset(env, 5)
 
     parsed = tuple(dataset.parse())
     parsed_torch = (torch.from_numpy(array) for array in parsed)
 
-    new_numpy_dataset = Dataset.from_array(*parsed, gamma=mdp.info.gamma)
-    new_list_dataset = Dataset.from_array(*parsed, gamma=mdp.info.gamma, backend='list')
-    new_torch_dataset = Dataset.from_array(*parsed, gamma=mdp.info.gamma, backend='torch')
+    new_numpy_dataset = Dataset.from_array(*parsed, gamma=env.info.gamma)
+    new_list_dataset = Dataset.from_array(*parsed, gamma=env.info.gamma, backend='list')
+    new_torch_dataset = Dataset.from_array(*parsed, gamma=env.info.gamma, backend='torch')
 
     assert vars(dataset).keys() == vars(new_numpy_dataset).keys()
     assert vars(dataset).keys() == vars(new_list_dataset).keys()
@@ -118,17 +118,17 @@ def test_from_array_backends():
 
     np.random.seed(42)
 
-    mdp = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
-    dataset = generate_dataset(mdp, 5)
+    env = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
+    dataset = generate_dataset(env, 5)
 
     parsed = tuple(dataset.parse())
-    list_dataset = Dataset.from_array(*parsed, gamma=mdp.info.gamma, backend='list')
+    list_dataset = Dataset.from_array(*parsed, gamma=env.info.gamma, backend='list')
 
     assert np.allclose(list_dataset.compute_J(), dataset.compute_J())
-    assert np.allclose(list_dataset.compute_J(mdp.info.gamma), dataset.compute_J(mdp.info.gamma))
+    assert np.allclose(list_dataset.compute_J(env.info.gamma), dataset.compute_J(env.info.gamma))
 
-    metrics_numpy = dataset.compute_metrics(mdp.info.gamma)
-    metrics_list = list_dataset.compute_metrics(mdp.info.gamma)
+    metrics_numpy = dataset.compute_metrics(env.info.gamma)
+    metrics_list = list_dataset.compute_metrics(env.info.gamma)
 
     assert metrics_list.keys() == metrics_numpy.keys()
     for name in metrics_numpy:
@@ -138,8 +138,8 @@ def test_from_array_backends():
 def test_save_load(tmpdir):
     np.random.seed(42)
 
-    mdp = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
-    dataset = generate_dataset(mdp, 20)
+    env = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
+    dataset = generate_dataset(env, 20)
 
     path = tmpdir / 'dataset_test.msh'
     dataset.save(path)
@@ -540,9 +540,9 @@ def test_abstract():
 
 
 def test_generate():
-    mdp_info = MDPInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10, n_envs=2)
+    env_info = EnvInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10, n_envs=2)
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
-    dataset = Dataset.generate(mdp_info, agent_info, n_steps=4)
+    dataset = Dataset.generate(env_info, agent_info, n_steps=4)
     dataset.append((np.array([1.]), np.zeros(1), 1., np.array([1.5]), False, True), {})
 
     assert type(dataset) is StreamDataset and len(dataset) == dataset.size == dataset.n_steps == 1
@@ -724,7 +724,7 @@ def test_history_state_cross_device():
 
 class CudaCountingVecEnv(VectorizedEnvironment):
     def __init__(self):
-        super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100,
+        super().__init__(EnvInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100,
                                  backend='torch', device='cuda', n_envs=3))
         self._s = torch.zeros(3, 1, device='cuda')
         self._t = torch.zeros(3, device='cuda')
@@ -801,7 +801,7 @@ def test_integer_index():
 
 class StaggeredCountingVecEnv(VectorizedEnvironment):
     def __init__(self):
-        super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100, n_envs=3))
+        super().__init__(EnvInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100, n_envs=3))
         self._s = np.zeros((3, 1))
         self._t = np.zeros(3)
 

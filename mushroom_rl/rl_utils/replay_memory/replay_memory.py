@@ -25,7 +25,7 @@ class ReplayMemory(MushroomObject):
         self._max_size = max_size
         self._store_policy_state = store_policy_state
 
-        self._mdp_info = None
+        self._env_info = None
         self._agent_info = None
         self._history_manager = None
         self._n_steps_return = None
@@ -35,19 +35,19 @@ class ReplayMemory(MushroomObject):
             _initial_size='primitive',
             _max_size='primitive',
             _store_policy_state='primitive',
-            _mdp_info='none',
+            _env_info='none',
             _agent_info='none',
             _history_manager='none',
             _n_steps_return='none',
             _buffer='mushroom!',
         )
 
-    def bind(self, mdp_info, agent_info, history_manager, n_steps_return=1):
+    def bind(self, env_info, agent_info, history_manager, n_steps_return=1):
         """
         Connect the replay memory to the agent that owns it, allocating the buffer if none is stored.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
+            env_info (EnvInfo): information about the environment;
             agent_info (AgentInfo): information about the agent;
             history_manager (HistoryManager): the history manager of the agent;
             n_steps_return (int, 1): number of steps used for the n-step return.
@@ -56,13 +56,13 @@ class ReplayMemory(MushroomObject):
         assert self._history_manager is None, "The replay memory is already bound to an agent."
         assert agent_info.backend_name in ["numpy", "torch"], \
             f"{agent_info.backend_name} backend currently not supported in the replay memory class."
-        assert self._initial_size > mdp_info.n_envs * (n_steps_return - 1), \
+        assert self._initial_size > env_info.n_envs * (n_steps_return - 1), \
             f"The initial size {self._initial_size} leaves no complete {n_steps_return}-step return across " \
-            f"{mdp_info.n_envs} environments."
+            f"{env_info.n_envs} environments."
         assert not self._store_policy_state or agent_info.policy_state_shape is not None, \
             "The policy state cannot be stored, as the policy is stateless."
 
-        self._mdp_info = mdp_info
+        self._env_info = env_info
         self._agent_info = agent_info
         self._history_manager = history_manager
         self._n_steps_return = n_steps_return
@@ -107,7 +107,7 @@ class ReplayMemory(MushroomObject):
 
         """
         assert self._agent_info is not None, "The replay memory must be bound to an agent first."
-        self._buffer = CircularBuffer.generate(self._mdp_info, self._agent_info, self._max_size,
+        self._buffer = CircularBuffer.generate(self._env_info, self._agent_info, self._max_size,
                                                self._store_policy_state)
 
     @property
@@ -142,7 +142,7 @@ class ReplayMemory(MushroomObject):
 
         """
         if self._n_steps_return > 1:
-            return self._history_manager.parse_nstep_history(self._buffer, self._mdp_info.gamma, self._n_steps_return,
+            return self._history_manager.parse_nstep_history(self._buffer, self._env_info.gamma, self._n_steps_return,
                                                              anchor_idxs=idxs,
                                                              get_policy_state=self._store_policy_state)
         return self._history_manager.parse_history(self._buffer, anchor_idxs=idxs,

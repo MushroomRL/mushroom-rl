@@ -12,7 +12,7 @@ serialization of MushroomRL data on the disk (load/save functionality), forwards
 names its objects through the ``name`` and ``full_name`` methods.
 
 The data collected while the agent interacts with the environment is stored in a ``Dataset``, and the array type used
-to store it is selected per component through the ``backend`` declared in ``MDPInfo`` and in the agent constructor;
+to store it is selected per component through the ``backend`` declared in ``EnvInfo`` and in the agent constructor;
 ``ArrayBackend`` implements the conversions between them.
 
 .. autosummary::
@@ -20,7 +20,7 @@ to store it is selected per component through the ``backend`` declared in ``MDPI
 
    ~mushroom_rl.core.agent.Agent
    ~mushroom_rl.core.environment.Environment
-   ~mushroom_rl.core.environment.MDPInfo
+   ~mushroom_rl.core.environment.EnvInfo
    ~mushroom_rl.core.environment.register_env
    ~mushroom_rl.core.vectorized_env.VectorizedEnvironment
    ~mushroom_rl.core.multiprocess_environment.MultiprocessEnvironment

@@ -38,10 +38,10 @@ def initialize():
 
 
 def test_q_learning(tmpdir):
-    pi, mdp, _ = initialize()
-    agent = QLearning(mdp.info, pi, Parameter(.5))
+    pi, env, _ = initialize()
+    agent = QLearning(env.info, pi, Parameter(.5))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -55,10 +55,10 @@ def test_q_learning(tmpdir):
 
 
 def test_double_q_learning(tmpdir):
-    pi, mdp, _ = initialize()
-    agent = DoubleQLearning(mdp.info, pi, Parameter(.5))
+    pi, env, _ = initialize()
+    agent = DoubleQLearning(env.info, pi, Parameter(.5))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -74,10 +74,10 @@ def test_double_q_learning(tmpdir):
 
 
 def test_weighted_q_learning(tmpdir):
-    pi, mdp, _ = initialize()
-    agent = WeightedQLearning(mdp.info, pi, Parameter(.5))
+    pi, env, _ = initialize()
+    agent = WeightedQLearning(env.info, pi, Parameter(.5))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -91,10 +91,10 @@ def test_weighted_q_learning(tmpdir):
 
 
 def test_maxmin_q_learning(tmpdir):
-    pi, mdp, _ = initialize()
-    agent = MaxminQLearning(mdp.info, pi, Parameter(.5), n_tables=4)
+    pi, env, _ = initialize()
+    agent = MaxminQLearning(env.info, pi, Parameter(.5), n_tables=4)
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=500, n_steps_per_fit=1, quiet=True)
@@ -108,10 +108,10 @@ def test_maxmin_q_learning(tmpdir):
 
 
 def test_speedy_q_learning(tmpdir):
-    pi, mdp, _ = initialize()
-    agent = SpeedyQLearning(mdp.info, pi, Parameter(.5))
+    pi, env, _ = initialize()
+    agent = SpeedyQLearning(env.info, pi, Parameter(.5))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -125,10 +125,10 @@ def test_speedy_q_learning(tmpdir):
 
 
 def test_sarsa(tmpdir):
-    pi, mdp, _ = initialize()
-    agent = SARSA(mdp.info, pi, Parameter(.1))
+    pi, env, _ = initialize()
+    agent = SARSA(env.info, pi, Parameter(.1))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -142,10 +142,10 @@ def test_sarsa(tmpdir):
 
 
 def test_q_lambda(tmpdir):
-    pi, mdp, _ = initialize()
-    agent = QLambda(mdp.info, pi, Parameter(.1), .9)
+    pi, env, _ = initialize()
+    agent = QLambda(env.info, pi, Parameter(.1), .9)
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -159,10 +159,10 @@ def test_q_lambda(tmpdir):
 
 
 def test_sarsa_lambda_discrete(tmpdir):
-    pi, mdp, _ = initialize()
-    agent = SARSALambda(mdp.info, pi, Parameter(.1), .9)
+    pi, env, _ = initialize()
+    agent = SARSALambda(env.info, pi, Parameter(.1), .9)
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -176,24 +176,24 @@ def test_sarsa_lambda_discrete(tmpdir):
 
 
 def test_sarsa_lambda_continuous_linear(tmpdir):
-    pi, _, mdp_continuous = initialize()
+    pi, _, env_continuous = initialize()
 
     n_tilings = 1
     tilings = Tiles.generate(n_tilings, [2, 2],
-                             mdp_continuous.info.observation_space.low,
-                             mdp_continuous.info.observation_space.high)
+                             env_continuous.info.observation_space.low,
+                             env_continuous.info.observation_space.high)
     features = Features(tilings)
 
     approximator_params = dict(
-        input_shape=mdp_continuous.info.observation_space.shape,
-        output_shape=(mdp_continuous.info.action_space.n,),
-        n_actions=mdp_continuous.info.action_space.n,
+        input_shape=env_continuous.info.observation_space.shape,
+        output_shape=(env_continuous.info.action_space.n,),
+        n_actions=env_continuous.info.action_space.n,
         phi=features
     )
-    agent = SARSALambdaContinuous(mdp_continuous.info, pi, LinearApproximator,
+    agent = SARSALambdaContinuous(env_continuous.info, pi, LinearApproximator,
                                   Parameter(.1), .9,  approximator_params=approximator_params)
 
-    core = Core(agent, mdp_continuous)
+    core = Core(agent, env_continuous)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -207,20 +207,20 @@ def test_sarsa_lambda_continuous_linear(tmpdir):
 
 
 def test_sarsa_lambda_continuous_nn(tmpdir):
-    pi, _, mdp_continuous = initialize()
+    pi, _, env_continuous = initialize()
 
     approximator_params = dict(
-        input_shape=mdp_continuous.info.observation_space.shape,
-        output_shape=(mdp_continuous.info.action_space.n,),
+        input_shape=env_continuous.info.observation_space.shape,
+        output_shape=(env_continuous.info.action_space.n,),
         network=QNetwork,
         n_features=None,
         n_layers=0,
-        n_actions=mdp_continuous.info.action_space.n,
+        n_actions=env_continuous.info.action_space.n,
     )
-    agent = SARSALambdaContinuous(mdp_continuous.info, pi, NumpyTorchApproximator, Parameter(.1), .9,
+    agent = SARSALambdaContinuous(env_continuous.info, pi, NumpyTorchApproximator, Parameter(.1), .9,
                                   approximator_params=approximator_params)
 
-    core = Core(agent, mdp_continuous)
+    core = Core(agent, env_continuous)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -234,10 +234,10 @@ def test_sarsa_lambda_continuous_nn(tmpdir):
 
 
 def test_expected_sarsa(tmpdir):
-    pi, mdp, _ = initialize()
-    agent = ExpectedSARSA(mdp.info, pi, Parameter(.1))
+    pi, env, _ = initialize()
+    agent = ExpectedSARSA(env.info, pi, Parameter(.1))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -251,24 +251,24 @@ def test_expected_sarsa(tmpdir):
 
 
 def test_true_online_sarsa_lambda(tmpdir):
-    pi, _, mdp_continuous = initialize()
+    pi, _, env_continuous = initialize()
 
     n_tilings = 1
     tilings = Tiles.generate(n_tilings, [2, 2],
-                             mdp_continuous.info.observation_space.low,
-                             mdp_continuous.info.observation_space.high)
+                             env_continuous.info.observation_space.low,
+                             env_continuous.info.observation_space.high)
     features = Features(tilings)
 
     approximator_params = dict(
-        input_shape=mdp_continuous.info.observation_space.shape,
-        output_shape=(mdp_continuous.info.action_space.n,),
-        n_actions=mdp_continuous.info.action_space.n,
+        input_shape=env_continuous.info.observation_space.shape,
+        output_shape=(env_continuous.info.action_space.n,),
+        n_actions=env_continuous.info.action_space.n,
         phi=features,
     )
-    agent = TrueOnlineSARSALambda(mdp_continuous.info, pi, Parameter(.1), .9,
+    agent = TrueOnlineSARSALambda(env_continuous.info, pi, Parameter(.1), .9,
                                   approximator_params=approximator_params)
 
-    core = Core(agent, mdp_continuous)
+    core = Core(agent, env_continuous)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -282,10 +282,10 @@ def test_true_online_sarsa_lambda(tmpdir):
 
 
 def test_r_learning(tmpdir):
-    pi, mdp, _ = initialize()
-    agent = RLearning(mdp.info, pi, Parameter(.1), Parameter(.5))
+    pi, env, _ = initialize()
+    agent = RLearning(env.info, pi, Parameter(.1), Parameter(.5))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -299,11 +299,11 @@ def test_r_learning(tmpdir):
 
 
 def test_rq_learning(tmpdir):
-    pi, mdp, _ = initialize()
+    pi, env, _ = initialize()
 
-    agent = RQLearningOnPolicy(mdp.info, pi, Parameter(.1), beta=Parameter(.5))
+    agent = RQLearningOnPolicy(env.info, pi, Parameter(.1), beta=Parameter(.5))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -315,9 +315,9 @@ def test_rq_learning(tmpdir):
     agent.save(tmpdir / 'agent_on_policy.msh')
     assert_properly_loaded(agent, Agent.load(tmpdir / 'agent_on_policy.msh'))
 
-    agent = RQLearningOnPolicy(mdp.info, pi, Parameter(.1), delta=Parameter(.5))
+    agent = RQLearningOnPolicy(env.info, pi, Parameter(.1), delta=Parameter(.5))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -326,9 +326,9 @@ def test_rq_learning(tmpdir):
 
     assert np.allclose(agent.Q.table, test_q)
 
-    agent = RQLearning(mdp.info, pi, Parameter(.1), beta=Parameter(.5))
+    agent = RQLearning(env.info, pi, Parameter(.1), beta=Parameter(.5))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -337,9 +337,9 @@ def test_rq_learning(tmpdir):
 
     assert np.allclose(agent.Q.table, test_q)
 
-    agent = RQLearning(mdp.info, pi, Parameter(.1), delta=Parameter(.5))
+    agent = RQLearning(env.info, pi, Parameter(.1), delta=Parameter(.5))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_steps=100, n_steps_per_fit=1, quiet=True)
@@ -353,18 +353,18 @@ def test_rq_learning(tmpdir):
 
 
 def test_has_next_action_reset():
-    pi, mdp, _ = initialize()
+    pi, env, _ = initialize()
 
-    agent = SARSA(mdp.info, pi, Parameter(.1))
+    agent = SARSA(env.info, pi, Parameter(.1))
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_steps=50, n_steps_per_fit=1, quiet=True)
 
     assert agent._next_action is None
 
     agent._next_action = np.array([1])
-    agent.episode_start(mdp.reset()[0], {})
+    agent.episode_start(env.reset()[0], {})
     assert agent._next_action is None
 
     agent._next_action = np.array([1])

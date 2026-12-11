@@ -6,7 +6,7 @@ from helper.arrays import to_numpy
 from helper.cases import devices
 from helper.dummies import CountingEnv, CountingVecEnv
 
-from mushroom_rl.core import Core, Agent, AgentInfo, Box, MDPInfo
+from mushroom_rl.core import Core, Agent, AgentInfo, Box, EnvInfo
 from mushroom_rl.core.asymmetric_history_manager import AsymmetricHistoryManager
 from mushroom_rl.core.circular_buffer import CircularBuffer
 from mushroom_rl.policy import Policy
@@ -22,8 +22,8 @@ class WindowZeroPolicy(Policy):
 
 
 class AsymmetricRecordingAgent(Agent):
-    def __init__(self, mdp_info, history_length=1, actor_indices=None, critic_indices=None, critic_history_length=1):
-        super().__init__(mdp_info, WindowZeroPolicy(history_length), backend='numpy', history_length=history_length,
+    def __init__(self, env_info, history_length=1, actor_indices=None, critic_indices=None, critic_history_length=1):
+        super().__init__(env_info, WindowZeroPolicy(history_length), backend='numpy', history_length=history_length,
                          actor_indices=actor_indices, critic_indices=critic_indices,
                          critic_history_length=critic_history_length)
         self.online = dict()
@@ -43,7 +43,7 @@ class AsymmetricRecordingAgent(Agent):
         self.blocks.append((dataset.copy(), self._history_manager.parse_history(dataset)))
 
     def _build_history_manager(self, **history_params):
-        return AsymmetricHistoryManager.default_streams(self.mdp_info, self._info, **history_params)
+        return AsymmetricHistoryManager.default_streams(self.env_info, self._info, **history_params)
 
 
 def mismatching_rows(agent, actor_indices, critic_indices, critic_history_length):
@@ -170,7 +170,7 @@ def test_indices(device):
     with pytest.raises(AssertionError):
         AsymmetricHistoryManager(env.info, agent_info, streams={'obs_history': dict(length=2, shape=(3,), dtype=float)},
                                  actor_indices=[0])
-    image = MDPInfo(Box(0., 1., shape=(2, 2)), env.info.action_space, 0.99, 4)
+    image = EnvInfo(Box(0., 1., shape=(2, 2)), env.info.action_space, 0.99, 4)
     with pytest.raises(AssertionError):
         AsymmetricHistoryManager.default_streams(image, agent_info, critic_indices=[0])
 

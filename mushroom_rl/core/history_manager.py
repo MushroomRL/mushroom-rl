@@ -35,16 +35,16 @@ class HistoryManager(MushroomBackendObject):
     Each stream is described by a specification dictionary with the keys ``length``, ``shape`` and ``dtype`` plus any
     number of options; the only option acted upon by this class is ``offset`` (default 0). Subclasses may store and
     honor richer options without changing the base machinery. The reserved streams and their conventional
-    lengths/offsets are wired up from the MDP and action spaces by the :meth:`default_streams` factory.
+    lengths/offsets are wired up from the observation and action spaces by the :meth:`default_streams` factory.
 
     """
-    def __init__(self, mdp_info, agent_info, streams=None, preprocessors=None):
+    def __init__(self, env_info, agent_info, streams=None, preprocessors=None):
         """
         Constructor.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP, providing the observation and action spaces the reserved
-                streams are checked against;
+            env_info (EnvInfo): information about the environment, providing the observation and action spaces the
+                reserved streams are checked against;
             agent_info (AgentInfo): information about the agent, providing the array backend and the device of the
                 returned arrays;
             preprocessors (list, None): preprocessors applied to every observation before it is stacked, both online
@@ -56,7 +56,7 @@ class HistoryManager(MushroomBackendObject):
                 of :meth:`__call__`. The two reserved names are sourced by the manager itself: ``obs_history`` (from
                 the in-band ``state``, returned positionally) and ``action_history`` (from the last recorded action,
                 conventionally ``offset`` 1). These reserved streams, with their shapes and data types read from the
-                MDP and action spaces, are wired up by :meth:`default_streams`.
+                observation and action spaces, are wired up by :meth:`default_streams`.
 
         Raises:
             AssertionError: if the entry shape or data type of a reserved stream differs from the one of its space.
@@ -83,7 +83,7 @@ class HistoryManager(MushroomBackendObject):
         for name, spec in (streams or dict()).items():
             self.add_stream(name, **spec)
 
-        self._check_reserved_streams(mdp_info)
+        self._check_reserved_streams(env_info)
 
     def __call__(self, state, **extra):
         """
@@ -523,16 +523,16 @@ class HistoryManager(MushroomBackendObject):
         return HistoryContext(before_next, before_last) if len(before_next) > 0 else None
 
     @classmethod
-    def default_streams(cls, mdp_info, agent_info, history_length=None, action_history_length=None):
+    def default_streams(cls, env_info, agent_info, history_length=None, action_history_length=None):
         """
-        Build a manager wired up with the default reserved streams read from the MDP and action spaces. When neither
-        stream is active the returned manager is the identity context (no stacking).
+        Build a manager wired up with the default reserved streams read from the observation and action spaces. When
+        neither stream is active the returned manager is the identity context (no stacking).
         The observation stream is registered as ``obs_history`` (offset 0) only when ``history_length`` is greater than
         1; the previous-action stream is registered as ``action_history`` (offset 1) only when ``action_history_length``
         is greater than 0.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
+            env_info (EnvInfo): information about the environment;
             agent_info (AgentInfo): information about the agent;
             history_length (int, None): number of observations stacked as policy input;
             action_history_length (int, None): number of previous actions stacked as policy input.
@@ -541,7 +541,7 @@ class HistoryManager(MushroomBackendObject):
             The :class:`HistoryManager` instance.
 
         """
-        return cls(mdp_info, agent_info, streams=cls._default_specs(mdp_info, history_length, action_history_length))
+        return cls(env_info, agent_info, streams=cls._default_specs(env_info, history_length, action_history_length))
 
     @property
     def preprocessors(self):
@@ -893,8 +893,8 @@ class HistoryManager(MushroomBackendObject):
             return entry
         return backend.concatenate([window[:, 1:], entry[:, None]], dim=1)
 
-    def _check_reserved_streams(self, mdp_info):
-        for name, (shape, dtype) in self._reserved_entries(mdp_info).items():
+    def _check_reserved_streams(self, env_info):
+        for name, (shape, dtype) in self._reserved_entries(env_info).items():
             if name in self._stream_specs:
                 spec = self._stream_specs[name]
                 dtype = self._backend.to_backend_dtype(dtype)
@@ -902,13 +902,13 @@ class HistoryManager(MushroomBackendObject):
                     f"The '{name}' stream holds entries of shape {spec['shape']} and data type {spec['dtype']}, but " \
                     f"its space gives shape {tuple(shape)} and data type {dtype}."
 
-    def _reserved_entries(self, mdp_info):
+    def _reserved_entries(self, env_info):
         """
-        The shape and data type of an entry of each reserved stream, as given by the spaces of the MDP.
+        The shape and data type of an entry of each reserved stream, as given by the spaces of the environment.
 
         """
-        return dict(obs_history=(mdp_info.observation_space.shape, mdp_info.observation_space.data_type),
-                    action_history=(mdp_info.action_space.shape, mdp_info.action_space.data_type))
+        return dict(obs_history=(env_info.observation_space.shape, env_info.observation_space.data_type),
+                    action_history=(env_info.action_space.shape, env_info.action_space.data_type))
 
     def _observation_streams(self):
         """
@@ -981,17 +981,17 @@ class HistoryManager(MushroomBackendObject):
         return out
 
     @staticmethod
-    def _default_specs(mdp_info, history_length, action_history_length):
+    def _default_specs(env_info, history_length, action_history_length):
         history_length = 1 if history_length is None else history_length
         action_history_length = 0 if action_history_length is None else action_history_length
 
         streams = dict()
         if history_length > 1:
-            streams['obs_history'] = dict(length=history_length, shape=mdp_info.observation_space.shape,
-                                          dtype=mdp_info.observation_space.data_type)
+            streams['obs_history'] = dict(length=history_length, shape=env_info.observation_space.shape,
+                                          dtype=env_info.observation_space.data_type)
         if action_history_length > 0:
-            streams['action_history'] = dict(length=action_history_length, shape=mdp_info.action_space.shape,
-                                             dtype=mdp_info.action_space.data_type, offset=1)
+            streams['action_history'] = dict(length=action_history_length, shape=env_info.action_space.shape,
+                                             dtype=env_info.action_space.data_type, offset=1)
 
         return streams
 

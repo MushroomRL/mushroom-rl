@@ -8,7 +8,7 @@ class ClassicAC(Agent):
     Base class for classical actor-critic algorithms, learning a linear state-value critic from every transition.
 
     """
-    def __init__(self, mdp_info, policy, alpha_theta, alpha_v, value_function_features=None):
+    def __init__(self, env_info, policy, alpha_theta, alpha_v, value_function_features=None):
         """
         Constructor.
 
@@ -26,11 +26,11 @@ class ClassicAC(Agent):
         if self._psi is not None:
             input_shape = (self._psi.size,)
         else:
-            input_shape = mdp_info.observation_space.shape
+            input_shape = env_info.observation_space.shape
 
         self._V = LinearApproximator(input_shape=input_shape, output_shape=())
 
-        super().__init__(mdp_info, policy)
+        super().__init__(env_info, policy)
 
         self._add_save_attr(
             _psi='pickle',

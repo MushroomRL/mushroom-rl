@@ -13,7 +13,7 @@ class QLambda(TD):
     Watkins C.J.C.H. 1989.
 
     """
-    def __init__(self, mdp_info, policy, learning_rate, lambda_coeff, trace='replacing'):
+    def __init__(self, env_info, policy, learning_rate, lambda_coeff, trace='replacing'):
         """
         Constructor.
 
@@ -22,7 +22,7 @@ class QLambda(TD):
             trace (str, 'replacing'): type of eligibility trace to use.
 
         """
-        Q = Table(mdp_info.size)
+        Q = Table(env_info.size)
         self._lambda = Parameter.make(lambda_coeff)
 
         self.e = EligibilityTrace(Q.shape, trace)
@@ -31,18 +31,18 @@ class QLambda(TD):
             e='mushroom'
         )
 
-        super().__init__(mdp_info, policy, Q, learning_rate)
+        super().__init__(env_info, policy, Q, learning_rate)
 
     def _update(self, state, action, reward, next_state, absorbing):
         q_current = self.Q[state, action]
 
         q_next = np.max(self.Q[next_state, :]) if not absorbing else 0.
 
-        delta = reward + self.mdp_info.gamma*q_next - q_current
+        delta = reward + self.env_info.gamma*q_next - q_current
         self.e.update(state, action)
 
         self.Q.table += self._alpha(state, action) * delta * self.e.table
-        self.e.table *= self.mdp_info.gamma * self._lambda()
+        self.e.table *= self.env_info.gamma * self._lambda()
 
     def episode_start(self, initial_state, episode_info, greedy=False):
         self.e.reset()

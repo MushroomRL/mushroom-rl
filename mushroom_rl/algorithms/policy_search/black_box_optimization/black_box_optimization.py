@@ -12,7 +12,7 @@ class BlackBoxOptimization(Agent):
 
     """
 
-    def __init__(self, mdp_info, distribution, policy, context_builder=None, backend='numpy', device=None):
+    def __init__(self, env_info, distribution, policy, context_builder=None, backend='numpy', device=None):
         """
         Constructor.
 
@@ -30,7 +30,7 @@ class BlackBoxOptimization(Agent):
         self.distribution = distribution
         self._context_builder = ContextBuilder() if context_builder is None else context_builder
 
-        super().__init__(mdp_info, policy, is_episodic=True, backend=backend, device=device)
+        super().__init__(env_info, policy, is_episodic=True, backend=backend, device=device)
 
         self._add_save_attr(
             distribution='mushroom',

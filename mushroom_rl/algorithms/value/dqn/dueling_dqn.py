@@ -12,7 +12,7 @@ class DuelingDQN(DQN):
     Wang Z. et al. 2016.
 
     """
-    def __init__(self, mdp_info, policy, approximator_params, avg_advantage=True, **params):
+    def __init__(self, env_info, policy, approximator_params, avg_advantage=True, **params):
         """
         Constructor.
 
@@ -25,6 +25,6 @@ class DuelingDQN(DQN):
         params['approximator_params']['network'] = DuelingNetwork
         params['approximator_params']['features_network'] = features_network
         params['approximator_params']['avg_advantage'] = avg_advantage
-        params['approximator_params']['output_dim'] = (mdp_info.action_space.n,)
+        params['approximator_params']['output_dim'] = (env_info.action_space.n,)
 
-        super().__init__(mdp_info, policy, TorchApproximator, **params)
+        super().__init__(env_info, policy, TorchApproximator, **params)

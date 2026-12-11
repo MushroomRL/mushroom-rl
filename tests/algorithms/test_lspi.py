@@ -15,8 +15,8 @@ from mushroom_rl.rl_utils.parameters import Parameter
 def learn_lspi(logger=None):
     np.random.seed(1)
 
-    # MDP
-    mdp = CartPole()
+    # Environment
+    env = CartPole()
 
     # Policy
     epsilon = Parameter(value=1.)
@@ -27,16 +27,16 @@ def learn_lspi(logger=None):
     features = Features(basis)
 
     fit_params = dict()
-    approximator_params = dict(input_shape=mdp.info.observation_space.shape,
-                               output_shape=(mdp.info.action_space.n,),
-                               n_actions=mdp.info.action_space.n,
+    approximator_params = dict(input_shape=env.info.observation_space.shape,
+                               output_shape=(env.info.action_space.n,),
+                               n_actions=env.info.action_space.n,
                                phi=features)
-    agent = LSPI(mdp.info, pi, approximator_params=approximator_params, fit_params=fit_params)
+    agent = LSPI(env.info, pi, approximator_params=approximator_params, fit_params=fit_params)
     if logger is not None:
         agent.set_logger(logger)
 
     # Algorithm
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_episodes=10, n_episodes_per_fit=10)

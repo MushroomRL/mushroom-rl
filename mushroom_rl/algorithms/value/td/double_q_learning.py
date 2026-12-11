@@ -12,10 +12,10 @@ class DoubleQLearning(TD):
     Hasselt H. V. 2010.
 
     """
-    def __init__(self, mdp_info, policy, learning_rate):
-        Q = Table(n_models=2, shape=mdp_info.size)
+    def __init__(self, env_info, policy, learning_rate):
+        Q = Table(n_models=2, shape=env_info.size)
 
-        super().__init__(mdp_info, policy, Q, learning_rate)
+        super().__init__(env_info, policy, Q, learning_rate)
 
         self._alpha_double = [deepcopy(self._alpha), deepcopy(self._alpha)]
 
@@ -40,6 +40,6 @@ class DoubleQLearning(TD):
             q_next = 0.
 
         q = q_current + self._alpha_double[approximator_idx](state, action) * (
-            reward + self.mdp_info.gamma * q_next - q_current)
+            reward + self.env_info.gamma * q_next - q_current)
 
         self.Q[approximator_idx][state, action] = q

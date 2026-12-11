@@ -12,7 +12,7 @@ class StochasticAC(ClassicAC):
 
     """
 
-    def __init__(self, mdp_info, policy, alpha_theta, alpha_v, lambda_par=.9, value_function_features=None):
+    def __init__(self, env_info, policy, alpha_theta, alpha_v, lambda_par=.9, value_function_features=None):
         """
         Constructor.
 
@@ -25,7 +25,7 @@ class StochasticAC(ClassicAC):
         """
         self._lambda = Parameter.make(lambda_par)
 
-        super().__init__(mdp_info, policy, alpha_theta, alpha_v, value_function_features)
+        super().__init__(env_info, policy, alpha_theta, alpha_v, value_function_features)
 
         self._e_v = np.zeros(self._V.weights_size)
         self._e_theta = np.zeros(self.policy.weights_size)
@@ -60,11 +60,11 @@ class StochasticAC(ClassicAC):
 
     def _compute_td_n_traces(self, s, a, r, v_next, s_psi):
         # Compute TD error
-        delta = r + self.mdp_info.gamma * v_next - self._V(s_psi)
+        delta = r + self.env_info.gamma * v_next - self._V(s_psi)
 
         # Update traces
-        self._e_v = self.mdp_info.gamma * self._lambda() * self._e_v + s_psi
-        self._e_theta = self.mdp_info.gamma * self._lambda() * self._e_theta + self.policy.diff_log(s, a)
+        self._e_v = self.env_info.gamma * self._lambda() * self._e_v + s_psi
+        self._e_theta = self.env_info.gamma * self._lambda() * self._e_theta + self.policy.diff_log(s, a)
 
         return delta
 
@@ -76,7 +76,7 @@ class StochasticAC_AVG(StochasticAC):
     Degris T. et al.. 2012.
 
     """
-    def __init__(self, mdp_info, policy, alpha_theta, alpha_v, alpha_r, lambda_par=.9, value_function_features=None):
+    def __init__(self, env_info, policy, alpha_theta, alpha_v, alpha_r, lambda_par=.9, value_function_features=None):
         """
         Constructor.
 
@@ -84,7 +84,7 @@ class StochasticAC_AVG(StochasticAC):
             alpha_r (Parameter): learning rate for the reward trace.
 
         """
-        super().__init__(mdp_info, policy, alpha_theta, alpha_v, lambda_par,  value_function_features)
+        super().__init__(env_info, policy, alpha_theta, alpha_v, lambda_par,  value_function_features)
 
         self._alpha_r = Parameter.make(alpha_r)
         self._r_bar = 0

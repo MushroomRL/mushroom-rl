@@ -20,7 +20,7 @@ a few helper functions:
 .. literalinclude:: code/dqn.py
    :lines: 1-24
 
-We then set some hyperparameters and create the ``mdp`` and the policy ``pi``.
+We then set some hyperparameters and create the ``env`` and the policy ``pi``.
 Differently from the literature, we use ``Adam`` as the optimizer:
 
 .. literalinclude:: code/dqn.py
@@ -48,7 +48,7 @@ This script runs the experiment to solve the Walker-Stand MuJoCo task, as
 implemented in `MuJoCo <https://github.com/deepmind/dm_control/>`_. We import
 ``ActorNetwork`` and ``CriticNetwork`` from the networks package.
 
-We create the ``mdp`` and set some hyperparameters:
+We create the ``env`` and set some hyperparameters:
 
 .. literalinclude:: code/ddpg.py
    :lines: 1-25

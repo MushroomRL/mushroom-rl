@@ -15,7 +15,7 @@ class A2C(DeepAC):
 
     """
 
-    def __init__(self, mdp_info, policy, actor_optimizer, critic_params, ent_coeff, critic_fit_params=None,
+    def __init__(self, env_info, policy, actor_optimizer, critic_params, ent_coeff, critic_fit_params=None,
                  history_length=1, action_history_length=0, device=None):
         """
         Constructor.
@@ -39,7 +39,7 @@ class A2C(DeepAC):
             critic_params.setdefault('device', device)
         self._V = TorchApproximator(**critic_params)
 
-        super().__init__(mdp_info, policy, actor_optimizer, policy.parameters(), history_length=history_length,
+        super().__init__(env_info, policy, actor_optimizer, policy.parameters(), history_length=history_length,
                          action_history_length=action_history_length, device=device)
 
         self._add_save_attr(
@@ -54,7 +54,7 @@ class A2C(DeepAC):
 
         batch = self._history_manager.parse_history(dataset)
 
-        v, adv = compute_advantage_montecarlo(self._V, batch, self.mdp_info.gamma)
+        v, adv = compute_advantage_montecarlo(self._V, batch, self.env_info.gamma)
         self._V.fit(batch.critic_state, v, action_history=batch.action_history, **self._critic_fit_params)
 
         loss = self._loss(batch.state, batch.action, adv, batch.action_history)

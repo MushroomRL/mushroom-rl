@@ -10,7 +10,7 @@ class PGPE(BlackBoxOptimization):
     Deisenroth M. P. et al. 2013.
 
     """
-    def __init__(self, mdp_info, distribution, policy, optimizer, context_builder=None):
+    def __init__(self, env_info, distribution, policy, optimizer, context_builder=None):
         """
         Constructor.
 
@@ -20,7 +20,7 @@ class PGPE(BlackBoxOptimization):
         """
         self.optimizer = optimizer
 
-        super().__init__(mdp_info, distribution, policy, context_builder=context_builder)
+        super().__init__(env_info, distribution, policy, context_builder=context_builder)
 
         self._add_save_attr(optimizer='mushroom')
 

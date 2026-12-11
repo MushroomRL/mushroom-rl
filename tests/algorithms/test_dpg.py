@@ -14,7 +14,7 @@ from mushroom_rl.rl_utils.parameters import Parameter
 
 def learn_copdac_q():
     n_steps = 50
-    mdp = InvertedPendulum(horizon=n_steps)
+    env = InvertedPendulum(horizon=n_steps)
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
@@ -25,22 +25,22 @@ def learn_copdac_q():
     alpha_omega = Parameter(0.5 / n_tilings)
     alpha_v = Parameter(0.5 / n_tilings)
     tilings = Tiles.generate(n_tilings, [2, 2],
-                             mdp.info.observation_space.low,
-                             mdp.info.observation_space.high + 1e-3)
+                             env.info.observation_space.low,
+                             env.info.observation_space.high + 1e-3)
 
     phi = Features(tilings)
 
-    input_shape = mdp.info.observation_space.shape
+    input_shape = env.info.observation_space.shape
 
-    mu = LinearApproximator(input_shape=input_shape, output_shape=mdp.info.action_space.shape, phi=phi)
+    mu = LinearApproximator(input_shape=input_shape, output_shape=env.info.action_space.shape, phi=phi)
 
     sigma = 1e-1 * np.eye(1)
     policy = GaussianPolicy(mu, sigma)
 
-    agent = COPDAC_Q(mdp.info, policy, mu, alpha_theta, alpha_omega, alpha_v, value_function_features=phi)
+    agent = COPDAC_Q(env.info, policy, mu, alpha_theta, alpha_omega, alpha_v, value_function_features=phi)
 
     # Train
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_episodes=2, n_episodes_per_fit=1)
 

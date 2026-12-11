@@ -22,7 +22,7 @@ from mushroom_rl.utils import TorchUtils
 
 
 def learn_sac(setup=None, critic_n_models=None, asymmetric=None, **sac_params):
-    mdp = InvertedPendulum(horizon=50)
+    env = InvertedPendulum(horizon=50)
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
@@ -34,7 +34,7 @@ def learn_sac(setup=None, critic_n_models=None, asymmetric=None, **sac_params):
     tau = 0.005
     lr_alpha = 3e-4
 
-    actor_input_shape = mdp.info.observation_space.shape
+    actor_input_shape = env.info.observation_space.shape
     critic_state_shape = actor_input_shape
     if asymmetric is not None:
         actor_input_shape = (len(asymmetric['actor_indices']),)
@@ -43,22 +43,22 @@ def learn_sac(setup=None, critic_n_models=None, asymmetric=None, **sac_params):
                            n_features=None,
                            n_layers=0,
                            input_shape=actor_input_shape,
-                           output_shape=mdp.info.action_space.shape)
+                           output_shape=env.info.action_space.shape)
     actor_sigma_params = dict(network=ActorNetwork,
                               n_features=None,
                               n_layers=0,
                               input_shape=actor_input_shape,
-                              output_shape=mdp.info.action_space.shape)
+                              output_shape=env.info.action_space.shape)
 
     device = sac_params.get('device')
     policy = SquashedGaussianTorchPolicy(TorchApproximator(**actor_mu_params, device=device),
                                          TorchApproximator(**actor_sigma_params, device=device),
-                                         mdp.info.action_space.low, mdp.info.action_space.high, -20, 2, device=device)
+                                         env.info.action_space.low, env.info.action_space.high, -20, 2, device=device)
 
     actor_optimizer = {'class': optim.Adam,
                        'params': {'lr': 3e-4}}
 
-    critic_input_shape = [critic_state_shape, mdp.info.action_space.shape]
+    critic_input_shape = [critic_state_shape, env.info.action_space.shape]
     critic_params = dict(network=CriticNetwork,
                          optimizer={'class': optim.Adam,
                                     'params': {'lr': 3e-4}},
@@ -71,7 +71,7 @@ def learn_sac(setup=None, critic_n_models=None, asymmetric=None, **sac_params):
         critic_params['n_models'] = critic_n_models
 
     make = SAC if asymmetric is None else partial(SAC.asymmetric, **asymmetric)
-    agent = make(mdp.info, policy, actor_optimizer,
+    agent = make(env.info, policy, actor_optimizer,
                  critic_params, batch_size, initial_replay_size, max_replay_size,
                  warmup_transitions, tau, lr_alpha,
                  critic_fit_params=None, **sac_params)
@@ -79,7 +79,7 @@ def learn_sac(setup=None, critic_n_models=None, asymmetric=None, **sac_params):
     if setup is not None:
         setup(agent)
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_steps=4 * initial_replay_size,
                n_steps_per_fit=initial_replay_size)

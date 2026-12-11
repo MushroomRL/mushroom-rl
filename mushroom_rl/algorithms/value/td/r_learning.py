@@ -13,7 +13,7 @@ class RLearning(TD):
     Schwartz A. 1993.
 
     """
-    def __init__(self, mdp_info, policy, learning_rate, beta):
+    def __init__(self, env_info, policy, learning_rate, beta):
         """
         Constructor.
 
@@ -21,13 +21,13 @@ class RLearning(TD):
             beta ([float, Parameter]): beta coefficient.
 
         """
-        Q = Table(mdp_info.size)
+        Q = Table(env_info.size)
         self._rho = 0.
         self._beta = Parameter.make(beta)
 
         self._add_save_attr(_rho='primitive', _beta='mushroom')
 
-        super().__init__(mdp_info, policy, Q, learning_rate)
+        super().__init__(env_info, policy, Q, learning_rate)
 
     def _update(self, state, action, reward, next_state, absorbing):
         q_current = self.Q[state, action]

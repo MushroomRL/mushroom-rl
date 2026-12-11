@@ -120,7 +120,7 @@ class _EnvWorker:
 class MultiprocessEnvironment(VectorizedEnvironment):
     """
     Basic interface to run in parallel multiple copies of the same environment.
-    This class assumes that the environments are homogeneus, i.e. have the same type and MDP info.
+    This class assumes that the environments are homogeneus, i.e. have the same type and environment info.
 
     """
     def __init__(self, env_class, *args, n_envs=-1, use_generator=False, **kwargs):
@@ -153,13 +153,13 @@ class MultiprocessEnvironment(VectorizedEnvironment):
             p.start()
 
         self._remotes[0].send(('info', None))
-        mdp_info = self._remotes[0].recv()
-        mdp_info.n_envs = n_envs
+        env_info = self._remotes[0].recv()
+        env_info.n_envs = n_envs
 
         self._remotes[0].send(('full_name', None))
         self._env_name = self._remotes[0].recv()
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
         self._state_shape = (n_envs,) + self.info.observation_space.shape
         self._reward_shape = (n_envs,)

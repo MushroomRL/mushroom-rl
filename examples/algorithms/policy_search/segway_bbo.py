@@ -20,16 +20,16 @@ from mushroom_rl.utils.callbacks import CollectDataset
 def experiment(alg, params, n_epochs, n_episodes, n_ep_per_fit, seed=None):
     np.random.seed(seed)
 
-    # MDP
-    mdp = Segway()
+    # Environment
+    env = Segway()
 
     logger = Logger(alg.name(), results_dir=None)
-    logger.log_experiment_info(alg, mdp, n_epochs=n_epochs, n_episodes=n_episodes,
+    logger.log_experiment_info(alg, env, n_epochs=n_epochs, n_episodes=n_episodes,
                                n_ep_per_fit=n_ep_per_fit, **params)
 
     # Policy
-    approximator = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape)
+    approximator = LinearApproximator(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape)
 
     n_weights = approximator.weights_size
     mu = np.zeros(n_weights)
@@ -38,11 +38,11 @@ def experiment(alg, params, n_epochs, n_episodes, n_ep_per_fit, seed=None):
     dist = GaussianDiagonalDistribution(mu, sigma)
 
     # Agent
-    agent = alg(mdp.info, dist, policy, **params)
+    agent = alg(env.info, dist, policy, **params)
 
     # Train
     dataset_callback = CollectDataset()
-    core = Core(agent, mdp, logger=logger, callbacks_fit=[dataset_callback])
+    core = Core(agent, env, logger=logger, callbacks_fit=[dataset_callback])
 
     dataset = core.evaluate(n_episodes=n_episodes)
     J = dataset.discounted_return.mean()

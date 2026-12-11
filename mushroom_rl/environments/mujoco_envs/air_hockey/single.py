@@ -37,7 +37,7 @@ class AirHockeySingle(AirHockeyBase):
         self.obs_helper.add_obs("collision_robot_1_puck", 1, 0, 1)
         self.obs_helper.add_obs("collision_short_sides_rim_puck", 1, 0, 1)
 
-        self._mdp_info.observation_space = Box(*self.obs_helper.get_obs_limits())
+        self._env_info.observation_space = Box(*self.obs_helper.get_obs_limits())
 
         self.has_hit = False
         self.has_bounce = False

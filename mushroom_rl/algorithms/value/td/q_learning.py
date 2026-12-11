@@ -11,10 +11,10 @@ class QLearning(TD):
     Watkins C.J.C.H. 1989.
 
     """
-    def __init__(self, mdp_info, policy, learning_rate):
-        Q = Table(mdp_info.size)
+    def __init__(self, env_info, policy, learning_rate):
+        Q = Table(env_info.size)
 
-        super().__init__(mdp_info, policy, Q, learning_rate)
+        super().__init__(env_info, policy, Q, learning_rate)
 
     def _update(self, state, action, reward, next_state, absorbing):
         q_current = self.Q[state, action]
@@ -22,4 +22,4 @@ class QLearning(TD):
         q_next = np.max(self.Q[next_state, :]) if not absorbing else 0.
 
         self.Q[state, action] = q_current + self._alpha(state, action) * (
-            reward + self.mdp_info.gamma * q_next - q_current)
+            reward + self.env_info.gamma * q_next - q_current)

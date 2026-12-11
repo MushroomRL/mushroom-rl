@@ -54,16 +54,16 @@ def experiment(params, n_epochs, n_episodes, n_ep_per_fit, n_ep_test, use_cuda=F
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
-    mdp = Segway()
+    # Environment
+    env = Segway()
 
     logger = Logger(ePPO.name(), results_dir=None)
-    logger.log_experiment_info(ePPO, mdp, n_epochs=n_epochs, n_episodes=n_episodes,
+    logger.log_experiment_info(ePPO, env, n_epochs=n_epochs, n_episodes=n_episodes,
                                n_ep_per_fit=n_ep_per_fit, n_ep_test=n_ep_test, **params)
 
     # Policy
-    approximator = TorchApproximator(input_shape=mdp.info.observation_space.shape,
-                                     output_shape=mdp.info.action_space.shape,
+    approximator = TorchApproximator(input_shape=env.info.observation_space.shape,
+                                     output_shape=env.info.action_space.shape,
                                      network=LinearNetwork)
 
     n_weights = approximator.weights_size
@@ -73,10 +73,10 @@ def experiment(params, n_epochs, n_episodes, n_ep_per_fit, n_ep_test, use_cuda=F
     dist = DiagonalGaussianTorchDistribution(mu, sigma)
 
     # Agent
-    agent = ePPO(mdp.info, dist, policy, **params)
+    agent = ePPO(env.info, dist, policy, **params)
 
     # Train
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     dataset = core.evaluate(n_episodes=n_ep_test)
     J = dataset.discounted_return.mean()

@@ -3,13 +3,13 @@ import pytest
 
 from helper.dummies import CountingVecEnv, DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import Core, MDPInfo, Box, Environment, VectorizedEnvironment, VectorizedDataset
+from mushroom_rl.core import Core, EnvInfo, Box, Environment, VectorizedEnvironment, VectorizedDataset
 from mushroom_rl.utils.callbacks import CollectDataset
 
 
 class IdentifiableEnv(Environment):
     def __init__(self):
-        mdp_info = MDPInfo(Box(0, 1000, shape=(1,)), Box(-1, 1, shape=(1,)), 0.99, 100, backend='numpy')
+        env_info = EnvInfo(Box(0, 1000, shape=(1,)), Box(-1, 1, shape=(1,)), 0.99, 100, backend='numpy')
 
         self._lengths = [4, 6, 8]
         self._next_length = 0
@@ -17,7 +17,7 @@ class IdentifiableEnv(Environment):
         self._next_id = 0
         self.terminal_ids = set()
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         self._counter = self._lengths[self._next_length % len(self._lengths)]
@@ -40,7 +40,7 @@ class IdentifiableEnv(Environment):
 
 class IdentifiableVecEnv(VectorizedEnvironment):
     def __init__(self, lengths=(4, 6, 8), horizon=100):
-        mdp_info = MDPInfo(Box(0, 1000, shape=(1,)), Box(-1, 1, shape=(1,)), 0.99, horizon, backend='numpy',
+        env_info = EnvInfo(Box(0, 1000, shape=(1,)), Box(-1, 1, shape=(1,)), 0.99, horizon, backend='numpy',
                            n_envs=len(lengths))
 
         self._lengths = np.array(lengths)
@@ -48,7 +48,7 @@ class IdentifiableVecEnv(VectorizedEnvironment):
         self._next_id = 0
         self.terminal_ids = set()
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         self._counter[env_mask] = self._lengths[env_mask]

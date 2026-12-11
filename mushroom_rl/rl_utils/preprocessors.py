@@ -51,27 +51,27 @@ class StandardizationPreprocessor(Preprocessor):
     standardization.
 
     """
-    def __init__(self, mdp_info, clip_obs=10., alpha=1e-32, backend=None, device=None):
+    def __init__(self, env_info, clip_obs=10., alpha=1e-32, backend=None, device=None):
         """
         Constructor.
 
         Args:
-            mdp_info (MDPInfo): information of the MDP;
+            env_info (EnvInfo): information about the environment;
             clip_obs (float, 10.): values to clip the normalized observations;
             alpha (float, 1e-32): moving average catchup parameter for the normalization;
             backend (str, None): array backend of the observations the preprocessor is applied to; when
-                ``None`` the MDP backend is used, which is the one a core preprocessor receives. An agent
+                ``None`` the environment backend is used, which is the one a core preprocessor receives. An agent
                 preprocessor must be given the agent backend instead;
-            device (str, None): device the statistics are stored on, defaulting to the MDP one when the backend is
-                the MDP one.
+            device (str, None): device the statistics are stored on, defaulting to the environment one when the
+                backend is the environment one.
 
         """
-        backend = mdp_info.backend_name if backend is None else backend
-        device = mdp_info.device if device is None and backend == mdp_info.backend_name else device
+        backend = env_info.backend_name if backend is None else backend
+        device = env_info.device if device is None and backend == env_info.backend_name else device
         super().__init__(backend, device)
 
         self._clip_obs = clip_obs
-        self._obs_shape = mdp_info.observation_space.shape
+        self._obs_shape = env_info.observation_space.shape
         self._obs_runstand = RunningStandardization(shape=self._obs_shape,
                                                     alpha=alpha,
                                                     backend=backend,
@@ -103,26 +103,26 @@ class MinMaxPreprocessor(StandardizationPreprocessor):
     falls back to using running mean standardization.
 
     """
-    def __init__(self, mdp_info, clip_obs=10., alpha=1e-32, backend=None, device=None):
+    def __init__(self, env_info, clip_obs=10., alpha=1e-32, backend=None, device=None):
         """
         Constructor.
 
         Args:
-            mdp_info (MDPInfo): information of the MDP;
+            env_info (EnvInfo): information about the environment;
             clip_obs (float, 10.): values to clip the normalized observations;
             alpha (float, 1e-32): moving average catchup parameter for the
                 normalization;
             backend (str, None): array backend of the observations the preprocessor is applied to; when
-                ``None`` the MDP backend is used, which is the one a core preprocessor receives. An agent
+                ``None`` the environment backend is used, which is the one a core preprocessor receives. An agent
                 preprocessor must be given the agent backend instead;
-            device (str, None): device the statistics are stored on, defaulting to the MDP one when the backend is
-                the MDP one.
+            device (str, None): device the statistics are stored on, defaulting to the environment one when the
+                backend is the environment one.
 
         """
-        super().__init__(mdp_info, clip_obs, alpha, backend, device)
+        super().__init__(env_info, clip_obs, alpha, backend, device)
 
-        obs_low, obs_high = self._backend.convert(mdp_info.observation_space.low,
-                                                  mdp_info.observation_space.high, device=self._device)
+        obs_low, obs_high = self._backend.convert(env_info.observation_space.low,
+                                                  env_info.observation_space.high, device=self._device)
 
         self._obs_mask = (self._backend.abs(obs_low) < 1e20) & (self._backend.abs(obs_high) < 1e20)
 

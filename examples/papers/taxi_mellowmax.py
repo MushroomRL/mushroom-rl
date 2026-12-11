@@ -50,19 +50,19 @@ def plot_results(curves, symbols, title):
 def experiment(policy_class, value, n_steps, n_steps_eval, seed):
     np.random.seed(seed)
 
-    # MDP
-    mdp = Taxi.generate()
+    # Environment
+    env = Taxi.generate()
 
     # Policy
     pi = policy_class(Parameter(value=value))
 
     # Agent
     learning_rate = Parameter(value=.3)
-    agent = SARSA(mdp.info, pi, learning_rate=learning_rate)
+    agent = SARSA(env.info, pi, learning_rate=learning_rate)
 
     # Algorithm
     collect_dataset = CollectDataset()
-    core = Core(agent, mdp, callbacks_fit=[collect_dataset])
+    core = Core(agent, env, callbacks_fit=[collect_dataset])
 
     # Train
     core.learn(n_steps=n_steps, n_steps_per_fit=1, quiet=True)

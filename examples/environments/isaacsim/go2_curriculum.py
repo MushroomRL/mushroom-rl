@@ -44,12 +44,12 @@ class Curriculum:
     tracking tolerance is interpolated linearly.
 
     """
-    def __init__(self, mdp, command_steps, command_ranges, delay_steps, max_delays, tracking_steps, tracking_stds):
+    def __init__(self, env, command_steps, command_ranges, delay_steps, max_delays, tracking_steps, tracking_stds):
         """
         Constructor.
 
         Args:
-            mdp (Go2Isaac): The environment the schedule is applied to.
+            env (Go2Isaac): The environment the schedule is applied to.
             command_steps (list): The step counts at which the next command stage begins.
             command_ranges (dict): The ranges of each stage, keyed by command; a command with fewer ranges
                 than stages keeps its last one.
@@ -60,7 +60,7 @@ class Curriculum:
             tracking_stds (tuple): The tolerances at the two ends of that interpolation.
 
         """
-        self._mdp = mdp
+        self._env = env
         self._command_steps = command_steps
         self._command_ranges = command_ranges
         self._delay_steps = delay_steps
@@ -77,12 +77,12 @@ class Curriculum:
         self.apply()
 
     def apply(self):
-        self._mdp.command_generator.command_ranges = {name: ranges[min(self.stage, len(ranges) - 1)]
+        self._env.command_generator.command_ranges = {name: ranges[min(self.stage, len(ranges) - 1)]
                                                       for name, ranges in self._command_ranges.items()}
-        self._mdp.max_delay_steps = self._max_delays[self.delay_stage]
+        self._env.max_delay_steps = self._max_delays[self.delay_stage]
 
         start, end = self._tracking_stds
-        self._mdp.tracking_stds = {name: start[name] + self.progress * (end[name] - start[name])
+        self._env.tracking_stds = {name: start[name] + self.progress * (end[name] - start[name])
                                    for name in start}
 
     @property
@@ -109,15 +109,15 @@ def parse_args():
     return parser.parse_args()
 
 
-def actor_indices(mdp, *privileged):
+def actor_indices(env, *privileged):
     """
     Returns the entries of the observation the policy is allowed to see, that is every one that is not
     privileged.
 
     """
-    hidden = set(mdp.observation_indices(*privileged).tolist())
+    hidden = set(env.observation_indices(*privileged).tolist())
 
-    return [index for index in range(mdp.info.observation_space.shape[0]) if index not in hidden]
+    return [index for index in range(env.info.observation_space.shape[0]) if index not in hidden]
 
 
 def initial_value(agent, dataset):
@@ -140,20 +140,20 @@ def episode_metrics(dataset):
     return dataset.n_steps / n_episodes, dataset.n_absorbing_episodes.item() / n_episodes
 
 
-def tracking_errors(mdp, dataset):
+def tracking_errors(env, dataset):
     """
     Returns the mean linear and angular velocity tracking errors over the dataset, that is how far the base
     velocity of the robot stays from the commanded one.
 
     Args:
-        mdp (Go2Isaac): The environment the dataset was collected on.
+        env (Go2Isaac): The environment the dataset was collected on.
         dataset (VectorizedDataset): The dataset to measure.
 
     """
     state = dataset.state[dataset.mask]
-    commands = state[:, mdp.observation_indices('commands')]
-    lin_vel = state[:, mdp.observation_indices('base_lin_vel')]
-    ang_vel = state[:, mdp.observation_indices('base_ang_vel')]
+    commands = state[:, env.observation_indices('commands')]
+    lin_vel = state[:, env.observation_indices('base_lin_vel')]
+    ang_vel = state[:, env.observation_indices('base_ang_vel')]
 
     lin_error = torch.linalg.norm(commands[:, :2] - lin_vel[:, :2], dim=1).mean().item()
     ang_error = (commands[:, 2] - ang_vel[:, 2]).abs().mean().item()
@@ -161,7 +161,7 @@ def tracking_errors(mdp, dataset):
     return lin_error, ang_error
 
 
-def evaluate(core, agent, mdp, curriculum, logger, epoch, n_episodes_test, render):
+def evaluate(core, agent, env, curriculum, logger, epoch, n_episodes_test, render):
     """
     Evaluates the agent and logs the result under the given epoch.
 
@@ -174,25 +174,25 @@ def evaluate(core, agent, mdp, curriculum, logger, epoch, n_episodes_test, rende
     V = initial_value(agent, dataset)
 
     L, falls = episode_metrics(dataset)
-    lin_error, ang_error = tracking_errors(mdp, dataset)
+    lin_error, ang_error = tracking_errors(env, dataset)
 
     logger.log_evaluation(epoch, J=J, R=R, entropy=E, V=V, length=L, falls=falls, lin_error=lin_error,
                           ang_error=ang_error, stage=curriculum.stage, progress=curriculum.progress)
 
 
 def experiment(alg, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, eval_frequency, alg_params, policy_params,
-               critic_params, mdp_params, curriculum_params, privileged_observations, n_envs, horizon, render=True,
+               critic_params, env_params, curriculum_params, privileged_observations, n_envs, horizon, render=True,
                seed=None):
     np.random.seed(seed)
     if seed is not None:
         torch.manual_seed(seed)
 
-    # MDP
-    mdp = Go2Isaac(n_envs, horizon, domain_randomization=True, **mdp_params)
-    curriculum = Curriculum(mdp, **curriculum_params)
+    # Environment
+    env = Go2Isaac(n_envs, horizon, domain_randomization=True, **env_params)
+    curriculum = Curriculum(env, **curriculum_params)
 
     logger = Logger('RudinPPO_go2', results_dir=get_log_dir(__file__), log_console=True, use_timestamp=True)
-    logger.log_experiment_info(alg, mdp, n_epochs=n_epochs, n_steps=n_steps, n_steps_per_fit=n_steps_per_fit,
+    logger.log_experiment_info(alg, env, n_epochs=n_epochs, n_steps=n_steps, n_steps_per_fit=n_steps_per_fit,
                                n_episodes_test=n_episodes_test, eval_frequency=eval_frequency, n_envs=n_envs,
                                horizon=horizon,
                                critic_params=critic_params, curriculum_params=curriculum_params,
@@ -200,31 +200,31 @@ def experiment(alg, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, eval_fr
                                **alg_params, **policy_params)
 
     # Policy
-    observed = actor_indices(mdp, *privileged_observations)
+    observed = actor_indices(env, *privileged_observations)
 
     policy = GaussianTorchPolicy(ActorNetwork,
                                  (alg_params['history_length'], len(observed)),
-                                 mdp.info.action_space.shape,
+                                 env.info.action_space.shape,
                                  **policy_params)
 
     # Agent
-    critic_params = dict(critic_params, input_shape=mdp.info.observation_space.shape, output_shape=())
+    critic_params = dict(critic_params, input_shape=env.info.observation_space.shape, output_shape=())
 
-    agent = alg.asymmetric(mdp.info, policy, critic_params=critic_params, actor_indices=observed,
+    agent = alg.asymmetric(env.info, policy, critic_params=critic_params, actor_indices=observed,
                            critic_history_length=1, **alg_params)
-    agent.add_agent_preprocessor(StandardizationPreprocessor(mdp.info, backend='torch'))
+    agent.add_agent_preprocessor(StandardizationPreprocessor(env.info, backend='torch'))
 
     # Algorithm
-    core = Core(agent, mdp, callbacks_fit=[curriculum], logger=logger)
+    core = Core(agent, env, callbacks_fit=[curriculum], logger=logger)
 
     # RUN
-    evaluate(core, agent, mdp, curriculum, logger, 0, n_episodes_test, render)
+    evaluate(core, agent, env, curriculum, logger, 0, n_episodes_test, render)
 
     for it in trange(n_epochs, leave=False):
         core.learn(n_steps=n_steps, n_steps_per_fit=n_steps_per_fit)
 
         if (it + 1) % eval_frequency == 0 or it == n_epochs - 1:
-            evaluate(core, agent, mdp, curriculum, logger, it + 1, n_episodes_test, render)
+            evaluate(core, agent, env, curriculum, logger, it + 1, n_episodes_test, render)
 
 
 if __name__ == '__main__':
@@ -254,7 +254,7 @@ if __name__ == '__main__':
     randomization_params = QuadrupedRandomizationParams(static_friction=0.875, dynamic_friction=0.7,
                                                         ground_friction_factor=3. / 7.)
 
-    mdp_params = dict(reward_weights=reward_weights, command_generator=command_generator,
+    env_params = dict(reward_weights=reward_weights, command_generator=command_generator,
                       randomization_params=randomization_params)
 
     curriculum_params = dict(command_steps=[24000, 48000],
@@ -322,7 +322,7 @@ if __name__ == '__main__':
         alg_params=ppo_params,
         policy_params=policy_params,
         critic_params=critic_params,
-        mdp_params=mdp_params,
+        env_params=env_params,
         curriculum_params=curriculum_params,
         privileged_observations=privileged_observations,
         n_envs=n_envs,

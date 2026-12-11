@@ -13,7 +13,7 @@ class RQLearning(TD):
     Tateo D. et al. 2017.
 
     """
-    def __init__(self, mdp_info, policy, learning_rate, beta=None, delta=None):
+    def __init__(self, env_info, policy, learning_rate, beta=None, delta=None):
         """
         Constructor.
 
@@ -31,9 +31,9 @@ class RQLearning(TD):
         else:
             raise ValueError('delta or beta parameters needed.')
 
-        Q = Table(mdp_info.size)
-        self.Q_tilde = Table(mdp_info.size)
-        self.R_tilde = Table(mdp_info.size)
+        Q = Table(env_info.size)
+        self.Q_tilde = Table(env_info.size)
+        self.R_tilde = Table(env_info.size)
 
         self._add_save_attr(
             delta='mushroom',
@@ -42,7 +42,7 @@ class RQLearning(TD):
             R_tilde='mushroom'
         )
 
-        super().__init__(mdp_info, policy, Q, learning_rate)
+        super().__init__(env_info, policy, Q, learning_rate)
 
     def _update(self, state, action, reward, next_state, absorbing):
         alpha = self._alpha(state, action, target=reward)
@@ -58,7 +58,7 @@ class RQLearning(TD):
 
             self.Q_tilde[state, action] += beta * (q_next - self.Q_tilde[state, action])
 
-        self.Q[state, action] = self.R_tilde[state, action] + self.mdp_info.gamma * self.Q_tilde[state, action]
+        self.Q[state, action] = self.R_tilde[state, action] + self.env_info.gamma * self.Q_tilde[state, action]
 
     def _next_q(self, next_state):
         """

@@ -21,7 +21,7 @@ from mushroom_rl.utils import TorchUtils
 
 
 def learn(alg, setup=None, policy=None, critic_n_models=None, asymmetric=None, **alg_params):
-    mdp = InvertedPendulum(horizon=50)
+    env = InvertedPendulum(horizon=50)
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
@@ -31,7 +31,7 @@ def learn(alg, setup=None, policy=None, critic_n_models=None, asymmetric=None, *
     batch_size = 200
     tau = .001
 
-    actor_input_shape = mdp.info.observation_space.shape
+    actor_input_shape = env.info.observation_space.shape
     critic_state_shape = actor_input_shape
     if asymmetric is not None:
         actor_input_shape = (len(asymmetric['actor_indices']),)
@@ -40,7 +40,7 @@ def learn(alg, setup=None, policy=None, critic_n_models=None, asymmetric=None, *
                         n_features=None,
                         n_layers=0,
                         input_shape=actor_input_shape,
-                        output_shape=mdp.info.action_space.shape)
+                        output_shape=env.info.action_space.shape)
 
     if policy is None:
         device = alg_params.get('device')
@@ -50,7 +50,7 @@ def learn(alg, setup=None, policy=None, critic_n_models=None, asymmetric=None, *
     actor_optimizer = {'class': optim.Adam,
                        'params': {'lr': .001}}
 
-    critic_input_shape = [critic_state_shape, mdp.info.action_space.shape]
+    critic_input_shape = [critic_state_shape, env.info.action_space.shape]
     critic_params = dict(network=CriticNetwork,
                          optimizer={'class': optim.Adam,
                                     'params': {'lr': .001}},
@@ -63,13 +63,13 @@ def learn(alg, setup=None, policy=None, critic_n_models=None, asymmetric=None, *
         critic_params['n_models'] = critic_n_models
 
     make = alg if asymmetric is None else partial(alg.asymmetric, **asymmetric)
-    agent = make(mdp.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size,
+    agent = make(env.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size,
                  tau, **alg_params)
 
     if setup is not None:
         setup(agent)
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_episodes=10, n_episodes_per_fit=5)
 

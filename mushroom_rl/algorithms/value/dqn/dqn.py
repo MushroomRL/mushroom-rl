@@ -9,7 +9,7 @@ class DQN(AbstractDQN):
     Mnih V. et al. 2015.
 
     """
-    def __init__(self, mdp_info, policy, approximator=TorchApproximator, **params):
+    def __init__(self, env_info, policy, approximator=TorchApproximator, **params):
         """
         Constructor.
 
@@ -18,7 +18,7 @@ class DQN(AbstractDQN):
             **params: parameters of the base class.
 
         """
-        super().__init__(mdp_info, policy, approximator, **params)
+        super().__init__(env_info, policy, approximator, **params)
 
     def _next_q(self, next_state, absorbing):
         q = self.target_approximator.predict(next_state, **self._predict_params)

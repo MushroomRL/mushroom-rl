@@ -18,13 +18,13 @@ from mushroom_rl.policy import GaussianTorchPolicy
 from mushroom_rl.approximators.parametric.networks import FeedForwardNetwork, ActorNetwork
 
 
-def learn(alg, alg_params, logger=None, asymmetric=None, mdp=None, budget=None):
-    mdp = InvertedPendulum(horizon=50) if mdp is None else mdp
+def learn(alg, alg_params, logger=None, asymmetric=None, env=None, budget=None):
+    env = InvertedPendulum(horizon=50) if env is None else env
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
 
-    actor_input_shape = critic_input_shape = mdp.info.observation_space.shape
+    actor_input_shape = critic_input_shape = env.info.observation_space.shape
     if asymmetric is not None:
         actor_input_shape = (len(asymmetric['actor_indices']),)
         critic_input_shape = (asymmetric['critic_history_length'], len(asymmetric['critic_indices']))
@@ -42,17 +42,17 @@ def learn(alg, alg_params, logger=None, asymmetric=None, mdp=None, budget=None):
 
     policy = GaussianTorchPolicy(ActorNetwork,
                                  actor_input_shape,
-                                 mdp.info.action_space.shape,
+                                 env.info.action_space.shape,
                                  **policy_params)
 
     alg_params['critic_params'] = critic_params
 
     make = alg if asymmetric is None else partial(alg.asymmetric, **asymmetric)
-    agent = make(mdp.info, policy, **alg_params)
+    agent = make(env.info, policy, **alg_params)
     if logger is not None:
         agent.set_logger(logger)
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(**(budget or dict(n_episodes=2, n_episodes_per_fit=1)))
 
@@ -60,12 +60,12 @@ def learn(alg, alg_params, logger=None, asymmetric=None, mdp=None, budget=None):
 
 
 def learn_history(alg, alg_params, history_length):
-    mdp = InvertedPendulum(horizon=50)
+    env = InvertedPendulum(horizon=50)
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
 
-    window_shape = (history_length,) + mdp.info.observation_space.shape
+    window_shape = (history_length,) + env.info.observation_space.shape
 
     critic_params = dict(network=FeedForwardNetwork,
                          optimizer={'class': optim.Adam,
@@ -80,15 +80,15 @@ def learn_history(alg, alg_params, history_length):
 
     policy = GaussianTorchPolicy(ActorNetwork,
                                  window_shape,
-                                 mdp.info.action_space.shape,
+                                 env.info.action_space.shape,
                                  **policy_params)
 
     alg_params['critic_params'] = critic_params
     alg_params['history_length'] = history_length
 
-    agent = alg(mdp.info, policy, **alg_params)
+    agent = alg(env.info, policy, **alg_params)
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_episodes=2, n_episodes_per_fit=1)
 
@@ -96,12 +96,12 @@ def learn_history(alg, alg_params, history_length):
 
 
 def learn_action_history(alg, alg_params, action_history_length):
-    mdp = InvertedPendulum(horizon=50)
+    env = InvertedPendulum(horizon=50)
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
 
-    action_history_shape = mdp.info.action_space.shape
+    action_history_shape = env.info.action_space.shape
 
     critic_params = dict(network=FeedForwardNetwork,
                          optimizer={'class': optim.Adam,
@@ -109,23 +109,23 @@ def learn_action_history(alg, alg_params, action_history_length):
                          loss=F.mse_loss,
                          n_features=None,
                          n_layers=0,
-                         input_shape=mdp.info.observation_space.shape,
+                         input_shape=env.info.observation_space.shape,
                          output_shape=(),
                          action_history_shape=action_history_shape)
 
     policy_params = dict(std_0=1., n_features=None, n_layers=0, action_history_shape=action_history_shape)
 
     policy = GaussianTorchPolicy(ActorNetwork,
-                                 mdp.info.observation_space.shape,
-                                 mdp.info.action_space.shape,
+                                 env.info.observation_space.shape,
+                                 env.info.action_space.shape,
                                  **policy_params)
 
     alg_params['critic_params'] = critic_params
     alg_params['action_history_length'] = action_history_length
 
-    agent = alg(mdp.info, policy, **alg_params)
+    agent = alg(env.info, policy, **alg_params)
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_episodes=2, n_episodes_per_fit=1)
 
@@ -174,7 +174,7 @@ def test_vectorized(device):
                        cg_residual_tol=1e-10, device=device)
 
     for alg, params in ((PPO, ppo_params), (TRPO, trpo_params)):
-        agent = learn(alg, params, mdp=PointVecEnv(4, device), budget=dict(n_steps=210, n_steps_per_fit=70))
+        agent = learn(alg, params, env=PointVecEnv(4, device), budget=dict(n_steps=210, n_steps_per_fit=70))
         tu.assert_recorded(agent.policy.get_weights(), f'test_vectorized_{alg.__name__}', device)
 
 

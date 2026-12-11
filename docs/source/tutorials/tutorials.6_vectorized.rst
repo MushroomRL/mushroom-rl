@@ -9,7 +9,7 @@ The vectorized interface
 ------------------------
 
 Such environments extend the ``VectorizedEnvironment`` interface instead of
-``Environment``. The constructor takes the usual ``MDPInfo``, whose ``n_envs`` field is the number of
+``Environment``. The constructor takes the usual ``EnvInfo``, whose ``n_envs`` field is the number of
 parallel copies, and instead of the single-environment ``reset``, ``step`` and
 ``render`` methods you implement their batched counterparts:
 

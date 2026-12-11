@@ -6,10 +6,10 @@ class VectorizedEnvironment(Environment):
     Basic interface used by any MushroomRL vectorized environment.
 
     """
-    def __init__(self, mdp_info):
+    def __init__(self, env_info):
         self._default_env = 0
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         """
@@ -22,19 +22,19 @@ class VectorizedEnvironment(Environment):
             The initial state of the default environment, and its episode info dictionary.
 
         """
-        backend = self._mdp_info.backend
-        env_mask = backend.zeros(self._mdp_info.n_envs, dtype=bool, device=self._mdp_info.device)
+        backend = self._env_info.backend
+        env_mask = backend.zeros(self._env_info.n_envs, dtype=bool, device=self._env_info.device)
         env_mask[self._default_env] = True
 
         if state is not None:
-            states = backend.zeros(self._mdp_info.n_envs, *backend.shape(state), device=self._mdp_info.device)
+            states = backend.zeros(self._env_info.n_envs, *backend.shape(state), device=self._env_info.device)
             states[self._default_env] = state
         else:
             states = None
 
         states, episode_infos = self.reset_all(env_mask, states)
 
-        return states[self._default_env], self._default_env_info(episode_infos)
+        return states[self._default_env], self._default_info_dict(episode_infos)
 
     def step(self, action):
         """
@@ -49,21 +49,21 @@ class VectorizedEnvironment(Environment):
             info dictionary.
 
         """
-        backend = self._mdp_info.backend
-        env_mask = backend.zeros(self._mdp_info.n_envs, dtype=bool, device=self._mdp_info.device)
+        backend = self._env_info.backend
+        env_mask = backend.zeros(self._env_info.n_envs, dtype=bool, device=self._env_info.device)
         env_mask[self._default_env] = True
 
-        actions = backend.zeros(self._mdp_info.n_envs, *backend.shape(action), device=self._mdp_info.device)
+        actions = backend.zeros(self._env_info.n_envs, *backend.shape(action), device=self._env_info.device)
         actions[self._default_env] = action
 
         next_states, rewards, absorbings, step_infos = self.step_all(env_mask, actions)
 
         return (next_states[self._default_env], rewards[self._default_env], absorbings[self._default_env],
-                self._default_env_info(step_infos))
+                self._default_info_dict(step_infos))
 
     def render(self, record=False):
-        backend = self._mdp_info.backend
-        env_mask = backend.zeros(self._mdp_info.n_envs, dtype=bool, device=self._mdp_info.device)
+        backend = self._env_info.backend
+        env_mask = backend.zeros(self._env_info.n_envs, dtype=bool, device=self._env_info.device)
         env_mask[self._default_env] = True
 
         frame = self.render_all(env_mask, record=record)
@@ -130,12 +130,14 @@ class VectorizedEnvironment(Environment):
             id (int): the number of the selected environment
 
         """
-        assert id < self._mdp_info.n_envs, "The selected ID is higher than the available ones"
+        assert id < self._env_info.n_envs, "The selected ID is higher than the available ones"
 
         self._default_env = id
 
-    def _default_env_info(self, info):
+    def _default_info_dict(self, info):
         """
+        Select the information of the default environment from the information of every environment.
+
         Args:
             info (dict): the information of every environment, one array per key.
 

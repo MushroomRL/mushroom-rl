@@ -112,12 +112,12 @@ class Display:
 def experiment(n_epochs, n_episodes, render=True, seed=None):
     np.random.seed(seed)
 
-    # MDP
+    # Environment
     n_steps = 5000
-    mdp = InvertedPendulum(horizon=n_steps)
+    env = InvertedPendulum(horizon=n_steps)
 
     logger = Logger(StochasticAC_AVG.name(), results_dir=None)
-    logger.log_experiment_info(StochasticAC_AVG, mdp, n_epochs=n_epochs, n_episodes=n_episodes)
+    logger.log_experiment_info(StochasticAC_AVG, env, n_epochs=n_epochs, n_episodes=n_episodes)
 
     # Agent
     n_tilings = 11
@@ -125,24 +125,24 @@ def experiment(n_epochs, n_episodes, render=True, seed=None):
     alpha_theta = Parameter(.001 / n_tilings)
     alpha_v = Parameter(.1 / n_tilings)
     tilings = Tiles.generate(n_tilings-1, [10, 10],
-                             mdp.info.observation_space.low,
-                             mdp.info.observation_space.high + 1e-3)
+                             env.info.observation_space.low,
+                             env.info.observation_space.high + 1e-3)
 
     phi = Features(tilings)
 
     tilings_v = tilings + Tiles.generate(1, [1, 1],
-                                         mdp.info.observation_space.low,
-                                         mdp.info.observation_space.high + 1e-3)
+                                         env.info.observation_space.low,
+                                         env.info.observation_space.high + 1e-3)
     psi = Features(tilings_v)
 
-    input_shape = mdp.info.observation_space.shape
+    input_shape = env.info.observation_space.shape
 
     mu = LinearApproximator(input_shape=input_shape,
-                            output_shape=mdp.info.action_space.shape,
+                            output_shape=env.info.action_space.shape,
                             phi=phi)
 
     std = LinearApproximator(input_shape=input_shape,
-                             output_shape=mdp.info.action_space.shape,
+                             output_shape=env.info.action_space.shape,
                              phi=phi)
 
     std_0 = np.sqrt(1.)
@@ -150,7 +150,7 @@ def experiment(n_epochs, n_episodes, render=True, seed=None):
 
     policy = StateLogStdGaussianPolicy(mu, std)
 
-    agent = StochasticAC_AVG(mdp.info, policy,
+    agent = StochasticAC_AVG(env.info, policy,
                              alpha_theta, alpha_v, alpha_r,
                              lambda_par=.5,
                              value_function_features=psi)
@@ -158,10 +158,10 @@ def experiment(n_epochs, n_episodes, render=True, seed=None):
     # Train
     dataset_callback = CollectDataset()
     display_callback = Display(agent._V, mu, std,
-                               mdp.info.observation_space.low,
-                               mdp.info.observation_space.high,
+                               env.info.observation_space.low,
+                               env.info.observation_space.high,
                                psi)
-    core = Core(agent, mdp, logger=logger, callbacks_fit=[dataset_callback],
+    core = Core(agent, env, logger=logger, callbacks_fit=[dataset_callback],
                 callback_step=display_callback.pump)
 
     for i in trange(n_epochs, leave=False):

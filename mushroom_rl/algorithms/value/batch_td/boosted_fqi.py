@@ -11,7 +11,7 @@ class BoostedFQI(FQI):
     Tosatto S. et al. 2017.
 
     """
-    def __init__(self, mdp_info, policy, approximator, n_iterations, approximator_params=None, fit_params=None,
+    def __init__(self, env_info, policy, approximator, n_iterations, approximator_params=None, fit_params=None,
                  quiet=False, history_length=1):
         self._prediction = 0.
         self._next_q = 0.
@@ -28,7 +28,7 @@ class BoostedFQI(FQI):
             _target='pickle'
         )
 
-        super().__init__(mdp_info, policy, approximator, n_iterations, approximator_params, fit_params, quiet,
+        super().__init__(env_info, policy, approximator, n_iterations, approximator_params, fit_params, quiet,
                          history_length)
 
     def fit(self, dataset):
@@ -45,7 +45,7 @@ class BoostedFQI(FQI):
                     self._next_q *= 1 - absorbing.reshape(-1, 1)
 
                 max_q = np.max(self._next_q, axis=1)
-                self._target = reward + self.mdp_info.gamma * max_q
+                self._target = reward + self.env_info.gamma * max_q
 
             self._target -= self._prediction
             self._prediction += self._target

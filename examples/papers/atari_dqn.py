@@ -149,7 +149,7 @@ def build_beta(settings):
                            n=settings['max_steps'] // settings['train_frequency'])
 
 
-def build_approximator_params(alg, args, mdp):
+def build_approximator_params(alg, args, env):
     """
     Build the approximator parameters. The variants replacing the output layer of the network build on
     the feature extractor alone, the noisy ones on a feature extractor with a noisy fully connected layer,
@@ -173,9 +173,9 @@ def build_approximator_params(alg, args, mdp):
 
     approximator_params = dict(
         network=network,
-        input_shape=(args.history_length,) + mdp.info.observation_space.shape,
-        output_shape=(mdp.info.action_space.n,),
-        n_actions=mdp.info.action_space.n,
+        input_shape=(args.history_length,) + env.info.observation_space.shape,
+        output_shape=(env.info.action_space.n,),
+        n_actions=env.info.action_space.n,
         n_features=512,
         optimizer=TorchUtils.get_optimizer(args.optimizer, args.learning_rate, eps=args.epsilon,
                                            decay=args.decay),
@@ -234,15 +234,15 @@ def build_variant_params(alg, args):
     return dict()
 
 
-def build_agent(alg, args, settings, mdp, pi):
+def build_agent(alg, args, settings, env, pi):
     """
     Build the agent of the selected DQN variant.
 
     """
-    approximator_params = build_approximator_params(alg, args, mdp)
+    approximator_params = build_approximator_params(alg, args, env)
     params = build_algorithm_params(args, settings) | build_variant_params(alg, args)
 
-    return alg(mdp.info, pi, approximator_params=approximator_params, **params)
+    return alg(env.info, pi, approximator_params=approximator_params, **params)
 
 
 def evaluate(core, logger, epoch, test_samples, args):
@@ -262,20 +262,20 @@ def experiment(args, seed=None):
 
     settings = get_settings(args)
 
-    # MDP
-    mdp = Atari(args.name, headless=False)
-    mdp.seed(seed)
+    # Environment
+    env = Atari(args.name, headless=False)
+    env.seed(seed)
 
     if args.load_path:
         logger = Logger(DQN.name(), results_dir=None)
-        logger.log_experiment_info(DQN, mdp, load_path=args.load_path)
+        logger.log_experiment_info(DQN, env, load_path=args.load_path)
 
         # Agent
         agent = DQN.load(args.load_path)
         agent.policy.set_epsilon(Parameter(value=args.test_exploration_rate))
 
         # Algorithm
-        core = Core(agent, mdp, logger=logger)
+        core = Core(agent, env, logger=logger)
 
         # Evaluate model
         evaluate(core, logger, 0, args.test_samples, args)
@@ -295,17 +295,17 @@ def experiment(args, seed=None):
     pi = EpsGreedy(epsilon=Parameter(value=1), backend='torch')
 
     # Agent
-    agent = build_agent(alg, args, settings, mdp, pi)
+    agent = build_agent(alg, args, settings, env, pi)
 
     logger = Logger('atari_' + args.algorithm + '_' + args.name.replace('/', '-'),
                     results_dir=get_log_dir(__file__), use_timestamp=True)
-    logger.log_experiment_info(alg, mdp, game=args.name, batch_size=args.batch_size,
+    logger.log_experiment_info(alg, env, game=args.name, batch_size=args.batch_size,
                                history_length=args.history_length, optimizer=args.optimizer,
                                learning_rate=args.learning_rate, prioritized=args.prioritized,
                                **settings)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # Fill replay memory with random dataset
     core.learn(n_steps=settings['initial_replay_size'],

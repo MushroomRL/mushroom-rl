@@ -73,8 +73,8 @@ def test_logger(tmpdir):
 
 
 def test_log_agent(tmpdir):
-    mdp = SimpleChain(n_states=3, goal_states=[2], prob=1., goal_reward=1, gamma=.9)
-    agent = QLearning(mdp.info, EpsGreedy(Parameter(0.)), Parameter(.1))
+    env = SimpleChain(n_states=3, goal_states=[2], prob=1., goal_reward=1, gamma=.9)
+    agent = QLearning(env.info, EpsGreedy(Parameter(0.)), Parameter(.1))
     logger = Logger('', results_dir=tmpdir, log_console=True)
 
     logger.log_agent(agent)
@@ -583,9 +583,9 @@ def test_log_hyperparameters(tmpdir):
 
 def test_log_experiment_info(tmpdir):
     logger = Logger('test_info', results_dir=tmpdir)
-    mdp = SimpleChain(n_states=5, goal_states=[2])
+    env = SimpleChain(n_states=5, goal_states=[2])
 
-    logger.log_experiment_info(QLearning, mdp, gamma=0.9, n_steps=100)
+    logger.log_experiment_info(QLearning, env, gamma=0.9, n_steps=100)
 
     with open(tmpdir / 'test_info' / 'params.json') as params_file:
         params = json.load(params_file)
@@ -593,21 +593,21 @@ def test_log_experiment_info(tmpdir):
     assert params == dict(gamma=0.9, n_steps=100)
 
     logger = Logger('test_log_experiment_info_instance', results_dir=tmpdir)
-    mdp = SimpleChain(n_states=5, goal_states=[2])
-    agent = QLearning(mdp.info, EpsGreedy(epsilon=Parameter(value=.1)), Parameter(value=.1))
+    env = SimpleChain(n_states=5, goal_states=[2])
+    agent = QLearning(env.info, EpsGreedy(epsilon=Parameter(value=.1)), Parameter(value=.1))
 
-    logger.log_experiment_info(agent, mdp)
+    logger.log_experiment_info(agent, env)
 
     with open(tmpdir / 'test_log_experiment_info_instance' / 'params.json') as params_file:
         params = json.load(params_file)
 
     assert params == dict()
 
-    logger = Logger('test_log_experiment_info_no_mdp', results_dir=tmpdir)
+    logger = Logger('test_log_experiment_info_no_env', results_dir=tmpdir)
 
     logger.log_experiment_info(QLearning, n_epochs=3)
 
-    with open(tmpdir / 'test_log_experiment_info_no_mdp' / 'params.json') as params_file:
+    with open(tmpdir / 'test_log_experiment_info_no_env' / 'params.json') as params_file:
         params = json.load(params_file)
 
     assert params == dict(n_epochs=3)

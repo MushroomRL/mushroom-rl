@@ -80,7 +80,7 @@ Solving Mountain Car with SARSA(λ)
 The following example trains a SARSA(λ) agent on the Mountain Car environment using tile-coded features and a
 ``LinearApproximator``.
 
-First, the MDP, the policy and the features are set up:
+First, the environment, the policy and the features are set up:
 
 .. literalinclude:: code/q_approximator.py
    :lines: 1-24
@@ -94,9 +94,9 @@ To use a ``QApproximatorAction`` instead — one independent model per action �
 
 .. code-block:: python
 
-   approximator_params = dict(input_shape=mdp.info.observation_space.shape,
+   approximator_params = dict(input_shape=env.info.observation_space.shape,
                               output_shape=(),
-                              n_actions=mdp.info.action_space.n,
+                              n_actions=env.info.action_space.n,
                               phi=features)
 
 The rest creates the training loop and runs training and evaluation:

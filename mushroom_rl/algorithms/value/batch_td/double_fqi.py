@@ -11,11 +11,11 @@ class DoubleFQI(FQI):
     D'Eramo C. et al. 2017.
 
     """
-    def __init__(self, mdp_info, policy, approximator, n_iterations, approximator_params=None, fit_params=None,
+    def __init__(self, env_info, policy, approximator, n_iterations, approximator_params=None, fit_params=None,
                  quiet=False, history_length=1):
         approximator_params['n_models'] = 2
 
-        super().__init__(mdp_info, policy, approximator, n_iterations,
+        super().__init__(env_info, policy, approximator, n_iterations,
                          approximator_params, fit_params, quiet, history_length)
 
     def fit(self, dataset):
@@ -39,7 +39,7 @@ class DoubleFQI(FQI):
                                                       idx=1 - i)
                     if np.any(absorbing[i]):
                         max_q *= 1 - absorbing[i]
-                    self._target[i] = reward[i] + self.mdp_info.gamma * max_q
+                    self._target[i] = reward[i] + self.env_info.gamma * max_q
 
             for i in range(2):
                 self.approximator.fit(state[i], action[i], self._target[i], idx=i,

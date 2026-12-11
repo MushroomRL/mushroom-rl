@@ -30,19 +30,19 @@ def experiment(env_id, horizon, gamma, n_epochs, n_steps, n_steps_per_fit, n_ste
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
-    mdp = Gymnasium(env_id, horizon, gamma, headless=False)
-    mdp.seed(seed)
+    # Environment
+    env = Gymnasium(env_id, horizon, gamma, headless=False)
+    env.seed(seed)
 
     logger = Logger(A2C.name(), results_dir=None)
-    logger.log_experiment_info(A2C, mdp, n_epochs=n_epochs, n_steps=n_steps,
+    logger.log_experiment_info(A2C, env, n_epochs=n_epochs, n_steps=n_steps,
                                n_steps_per_fit=n_steps_per_fit, n_steps_test=n_steps_test,
                                **alg_params, **policy_params)
 
     # Policy
     policy = GaussianTorchPolicy(ActorNetwork,
-                                 mdp.info.observation_space.shape,
-                                 mdp.info.action_space.shape,
+                                 env.info.observation_space.shape,
+                                 env.info.action_space.shape,
                                  **policy_params)
 
     # Agent
@@ -54,13 +54,13 @@ def experiment(env_id, horizon, gamma, n_epochs, n_steps, n_steps_per_fit, n_ste
                          n_features=64,
                          activation='tanh',
                          batch_size=64,
-                         input_shape=mdp.info.observation_space.shape,
+                         input_shape=env.info.observation_space.shape,
                          output_shape=())
 
-    agent = A2C(mdp.info, policy, critic_params=critic_params, **alg_params)
+    agent = A2C(env.info, policy, critic_params=critic_params, **alg_params)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     dataset = core.evaluate(n_steps=n_steps_test, render=False)
 

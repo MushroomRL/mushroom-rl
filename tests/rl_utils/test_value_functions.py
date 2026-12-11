@@ -57,12 +57,12 @@ def test_compute_gae():
 
 
 def _value_functions_tester(test_fun, correct_fun, *args):
-    mdp = Segway()
-    V = TorchApproximator(input_shape=mdp.info.observation_space.shape, output_shape=(),
+    env = Segway()
+    V = TorchApproximator(input_shape=env.info.observation_space.shape, output_shape=(),
                           network=LinearNetwork, use_bias=True, loss=torch.nn.MSELoss(),
                           optimizer={'class': torch.optim.Adam, 'params': {'lr': 0.001}})
 
-    batch = _get_episodes(mdp, 10)
+    batch = _get_episodes(env, 10)
     state, _, reward, next_state, absorbing, last = batch
 
     correct_v, correct_adv = correct_fun(V, state, next_state, reward, absorbing, last, *args)
@@ -80,17 +80,17 @@ def _value_functions_tester(test_fun, correct_fun, *args):
     assert torch.allclose(adv, correct_adv)
 
 
-def _get_episodes(mdp, n_episodes=100):
+def _get_episodes(env, n_episodes=100):
     mu = np.array([6.31154476, 3.32346271, 0.49648221])
 
-    approximator = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape,
+    approximator = LinearApproximator(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape,
                                       weights=mu)
 
     policy = DeterministicPolicy(approximator)
 
-    agent = Agent(mdp.info, policy)
-    core = Core(agent, mdp)
+    agent = Agent(env.info, policy)
+    core = Core(agent, env)
     dataset = core.evaluate(n_episodes=n_episodes)
 
     return dataset.parse(to='torch')

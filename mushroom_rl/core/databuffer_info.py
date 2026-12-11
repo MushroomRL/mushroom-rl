@@ -19,7 +19,7 @@ class DataBufferInfo(MushroomObject):
             agent_backend (str): array backend of the agent (policy state) data;
             env_device (str, None): device of the environment data, only allowed with the torch backend;
             agent_device (str, None): device of the agent data, only allowed with the torch backend;
-            horizon (int): horizon of the MDP;
+            horizon (int): horizon of the environment;
             gamma (float): discount factor;
             state_shape (tuple): shape of a single state;
             state_dtype: data type of the states;

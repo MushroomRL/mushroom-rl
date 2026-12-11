@@ -6,7 +6,7 @@ import torch
 
 from helper.cases import devices
 
-from mushroom_rl.core import Agent, MushroomObject, MDPInfo, AgentInfo, DataBufferInfo
+from mushroom_rl.core import Agent, MushroomObject, EnvInfo, AgentInfo, DataBufferInfo
 from mushroom_rl.core.array_backend import NumpyBackend, TorchBackend
 from mushroom_rl.core.mushroom_backend_object import MushroomBackendObject
 from mushroom_rl.core.spaces import Box
@@ -22,8 +22,8 @@ def make_dataset_info(env_backend, agent_backend, env_device=None, agent_device=
                           action_shape=(1,), action_dtype=np.float64, policy_state_shape=None)
 
 
-def make_mdp_info(device=None):
-    return MDPInfo(Box(np.zeros(2), np.ones(2)), Box(-np.ones(1), np.ones(1)), .99, 10, backend='torch',
+def make_env_info(device=None):
+    return EnvInfo(Box(np.zeros(2), np.ones(2)), Box(-np.ones(1), np.ones(1)), .99, 10, backend='torch',
                    device=device)
 
 
@@ -34,7 +34,7 @@ def load(path, device):
 def test_device_resolution():
     numpy_stats = RunningStandardization((2,), backend='numpy')
     torch_stats = RunningStandardization((2,), backend='torch')
-    mdp_info = make_mdp_info()
+    env_info = make_env_info()
 
     assert numpy_stats.backend is NumpyBackend
     assert numpy_stats.backend_name == 'numpy'
@@ -42,8 +42,8 @@ def test_device_resolution():
     assert torch_stats.backend is TorchBackend
     assert torch_stats.backend_name == 'torch'
     assert torch_stats.device == 'cpu'
-    assert mdp_info.to('cpu') is mdp_info
-    assert mdp_info.device == 'cpu'
+    assert env_info.to('cpu') is env_info
+    assert env_info.device == 'cpu'
 
     box = Box(np.zeros(1), np.ones(1))
     with pytest.raises(ValueError):
@@ -51,7 +51,7 @@ def test_device_resolution():
     with pytest.raises(ValueError):
         AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy', device='cpu')
     with pytest.raises(ValueError):
-        MDPInfo(box, box, 0.9, 10, backend='numpy', device='cpu')
+        EnvInfo(box, box, 0.9, 10, backend='numpy', device='cpu')
     with pytest.raises(ValueError):
         make_dataset_info('numpy', 'numpy', env_device='cpu')
 
@@ -115,19 +115,19 @@ def test_load_secondary_devices(tmpdir, device):
 
 @pytest.mark.parametrize('device', devices())
 def test_agent_load_env_device(tmpdir, device):
-    mdp_info = make_mdp_info(device)
-    agent = Agent(mdp_info, EpsGreedy(.1, backend='torch'), backend='torch')
-    agent.add_core_preprocessor(StandardizationPreprocessor(mdp_info))
+    env_info = make_env_info(device)
+    agent = Agent(env_info, EpsGreedy(.1, backend='torch'), backend='torch')
+    agent.add_core_preprocessor(StandardizationPreprocessor(env_info))
     agent.save(tmpdir / 'agent.msh')
 
     loaded = Agent.load(tmpdir / 'agent.msh')
     loaded_on_env = Agent.load(tmpdir / 'agent.msh', env_device=device)
 
-    assert loaded.mdp_info.device == 'cpu'
+    assert loaded.env_info.device == 'cpu'
     assert loaded.core_preprocessors[0].device == 'cpu'
     assert loaded.core_preprocessors[0]._obs_runstand.mean.device.type == 'cpu'
     assert loaded_on_env.info.device == 'cpu'
-    assert loaded_on_env.mdp_info.device == device
+    assert loaded_on_env.env_info.device == device
     assert loaded_on_env.core_preprocessors[0].device == device
     assert loaded_on_env.core_preprocessors[0]._obs_runstand.mean.device.type == device
 

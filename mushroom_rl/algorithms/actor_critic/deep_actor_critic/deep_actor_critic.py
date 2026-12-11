@@ -10,7 +10,7 @@ class DeepAC(Agent):
     """
     _asymmetric_options = None
 
-    def __init__(self, mdp_info, policy, actor_optimizer=None, parameters=None, backend='torch', history_length=1,
+    def __init__(self, env_info, policy, actor_optimizer=None, parameters=None, backend='torch', history_length=1,
                  action_history_length=0, device=None):
         """
         Constructor.
@@ -47,7 +47,7 @@ class DeepAC(Agent):
         history_params = dict(history_length=history_length, action_history_length=action_history_length)
         history_params.update(asymmetric_options)
 
-        super().__init__(mdp_info, policy, backend=backend, device=device, **history_params)
+        super().__init__(env_info, policy, backend=backend, device=device, **history_params)
 
         self._check_device(policy, 'policy')
 
@@ -128,7 +128,7 @@ class DeepAC(Agent):
 
     def _build_history_manager(self, history_length=None, action_history_length=None, **asymmetric_params):
         if asymmetric_params:
-            return AsymmetricHistoryManager.default_streams(self.mdp_info, self._info, history_length,
+            return AsymmetricHistoryManager.default_streams(self.env_info, self._info, history_length,
                                                             action_history_length, **asymmetric_params)
         else:
             return super()._build_history_manager(history_length=history_length,
@@ -144,7 +144,7 @@ class OnPolicyDeepAC(DeepAC):
     Base class for on policy deep actor-critic algorithms, such as PPO and TRPO.
 
     """
-    def __init__(self, mdp_info, policy, **kwargs):
+    def __init__(self, env_info, policy, **kwargs):
         """
         Constructor.
 
@@ -154,7 +154,7 @@ class OnPolicyDeepAC(DeepAC):
         """
         self._iter = 1
 
-        super().__init__(mdp_info, policy, **kwargs)
+        super().__init__(env_info, policy, **kwargs)
 
         self._add_save_attr(_iter='primitive')
 
@@ -212,7 +212,7 @@ class OffPolicyDeepAC(DeepAC):
     Base class for off policy deep actor-critic algorithms, such as DDPG, TD3 and SAC.
 
     """
-    def __init__(self, mdp_info, policy, actor_optimizer, parameters, **kwargs):
+    def __init__(self, env_info, policy, actor_optimizer, parameters, **kwargs):
         """
         Constructor.
 
@@ -222,7 +222,7 @@ class OffPolicyDeepAC(DeepAC):
             **kwargs: parameters forwarded to the ``DeepAC`` constructor.
 
         """
-        super().__init__(mdp_info, policy, actor_optimizer, parameters, **kwargs)
+        super().__init__(env_info, policy, actor_optimizer, parameters, **kwargs)
 
     def fit(self, dataset):
         """
@@ -241,7 +241,7 @@ class OffPolicyDeepAC(DeepAC):
 
     def _post_load(self, device):
         super()._post_load(device)
-        self._replay_memory.bind(self.mdp_info, self.info, self._history_manager)
+        self._replay_memory.bind(self.env_info, self.info, self._history_manager)
 
     @staticmethod
     def _init_target(online, target):

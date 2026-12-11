@@ -14,11 +14,11 @@ from mushroom_rl.rl_utils.parameters import Parameter
 def experiment(n_steps, seed=None):
     np.random.seed(seed)
 
-    # MDP
-    mdp = SimpleChain(n_states=5, goal_states=[2], prob=.8, goal_reward=1, gamma=.9)
+    # Environment
+    env = SimpleChain(n_states=5, goal_states=[2], prob=.8, goal_reward=1, gamma=.9)
 
     logger = Logger(QLearning.name(), results_dir=None)
-    logger.log_experiment_info(QLearning, mdp, n_steps=n_steps)
+    logger.log_experiment_info(QLearning, env, n_steps=n_steps)
 
     # Policy
     epsilon = Parameter(value=.15)
@@ -26,10 +26,10 @@ def experiment(n_steps, seed=None):
 
     # Agent
     learning_rate = Parameter(value=.2)
-    agent = QLearning(mdp.info, pi, learning_rate=learning_rate)
+    agent = QLearning(env.info, pi, learning_rate=learning_rate)
 
     # Core
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # Visualize initial policy
     core.evaluate(n_steps=100, render=True)

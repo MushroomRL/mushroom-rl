@@ -108,7 +108,7 @@ def get_edge_case_demos():
     }
 
 
-def log_layout(mdp, logger):
+def log_layout(env, logger):
     """
     Log the block the states were laid out on and the window the viewer opened for them, or the fact that
     the environment was too large to be drawn at all.
@@ -118,43 +118,43 @@ def log_layout(mdp, logger):
     part of the public interface.
 
     """
-    viewer = mdp._viewer
+    viewer = env._viewer
 
     if viewer is None:
         logger.info('layout: too large to be drawn, no viewer')
     else:
-        logger.info(f'layout: {mdp._n_rows} rows x {mdp._n_columns} columns')
+        logger.info(f'layout: {env._n_rows} rows x {env._n_columns} columns')
         logger.info(f'window: {viewer.size[0]} x {viewer.size[1]} px, cells {viewer._scale:.1f} px')
 
 
-def run_demo(name, mdp, n_steps, dt, logger):
+def run_demo(name, env, n_steps, dt, logger):
     """
     Drive one environment with a random policy, rendering every step and resetting at the end of an episode.
 
     """
-    mdp.info.dt = dt
+    env.info.dt = dt
 
     logger.weak_line()
-    logger.info(f'{name}: {mdp.info.observation_space.n} states, {mdp.info.action_space.n} actions, '
-                f'horizon {mdp.info.horizon}')
-    log_layout(mdp, logger)
+    logger.info(f'{name}: {env.info.observation_space.n} states, {env.info.action_space.n} actions, '
+                f'horizon {env.info.horizon}')
+    log_layout(env, logger)
 
-    mdp.reset()
-    mdp.render()
+    env.reset()
+    env.render()
 
     episodes = 0
     for _ in range(n_steps):
-        _, _, absorbing, _ = mdp.step([np.random.randint(mdp.info.action_space.n)])
-        mdp.render()
+        _, _, absorbing, _ = env.step([np.random.randint(env.info.action_space.n)])
+        env.render()
 
         if absorbing:
             episodes += 1
-            mdp.reset()
-            mdp.render()
+            env.reset()
+            env.render()
 
     logger.info(f'ran {n_steps} steps, {episodes} episodes finished')
 
-    mdp.stop()
+    env.stop()
 
 
 def get_selected_demos(names, run_all):

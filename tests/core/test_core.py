@@ -5,7 +5,7 @@ from pathlib import Path
 
 from helper.dummies import DummyAgent, FrameRecorder, ZeroPolicy
 
-from mushroom_rl.core import Core, Environment, Logger, MDPInfo, VectorizedEnvironment
+from mushroom_rl.core import Core, Environment, Logger, EnvInfo, VectorizedEnvironment
 from mushroom_rl.core.spaces import Box, Discrete
 from mushroom_rl.environments import Atari
 
@@ -32,26 +32,26 @@ class DiscreteGreedyPolicy(Policy):
 def test_greedy():
     from mushroom_rl.environments import GridWorld
 
-    mdp = GridWorld.from_size(height=3, width=3, goal=(2, 2), start=(0, 0))
-    core = Core(DummyAgent(mdp.info, DiscreteGreedyPolicy('numpy')), mdp)
+    env = GridWorld.from_size(height=3, width=3, goal=(2, 2), start=(0, 0))
+    core = Core(DummyAgent(env.info, DiscreteGreedyPolicy('numpy')), env)
 
     assert np.all(np.array(core.evaluate(n_steps=10, quiet=True, greedy=True).action) == 1)
 
     np.random.seed(0)
     assert not np.all(np.array(core.evaluate(n_steps=10, quiet=True).action) == 1)
 
-    agent = DummyAgent(mdp.info, RandomDiscretePolicy(mdp.info.action_space.n))
+    agent = DummyAgent(env.info, RandomDiscretePolicy(env.info.action_space.n))
     with pytest.raises(NotImplementedError):
-        Core(agent, mdp).evaluate(n_steps=5, quiet=True, greedy=True)
+        Core(agent, env).evaluate(n_steps=5, quiet=True, greedy=True)
 
 
 def test_atari_info():
     pytest.importorskip('ale_py')
-    mdp = Atari(name='ALE/Breakout-v5', repeat_action_probability=0.0)
-    core = Core(DummyAgent(mdp.info, RandomDiscretePolicy(mdp.info.action_space.n)), mdp)
+    env = Atari(name='ALE/Breakout-v5', repeat_action_probability=0.0)
+    core = Core(DummyAgent(env.info, RandomDiscretePolicy(env.info.action_space.n)), env)
 
     np.random.seed(2)
-    mdp.seed(2)
+    env.seed(2)
     core.learn(n_steps=100, n_steps_per_fit=1)
     dataset = core.evaluate(n_steps=20)
 
@@ -64,11 +64,11 @@ class RenderingEnv(Environment):
     def __init__(self, horizon):
         observation_space = Box(0, 1, shape=(1,))
         action_space = Discrete(2)
-        mdp_info = MDPInfo(observation_space, action_space, 0.99, horizon, dt=0.02, backend='numpy')
+        env_info = EnvInfo(observation_space, action_space, 0.99, horizon, dt=0.02, backend='numpy')
 
         self.render_flags = list()
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         return np.zeros(1), {}
@@ -83,35 +83,35 @@ class RenderingEnv(Environment):
 
 
 def test_record():
-    mdp = RenderingEnv(horizon=5)
+    env = RenderingEnv(horizon=5)
     logger = Logger('test_core_record_evaluate', results_dir=None, recorder_class=FrameRecorder)
-    core = Core(DummyAgent(mdp.info, RandomDiscretePolicy(mdp.info.action_space.n)), mdp, logger=logger)
+    core = Core(DummyAgent(env.info, RandomDiscretePolicy(env.info.action_space.n)), env, logger=logger)
 
     assert core.agent.logger is logger
 
     core.evaluate(n_episodes=1, render=True, record=True, quiet=True)
 
-    assert mdp.render_flags == [True] * 5
+    assert env.render_flags == [True] * 5
     assert len(logger.video_recorder.frames) == 5
     assert np.all(logger.video_recorder.frames[0] == 1)
     assert np.all(logger.video_recorder.frames[4] == 5)
     assert logger.video_recorder.fps == 50
     assert logger.video_recorder.n_stops == 1
 
-    mdp = RenderingEnv(horizon=4)
+    env = RenderingEnv(horizon=4)
     logger = Logger('test_core_record_learn', results_dir=None, recorder_class=FrameRecorder)
-    agent = DummyAgent(mdp.info, RandomDiscretePolicy(mdp.info.action_space.n))
-    Core(agent, mdp, logger=logger).learn(n_steps=4, n_steps_per_fit=4, render=True, record=True, quiet=True)
+    agent = DummyAgent(env.info, RandomDiscretePolicy(env.info.action_space.n))
+    Core(agent, env, logger=logger).learn(n_steps=4, n_steps_per_fit=4, render=True, record=True, quiet=True)
 
     assert len(logger.video_recorder.frames) == 4
     assert logger.video_recorder.n_stops == 1
 
 
 def test_record_errors():
-    mdp = RenderingEnv(horizon=5)
-    core = Core(DummyAgent(mdp.info, RandomDiscretePolicy(mdp.info.action_space.n)), mdp)
+    env = RenderingEnv(horizon=5)
+    core = Core(DummyAgent(env.info, RandomDiscretePolicy(env.info.action_space.n)), env)
     logger = Logger('test_core_record_without_render', results_dir=None, recorder_class=FrameRecorder)
-    core_with_logger = Core(DummyAgent(mdp.info, RandomDiscretePolicy(mdp.info.action_space.n)), mdp, logger=logger)
+    core_with_logger = Core(DummyAgent(env.info, RandomDiscretePolicy(env.info.action_space.n)), env, logger=logger)
 
     assert core.agent.logger is None
 
@@ -126,11 +126,11 @@ class RenderingVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs, horizon):
         observation_space = Box(0, 1, shape=(1,))
         action_space = Box(0, 1, shape=(1,))
-        mdp_info = MDPInfo(observation_space, action_space, 0.99, horizon, dt=0.02, backend='numpy', n_envs=n_envs)
+        env_info = EnvInfo(observation_space, action_space, 0.99, horizon, dt=0.02, backend='numpy', n_envs=n_envs)
 
         self._steps = np.zeros(n_envs, dtype=int)
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         self._steps[env_mask] = 0
@@ -152,9 +152,9 @@ class RenderingVecEnv(VectorizedEnvironment):
 
 
 def test_vectorized_record(tmpdir):
-    mdp = RenderingVecEnv(n_envs=3, horizon=3)
+    env = RenderingVecEnv(n_envs=3, horizon=3)
     logger = Logger('test_vectorized_core_record', results_dir=tmpdir, fps=30)
-    core = Core(DummyAgent(mdp.info, ZeroPolicy()), mdp, logger=logger)
+    core = Core(DummyAgent(env.info, ZeroPolicy()), env, logger=logger)
 
     core.evaluate(n_episodes=3, render=True, record=True, quiet=True)
 
@@ -174,9 +174,9 @@ def test_vectorized_record(tmpdir):
 
 
 def test_vectorized_record_mask():
-    mdp = RenderingVecEnv(n_envs=3, horizon=3)
+    env = RenderingVecEnv(n_envs=3, horizon=3)
     logger = Logger('test_vectorized_core_record_single', results_dir=None, recorder_class=FrameRecorder)
-    core = Core(DummyAgent(mdp.info, ZeroPolicy()), mdp, logger=logger)
+    core = Core(DummyAgent(env.info, ZeroPolicy()), env, logger=logger)
 
     core.evaluate(n_episodes=1, render=True, record=True, quiet=True)
 
@@ -185,9 +185,9 @@ def test_vectorized_record_mask():
     assert all(np.all(mask == np.array([True, False, False])) for mask in logger.video_recorder.masks)
     assert logger.video_recorder.n_stops == 1
 
-    mdp = RenderingVecEnv(n_envs=3, horizon=3)
+    env = RenderingVecEnv(n_envs=3, horizon=3)
     logger = Logger('test_vectorized_core_record_multi', results_dir=None, recorder_class=FrameRecorder)
-    core = Core(DummyAgent(mdp.info, ZeroPolicy()), mdp, logger=logger)
+    core = Core(DummyAgent(env.info, ZeroPolicy()), env, logger=logger)
 
     core.evaluate(n_episodes=2, render=True, record=True, quiet=True)
 
@@ -208,30 +208,30 @@ def test_env_state_copy():
     p[1, 0, 1] = 1.
     p[1, 1, 0] = 1.
 
-    mdps = [LQR.generate(dimensions=2, max_pos=10., max_action=5., episodic=True), CartPole(),
+    envs = [LQR.generate(dimensions=2, max_pos=10., max_action=5., episodic=True), CartPole(),
             InvertedPendulum(), ShipSteering(), PuddleWorld(), Segway(), CarOnHill(),
             FiniteMDP(p, np.zeros((2, 2, 2)))]
 
-    for mdp in mdps:
-        state, _ = mdp.reset()
-        internal = np.array(mdp._state, dtype=float, copy=True)
+    for env in envs:
+        state, _ = env.reset()
+        internal = np.array(env._state, dtype=float, copy=True)
         np.asarray(state)[...] = np.asarray(state) + 100.
-        assert np.allclose(np.array(mdp._state, dtype=float), internal)
+        assert np.allclose(np.array(env._state, dtype=float), internal)
 
-        mdp.reset()
-        next_state, _, _, _ = mdp.step(np.array([0]))
-        internal = np.array(mdp._state, dtype=float, copy=True)
+        env.reset()
+        next_state, _, _, _ = env.step(np.array([0]))
+        internal = np.array(env._state, dtype=float, copy=True)
         np.asarray(next_state)[...] = np.asarray(next_state) + 100.
-        assert np.allclose(np.array(mdp._state, dtype=float), internal)
+        assert np.allclose(np.array(env._state, dtype=float), internal)
 
 
 class InfoEnv(Environment):
     def __init__(self):
-        mdp_info = MDPInfo(Box(np.full((2,), -10.), np.full((2,), 10.), (2,)), Discrete(2), gamma=.99, horizon=10,
+        env_info = EnvInfo(Box(np.full((2,), -10.), np.full((2,), 10.), (2,)), Discrete(2), gamma=.99, horizon=10,
                            backend='numpy')
         self._t = 0
         self._episode = 0
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         self._t = 0
@@ -245,12 +245,12 @@ class InfoEnv(Environment):
 
 class InfoVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs=2, partial=False):
-        mdp_info = MDPInfo(Box(np.full((2,), -10.), np.full((2,), 10.), (2,)), Discrete(2), gamma=.99, horizon=10,
+        env_info = EnvInfo(Box(np.full((2,), -10.), np.full((2,), 10.), (2,)), Discrete(2), gamma=.99, horizon=10,
                            backend='numpy', n_envs=n_envs)
         self._t = np.zeros(n_envs)
         self._episode = np.zeros(n_envs)
         self._partial = partial
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[env_mask] = 0.

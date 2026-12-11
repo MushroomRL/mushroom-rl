@@ -118,7 +118,7 @@ step equal to the distance to the objective. When the agent reaches the goal the
 room by using one of the 4 discrete actions, North, South, West, East.
 
 First of all, we import all the required classes: NumPy for working with the array, the Environment interface and
-the MDPInfo structure, which contains the basic information about the Environment.
+the EnvInfo structure, which contains the basic information about the Environment.
 
 Given that we are implementing a simple visualization function, we import also the viewer class, which is a Pygame
 wrapper, that can be used to render easily RL environments.
@@ -135,7 +135,7 @@ previous section of this tutorial, and create the constructor:
 .. literalinclude:: code/room_env.py
    :lines: 9-35
 
-It's important to notice that the superclass constructor needs the information stored in the ``MDPInfo`` structure.
+It's important to notice that the superclass constructor needs the information stored in the ``EnvInfo`` structure.
 This structure contains the action and observation space, the discount factor ``gamma``, and the horizon.
 The horizon is used to cut the trajectories when they are too long. When the horizon is reached the episode is
 terminated, however, the state might not be absorbing. The absorbing state flag is explicitly set in the environment step

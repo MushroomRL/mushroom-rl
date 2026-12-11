@@ -13,17 +13,17 @@ from mushroom_rl.environments import Segway
 from mushroom_rl.utils.episodes import batch_to_grid, grid_to_batch, split_episodes
 
 
-def get_episodes(mdp, n_episodes=100, to='numpy'):
+def get_episodes(env, n_episodes=100, to='numpy'):
     mu = np.array([6.31154476, 3.32346271, 0.49648221])
 
-    approximator = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape,
+    approximator = LinearApproximator(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape,
                                       weights=mu)
 
     policy = DeterministicPolicy(approximator)
 
-    agent = Agent(mdp.info, policy)
-    core = Core(agent, mdp)
+    agent = Agent(env.info, policy)
+    core = Core(agent, env)
     dataset = core.evaluate(n_episodes=n_episodes)
 
     return tuple(dataset.parse(to=to))

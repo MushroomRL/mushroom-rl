@@ -30,21 +30,21 @@ def experiment(n_epochs, n_steps, n_steps_per_fit, n_steps_test, render=True, us
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
+    # Environment
     horizon = 1000
     gamma = 0.99
-    mdp = Gymnasium('Acrobot-v1', horizon, gamma, headless=False)
-    mdp.seed(seed)
+    env = Gymnasium('Acrobot-v1', horizon, gamma, headless=False)
+    env.seed(seed)
 
     logger = Logger(A2C.name(), results_dir=None)
-    logger.log_experiment_info(A2C, mdp, n_epochs=n_epochs, n_steps=n_steps,
+    logger.log_experiment_info(A2C, env, n_epochs=n_epochs, n_steps=n_steps,
                                n_steps_per_fit=n_steps_per_fit, n_steps_test=n_steps_test)
 
     # Policy
     beta = Parameter(1e0)
     pi = BoltzmannTorchPolicy(ActorNetwork,
-                              mdp.info.observation_space.shape,
-                              (mdp.info.action_space.n,),
+                              env.info.observation_space.shape,
+                              (env.info.action_space.n,),
                               beta=beta,
                               n_features=32)
 
@@ -56,17 +56,17 @@ def experiment(n_epochs, n_steps, n_steps_per_fit, n_steps_test, render=True, us
                          loss=F.mse_loss,
                          n_features=32,
                          batch_size=64,
-                         input_shape=mdp.info.observation_space.shape,
+                         input_shape=env.info.observation_space.shape,
                          output_shape=())
 
-    agent = A2C(mdp.info, pi,
+    agent = A2C(env.info, pi,
                 actor_optimizer={'class': optim.RMSprop,
                                  'params': {'lr': 1e-3, 'eps': 3e-3}},
                 critic_params=critic_params,
                 ent_coeff=0.01)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     core.learn(n_steps=n_steps, n_steps_per_fit=n_steps_per_fit)
 

@@ -16,7 +16,7 @@ class PPO_BPTT(OnPolicyDeepAC):
     Schulman J. et al. 2017.
 
     """
-    def __init__(self, mdp_info, policy, actor_optimizer, critic_params, n_epochs_policy, batch_size, eps_ppo, lam,
+    def __init__(self, env_info, policy, actor_optimizer, critic_params, n_epochs_policy, batch_size, eps_ppo, lam,
                  dim_env_state, ent_coeff=0.0, critic_fit_params=None, truncation_length=5, history_length=1,
                  action_history_length=0, device=None):
         """
@@ -62,7 +62,7 @@ class PPO_BPTT(OnPolicyDeepAC):
         self._truncation_length = truncation_length
         self._dim_env_state = dim_env_state
 
-        super().__init__(mdp_info, policy, actor_optimizer=actor_optimizer, parameters=policy.parameters(),
+        super().__init__(env_info, policy, actor_optimizer=actor_optimizer, parameters=policy.parameters(),
                          backend='torch', device=device, history_length=history_length,
                          action_history_length=action_history_length)
 
@@ -85,7 +85,7 @@ class PPO_BPTT(OnPolicyDeepAC):
         batch, state_old = self._parse_dataset(dataset, get_policy_state=True)
         sequences, state_old_seq = self._transform_to_sequences(batch, state_old)
 
-        v_target, adv = self.compute_gae(self._V, sequences, self.mdp_info.gamma, self._lambda())
+        v_target, adv = self.compute_gae(self._V, sequences, self.env_info.gamma, self._lambda())
         adv = (adv - torch.mean(adv)) / (torch.std(adv) + 1e-8)
 
         with torch.no_grad():

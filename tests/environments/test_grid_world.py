@@ -31,10 +31,10 @@ def test_from_file(tmp_path):
                     '...\n'
                     '..G')
 
-    mdp = GridWorld.from_file(str(path))
+    env = GridWorld.from_file(str(path))
 
-    assert mdp.grid_map.shape == (1, 3, 3)
-    assert mdp.info.observation_space.n == 9
+    assert env.grid_map.shape == (1, 3, 3)
+    assert env.info.observation_space.n == 9
 
     path = tmp_path / 'ragged.txt'
     path.write_text('S..\n'
@@ -59,39 +59,39 @@ def test_from_file(tmp_path):
                     '\n'
                     '\n')
 
-    mdp = GridWorld.from_file(str(path))
+    env = GridWorld.from_file(str(path))
 
-    assert mdp.grid_map.shape == (1, 3, 3)
+    assert env.grid_map.shape == (1, 3, 3)
 
 
 def test_structure():
-    mdp = GridWorld.from_file('tests/environments/data/grid.txt', prob=.9)
+    env = GridWorld.from_file('tests/environments/data/grid.txt', prob=.9)
 
-    assert mdp.info.observation_space.n == 11
-    assert mdp.grid_map.shape == (1, 6, 5)
+    assert env.info.observation_space.n == 11
+    assert env.grid_map.shape == (1, 6, 5)
 
-    hole = np.argwhere((mdp.cell_list == [0, 1, 3]).all(axis=1)).item()
-    goal = np.argwhere((mdp.cell_list == [0, 4, 1]).all(axis=1)).item()
+    hole = np.argwhere((env.cell_list == [0, 1, 3]).all(axis=1)).item()
+    goal = np.argwhere((env.cell_list == [0, 4, 1]).all(axis=1)).item()
 
-    assert (mdp.p[hole, :, hole] == 1.).all()
-    assert (mdp.p[goal, :, goal] == 1.).all()
-    assert mdp.p[0, 0, 0] == 1.
+    assert (env.p[hole, :, hole] == 1.).all()
+    assert (env.p[goal, :, goal] == 1.).all()
+    assert env.p[0, 0, 0] == 1.
 
-    mdp = GridWorld.from_size(height=3, width=3, goal=(2, 2), start=(0, 0))
+    env = GridWorld.from_size(height=3, width=3, goal=(2, 2), start=(0, 0))
 
-    states = np.arange(mdp.info.observation_space.n)
-    absorbing = (mdp.p[states, :, states] == 1.).all(axis=1)
+    states = np.arange(env.info.observation_space.n)
+    absorbing = (env.p[states, :, states] == 1.).all(axis=1)
 
-    assert (mdp.p.sum(axis=2) == 1.).all()
+    assert (env.p.sum(axis=2) == 1.).all()
     assert np.array_equal(np.argwhere(absorbing).ravel(), np.array([8]))
-    assert not np.any(mdp.r[8])
+    assert not np.any(env.r[8])
 
-    mdp.reset(np.array([5]))
-    _, reward, absorbing, _ = mdp.step(np.array([1]))
+    env.reset(np.array([5]))
+    _, reward, absorbing, _ = env.step(np.array([1]))
 
     assert absorbing and reward == 1.
 
-    next_state, reward, absorbing, _ = mdp.step(np.array([0]))
+    next_state, reward, absorbing, _ = env.step(np.array([0]))
 
     assert next_state.item() == 8 and absorbing and reward == 0.
 
@@ -99,34 +99,34 @@ def test_structure():
     p[0, 0, 0] = 0.9999999999999999
     p[1, 0, 1] = 1.
 
-    mdp = FiniteMDP(p, np.ones((2, 1, 2)), horizon=10)
+    env = FiniteMDP(p, np.ones((2, 1, 2)), horizon=10)
 
-    assert mdp.p[0, 0, 0] == 1.
-    assert not np.any(mdp.r[0])
+    assert env.p[0, 0, 0] == 1.
+    assert not np.any(env.r[0])
 
-    mdp = GridWorld.from_file('tests/environments/data/grid.txt', prob=.9)
+    env = GridWorld.from_file('tests/environments/data/grid.txt', prob=.9)
 
-    assert mdp._cell_of(0) == (1, 1)
-    assert mdp._cell_of(5) == (2, 3)
-    assert mdp._cell_of(10) == (4, 3)
+    assert env._cell_of(0) == (1, 1)
+    assert env._cell_of(5) == (2, 3)
+    assert env._cell_of(10) == (4, 3)
 
-    for state in range(mdp.info.observation_space.n):
-        assert mdp._cell_of(state) == tuple(mdp.cell_list[state, 1:])
+    for state in range(env.info.observation_space.n):
+        assert env._cell_of(state) == tuple(env.cell_list[state, 1:])
 
-    mdp = GridWorld.from_size(height=3, width=3, goal=(2, 2), start=(0, 0))
+    env = GridWorld.from_size(height=3, width=3, goal=(2, 2), start=(0, 0))
 
-    assert np.allclose(mdp._cell_center(0, 0), [.5, 2.5])
-    assert np.allclose(mdp._cell_center(2, 2), [2.5, .5])
+    assert np.allclose(env._cell_center(0, 0), [.5, 2.5])
+    assert np.allclose(env._cell_center(2, 2), [2.5, .5])
 
 
 def test_render():
     with pytest.warns(UserWarning):
-        mdp = FiniteMDP(np.full((2, 1, 2), .5), np.zeros((2, 1, 2)), viewer_shape=(100, 100))
+        env = FiniteMDP(np.full((2, 1, 2), .5), np.zeros((2, 1, 2)), viewer_shape=(100, 100))
 
-    mdp.reset()
+    env.reset()
 
-    assert mdp.render() is None
-    assert mdp.render(record=True) is None
+    assert env.render() is None
+    assert env.render(record=True) is None
 
     grid = GridWorld.from_size(50, 50, (49, 49))
 
@@ -198,10 +198,10 @@ def test_invalid(tmp_path):
 
 
 def test_dynamic_programming():
-    mdp = GridWorld.from_file('tests/environments/data/grid.txt', prob=.9)
+    env = GridWorld.from_file('tests/environments/data/grid.txt', prob=.9)
 
-    value_vi = value_iteration(mdp.p, mdp.r, mdp.info.gamma, 1e-10)
-    value_pi, policy_pi = policy_iteration(mdp.p, mdp.r, mdp.info.gamma)
+    value_vi = value_iteration(env.p, env.r, env.info.gamma, 1e-10)
+    value_pi, policy_pi = policy_iteration(env.p, env.r, env.info.gamma)
 
     value_test = np.load('tests/environments/data/test_dynamic_programming.npy')
 
@@ -212,26 +212,26 @@ def test_dynamic_programming():
 
 def test_van_hasselt(tmp_path):
     np.random.seed(3)
-    mdp = GridWorldVanHasselt()
+    env = GridWorldVanHasselt()
 
-    assert mdp.info.observation_space.n == 10
-    assert len(mdp.cell_list) == mdp.info.observation_space.n
-    assert mdp._get_state_id(np.array([0, 0, 2])) == 2
-    assert mdp.r[0, 0, 0] == -1.
-    assert mdp.r[2, 0, 9] == 5.
-    assert mdp.p[2, 0, 9] == 1.
-    assert (mdp.p[9, :, 9] == 1.).all()
-    assert not np.any(mdp.r[9])
+    assert env.info.observation_space.n == 10
+    assert len(env.cell_list) == env.info.observation_space.n
+    assert env._get_state_id(np.array([0, 0, 2])) == 2
+    assert env.r[0, 0, 0] == -1.
+    assert env.r[2, 0, 9] == 5.
+    assert env.p[2, 0, 9] == 1.
+    assert (env.p[9, :, 9] == 1.).all()
+    assert not np.any(env.r[9])
 
-    value = value_iteration(mdp.p, mdp.r, mdp.info.gamma, 1e-12)
-    gamma = mdp.info.gamma
+    value = value_iteration(env.p, env.r, env.info.gamma, 1e-12)
+    gamma = env.info.gamma
 
-    assert np.allclose(value[np.argmax(mdp.iota)], 5 * gamma ** 4 - sum(gamma ** k for k in range(4)))
+    assert np.allclose(value[np.argmax(env.iota)], 5 * gamma ** 4 - sum(gamma ** k for k in range(4)))
 
     rewards = []
-    mdp.reset(np.array([6]))
+    env.reset(np.array([6]))
     for i in range(50):
-        _, reward, absorbing, _ = mdp.step([np.random.randint(mdp.info.action_space.n)])
+        _, reward, absorbing, _ = env.step([np.random.randint(env.info.action_space.n)])
         rewards.append(reward)
         if absorbing:
             break
@@ -244,12 +244,12 @@ def test_van_hasselt(tmp_path):
                     '.#.\n'
                     '..G\n')
 
-    mdp = GridWorldVanHasselt.from_file(str(path))
+    env = GridWorldVanHasselt.from_file(str(path))
 
-    assert mdp.info.observation_space.n == 8
-    assert np.array_equal(mdp.cell_list[-1], [0, 2, 2])
-    assert (mdp.p[mdp._get_state_id(np.array([0, 2, 2])), :, -1] == 1.).all()
-    assert not np.any(mdp.r[-1])
+    assert env.info.observation_space.n == 8
+    assert np.array_equal(env.cell_list[-1], [0, 2, 2])
+    assert (env.p[env._get_state_id(np.array([0, 2, 2])), :, -1] == 1.).all()
+    assert not np.any(env.r[-1])
 
     path = tmp_path / 'hole.txt'
     path.write_text('S.*\n'
@@ -278,48 +278,48 @@ def test_van_hasselt(tmp_path):
 
 
 def test_taxi():
-    mdp = Taxi.generate()
+    env = Taxi.generate()
 
-    assert mdp.grid_map.shape == (8, 6, 7)
-    assert mdp.info.observation_space.n == 252
+    assert env.grid_map.shape == (8, 6, 7)
+    assert env.info.observation_space.n == 252
 
-    start = np.argmax(mdp.iota)
-    passenger = np.argwhere((mdp.cell_list == [1, 0, 2]).all(axis=1)).item()
-    below_passenger = np.argwhere((mdp.cell_list == [0, 1, 2]).all(axis=1)).item()
+    start = np.argmax(env.iota)
+    passenger = np.argwhere((env.cell_list == [1, 0, 2]).all(axis=1)).item()
+    below_passenger = np.argwhere((env.cell_list == [0, 1, 2]).all(axis=1)).item()
 
-    assert np.array_equal(mdp.cell_list[start], [0, 0, 0])
-    assert mdp.p[below_passenger, 0, passenger] == .9
-    assert (mdp.p.sum(axis=2) == 1.).all()
-    assert np.array_equal(np.unique(mdp.r), np.array([0., 1., 3., 15.]))
+    assert np.array_equal(env.cell_list[start], [0, 0, 0])
+    assert env.p[below_passenger, 0, passenger] == .9
+    assert (env.p.sum(axis=2) == 1.).all()
+    assert np.array_equal(np.unique(env.r), np.array([0., 1., 3., 15.]))
 
-    mdp = Taxi.from_size(height=3, width=3, goal=(2, 2), goal_rewards=(0,))
+    env = Taxi.from_size(height=3, width=3, goal=(2, 2), goal_rewards=(0,))
 
-    center = np.argwhere((mdp.cell_list == [0, 1, 1]).all(axis=1)).item()
-    up = np.argwhere((mdp.cell_list == [0, 0, 1]).all(axis=1)).item()
-    left = np.argwhere((mdp.cell_list == [0, 1, 0]).all(axis=1)).item()
-    right = np.argwhere((mdp.cell_list == [0, 1, 2]).all(axis=1)).item()
+    center = np.argwhere((env.cell_list == [0, 1, 1]).all(axis=1)).item()
+    up = np.argwhere((env.cell_list == [0, 0, 1]).all(axis=1)).item()
+    left = np.argwhere((env.cell_list == [0, 1, 0]).all(axis=1)).item()
+    right = np.argwhere((env.cell_list == [0, 1, 2]).all(axis=1)).item()
 
-    expected = np.zeros(mdp.info.observation_space.n)
+    expected = np.zeros(env.info.observation_space.n)
     expected[up] = .9
     expected[left] = .05
     expected[right] = .05
 
-    assert np.allclose(mdp.p[center, 0], expected)
+    assert np.allclose(env.p[center, 0], expected)
 
-    mdp = Taxi.from_size(height=3, width=3, goal=(2, 2), passengers=((0, 2), (2, 0)), goal_rewards=(0, 1, 5))
+    env = Taxi.from_size(height=3, width=3, goal=(2, 2), passengers=((0, 2), (2, 0)), goal_rewards=(0, 1, 5))
 
-    assert mdp.grid_map.shape == (4, 3, 3)
-    assert mdp.info.observation_space.n == 32
-    assert np.array_equal(np.unique(mdp.grid_map), np.array(['.', 'G', 'P', 'S']))
-    assert np.array_equal(np.unique(mdp.r), np.array([0., 1., 5.]))
-    assert (mdp.p.sum(axis=2) == 1.).all()
+    assert env.grid_map.shape == (4, 3, 3)
+    assert env.info.observation_space.n == 32
+    assert np.array_equal(np.unique(env.grid_map), np.array(['.', 'G', 'P', 'S']))
+    assert np.array_equal(np.unique(env.r), np.array([0., 1., 5.]))
+    assert (env.p.sum(axis=2) == 1.).all()
 
-    mdp = Taxi.generate(height=4, width=5)
+    env = Taxi.generate(height=4, width=5)
 
-    assert np.array_equal(np.argwhere(mdp.grid_map[0] == 'S'), [[0, 0]])
-    assert np.array_equal(np.argwhere(mdp.grid_map[0] == 'G'), [[3, 4]])
-    assert np.array_equal(np.argwhere(mdp.grid_map[0] == 'P'), [[0, 4], [3, 0]])
-    assert np.array_equal(np.unique(mdp.r), np.array([0., 1., 3.]))
+    assert np.array_equal(np.argwhere(env.grid_map[0] == 'S'), [[0, 0]])
+    assert np.array_equal(np.argwhere(env.grid_map[0] == 'G'), [[3, 4]])
+    assert np.array_equal(np.argwhere(env.grid_map[0] == 'P'), [[0, 4], [3, 0]])
+    assert np.array_equal(np.unique(env.r), np.array([0., 1., 3.]))
 
     with pytest.raises(AssertionError):
         Taxi.generate(height=4)
@@ -336,22 +336,22 @@ def test_taxi():
 
 
 def test_simple_chain():
-    mdp = SimpleChain(n_states=5, goal_states=[2], prob=.8, goal_reward=1, gamma=.9)
+    env = SimpleChain(n_states=5, goal_states=[2], prob=.8, goal_reward=1, gamma=.9)
 
-    assert mdp.info.observation_space.n == 5
-    assert mdp.info.action_space.n == 2
-    assert (mdp.p.sum(axis=2) == 1.).all()
-    assert mdp.p[0, 1, 0] == 1.
-    assert mdp.p[4, 0, 4] == 1.
-    assert mdp.r[1, 0, 2] == 1.
-    assert mdp.r[2, 0, 2] == 0.
+    assert env.info.observation_space.n == 5
+    assert env.info.action_space.n == 2
+    assert (env.p.sum(axis=2) == 1.).all()
+    assert env.p[0, 1, 0] == 1.
+    assert env.p[4, 0, 4] == 1.
+    assert env.r[1, 0, 2] == 1.
+    assert env.r[2, 0, 2] == 0.
 
-    mdp = Environment.make('SimpleChain')
+    env = Environment.make('SimpleChain')
     reference = SimpleChain(n_states=5, goal_states=[2], prob=.8, goal_reward=1.)
 
-    assert np.array_equal(mdp.p, reference.p)
-    assert np.array_equal(mdp.r, reference.r)
-    assert mdp.info.observation_space.n == 5 and mdp.info.action_space.n == 2
+    assert np.array_equal(env.p, reference.p)
+    assert np.array_equal(env.r, reference.r)
+    assert env.info.observation_space.n == 5 and env.info.action_space.n == 2
 
     chain = SimpleChain(n_states=120, goal_states=(119,))
     finite_mdp = FiniteMDP(np.full((120, 2, 120), 1 / 120), np.zeros((120, 2, 120)), horizon=10)

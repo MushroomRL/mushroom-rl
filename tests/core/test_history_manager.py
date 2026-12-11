@@ -5,7 +5,7 @@ import torch
 from helper.cases import needs_cuda
 from helper.dummies import CountingEnv, CountingVecEnv, DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import Core, MDPInfo, AgentInfo, Dataset, Agent
+from mushroom_rl.core import Core, EnvInfo, AgentInfo, Dataset, Agent
 from mushroom_rl.core.circular_buffer import CircularBuffer
 from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.spaces import Box
@@ -18,14 +18,14 @@ from mushroom_rl.rl_utils.preprocessors import Preprocessor, StandardizationPrep
 def _make_infos(obs_shape=(2,), act_shape=(1,)):
     obs_space = Box(np.full(obs_shape, -1.0), np.full(obs_shape, 1.0), obs_shape)
     act_space = Box(np.full(act_shape, -1.0), np.full(act_shape, 1.0), act_shape)
-    mdp_info = MDPInfo(obs_space, act_space, gamma=0.99, horizon=100, backend='numpy')
+    env_info = EnvInfo(obs_space, act_space, gamma=0.99, horizon=100, backend='numpy')
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
-    return mdp_info, agent_info
+    return env_info, agent_info
 
 
 def _make_manager(history_length=3, obs_shape=(2,)):
-    mdp_info, agent_info = _make_infos(obs_shape=obs_shape)
-    return HistoryManager.default_streams(mdp_info, agent_info, history_length=history_length)
+    env_info, agent_info = _make_infos(obs_shape=obs_shape)
+    return HistoryManager.default_streams(env_info, agent_info, history_length=history_length)
 
 
 class RecordingPolicy(Policy):
@@ -52,8 +52,8 @@ class RecordingPolicy(Policy):
 
 
 class BlockRecordingAgent(Agent):
-    def __init__(self, mdp_info, history_length=1, action_history_length=0):
-        super().__init__(mdp_info, RecordingPolicy(history_length), backend='numpy',
+    def __init__(self, env_info, history_length=1, action_history_length=0):
+        super().__init__(env_info, RecordingPolicy(history_length), backend='numpy',
                          history_length=history_length, action_history_length=action_history_length)
         self.blocks = list()
 
@@ -230,8 +230,8 @@ def test_online_offline():
 
 
 def test_streams():
-    mdp_info, agent_info = _make_infos(act_shape=(2,))
-    hm = HistoryManager(mdp_info, agent_info, streams={'action_history': {'length': 2, 'shape': (2,), 'dtype': float}})
+    env_info, agent_info = _make_infos(act_shape=(2,))
+    hm = HistoryManager(env_info, agent_info, streams={'action_history': {'length': 2, 'shape': (2,), 'dtype': float}})
     hm.reset()
 
     state_0, kwargs_0 = hm(np.array([.5, -.5]))
@@ -247,8 +247,8 @@ def test_streams():
     _, kwargs_2 = hm(np.zeros(2))
     assert np.allclose(kwargs_2['action_history'], np.array([[1.0, 1.0], [2.0, 2.0]]))
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=2)
+    env_info, agent_info = _make_infos(obs_shape=(2,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=2)
     hm.add_stream('command', length=3, shape=(1,), dtype=float)
     hm.reset()
 
@@ -264,31 +264,31 @@ def test_streams():
     _, kwargs = hm(np.array([3.0, 3.0]))
     assert np.allclose(kwargs['command'], np.array([[7.0], [8.0], [0.0]]))
 
-    mdp_info, agent_info = _make_infos()
-    hm = HistoryManager(mdp_info, agent_info, streams={'foo': {'length': 2, 'shape': (1,), 'dtype': float}})
+    env_info, agent_info = _make_infos()
+    hm = HistoryManager(env_info, agent_info, streams={'foo': {'length': 2, 'shape': (1,), 'dtype': float}})
     hm.reset()
 
     state, kwargs = hm(np.array([.5, -.5]), foo=np.array([5.0]))
     assert np.array_equal(state, np.array([.5, -.5]))
     assert np.allclose(kwargs['foo'], np.array([[0.0], [5.0]]))
 
-    mdp_info, agent_info = _make_infos()
-    hm_action = HistoryManager.default_streams(mdp_info, agent_info, action_history_length=2)
+    env_info, agent_info = _make_infos()
+    hm_action = HistoryManager.default_streams(env_info, agent_info, action_history_length=2)
     assert hm_action.uses_action
 
-    hm_other = HistoryManager(mdp_info, agent_info, streams={'command': {'length': 2, 'shape': (1,), 'dtype': float}})
+    hm_other = HistoryManager(env_info, agent_info, streams={'command': {'length': 2, 'shape': (1,), 'dtype': float}})
     assert not hm_other.uses_action
 
     with pytest.raises(AssertionError):
-        HistoryManager(mdp_info, agent_info, streams={'obs_history': {'length': 2, 'shape': (3,), 'dtype': float}})
+        HistoryManager(env_info, agent_info, streams={'obs_history': {'length': 2, 'shape': (3,), 'dtype': float}})
     with pytest.raises(AssertionError):
-        HistoryManager(mdp_info, agent_info, streams={'obs_history': {'length': 2, 'shape': (2,), 'dtype': int}})
+        HistoryManager(env_info, agent_info, streams={'obs_history': {'length': 2, 'shape': (2,), 'dtype': int}})
     with pytest.raises(AssertionError):
-        HistoryManager(mdp_info, agent_info,
+        HistoryManager(env_info, agent_info,
                        streams={'action_history': {'length': 2, 'shape': (2,), 'dtype': float, 'offset': 1}})
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3, action_history_length=2)
+    env_info, agent_info = _make_infos(obs_shape=(2,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3, action_history_length=2)
     hm.reset()
 
     hm.record_action(np.array([5.0]))
@@ -302,8 +302,8 @@ def test_streams():
 
 
 def _make_action_manager(action_history_length):
-    mdp_info, agent_info = _make_infos(act_shape=(1,))
-    return HistoryManager.default_streams(mdp_info, agent_info, action_history_length=action_history_length)
+    env_info, agent_info = _make_infos(act_shape=(1,))
+    return HistoryManager.default_streams(env_info, agent_info, action_history_length=action_history_length)
 
 
 def test_previous_action():
@@ -391,8 +391,8 @@ def _make_dataset(states, actions, rewards, next_states, absorbing, last, gamma=
 
 
 def test_parse_history():
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=2, action_history_length=2)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=2, action_history_length=2)
 
     states = np.array([[0.0, 0.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]])
     actions = np.array([[10.0], [11.0], [12.0], [13.0]])
@@ -423,8 +423,8 @@ def test_parse_history():
                                                        [[10.0], [11.0]],
                                                        [[11.0], [12.0]]]))
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info)
 
     states = np.array([[0.0, 0.0], [1.0, 1.0]])
     actions = np.array([[10.0], [11.0]])
@@ -441,8 +441,8 @@ def test_parse_history():
     assert np.allclose(state, states)
     assert np.allclose(next_state, next_states)
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=2, action_history_length=2)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=2, action_history_length=2)
 
     states = np.array([[0.0, 0.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]])
     actions = np.array([[10.0], [11.0], [12.0], [13.0]])
@@ -466,8 +466,8 @@ def test_parse_history():
                                                               [[10.0], [11.0]],
                                                               [[11.0], [12.0]]]))
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3, action_history_length=2)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3, action_history_length=2)
     hm.add_preprocessor(_make_fitted_preprocessor())
 
     states = np.array([[0.4, 0.8], [0.6, 1.2], [0.5, 0.9]])
@@ -505,8 +505,8 @@ def test_parse_history():
 
 
 def test_parse_nstep():
-    mdp_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info)
+    env_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info)
 
     states = np.arange(6, dtype=float).reshape(6, 1)
     actions = np.arange(6, dtype=float).reshape(6, 1)
@@ -524,8 +524,8 @@ def test_parse_nstep():
     assert np.allclose(lst, np.array([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]))
     assert np.allclose(action, actions)
 
-    mdp_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info)
+    env_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info)
 
     states = np.arange(6, dtype=float).reshape(6, 1)
     actions = np.arange(6, dtype=float).reshape(6, 1)
@@ -543,8 +543,8 @@ def test_parse_nstep():
     assert np.allclose(next_state.ravel(), np.array([3.0, 6.0]))
     assert np.allclose(absorb, np.array([0.0, 1.0]))
 
-    mdp_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info)
+    env_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info)
 
     states = np.arange(6, dtype=float).reshape(6, 1)
     actions = np.arange(6, dtype=float).reshape(6, 1)
@@ -576,8 +576,8 @@ def test_parse_nstep():
         assert np.array_equal(b.absorbing, np.array([True, True])) and np.array_equal(b.last, np.array([True, True]))
     assert np.array_equal(single_reward, np.array([1.]))
 
-    mdp_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info)
+    env_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info)
 
     states = np.arange(5, dtype=float).reshape(5, 1)
     actions = np.arange(5, dtype=float).reshape(5, 1)
@@ -618,9 +618,9 @@ def test_parse_nstep():
 def test_next_action_history():
     act_space = Box(np.full((1,), -1.0), np.full((1,), 1.0), (1,))
     obs_space = Box(np.full((1,), -1.0), np.full((1,), 1.0), (1,))
-    mdp_info = MDPInfo(obs_space, act_space, gamma=0.99, horizon=100, backend='torch')
+    env_info = EnvInfo(obs_space, act_space, gamma=0.99, horizon=100, backend='torch')
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='torch')
-    hm = HistoryManager.default_streams(mdp_info, agent_info, action_history_length=2)
+    hm = HistoryManager.default_streams(env_info, agent_info, action_history_length=2)
     actions = torch.tensor([[10.], [11.], [12.], [13.], [14.]])
     last = torch.tensor([False, False, True, False, True])
     dataset = Dataset.from_array(torch.zeros(5, 1), actions, torch.zeros(5), torch.zeros(5, 1), last, last,
@@ -679,16 +679,16 @@ def test_parse_policy_state():
 def _make_fitted_preprocessor(obs_shape=(2,), backend='numpy'):
     obs_space = Box(np.full(obs_shape, -1.0), np.full(obs_shape, 1.0), obs_shape)
     act_space = Box(np.full((1,), -1.0), np.full((1,), 1.0), (1,))
-    mdp_info = MDPInfo(obs_space, act_space, gamma=0.99, horizon=100)
-    preprocessor = StandardizationPreprocessor(mdp_info, backend=backend)
+    env_info = EnvInfo(obs_space, act_space, gamma=0.99, horizon=100)
+    preprocessor = StandardizationPreprocessor(env_info, backend=backend)
     samples = np.array([[4.0, 8.0], [6.0, 12.0]])
     preprocessor.update(torch.from_numpy(samples) if backend == 'torch' else samples)
     return preprocessor
 
 
 def test_preprocessed_stacking():
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
     hm.add_preprocessor(_make_fitted_preprocessor())
 
     states = np.array([[4.0, 8.0], [6.0, 12.0]])
@@ -706,8 +706,8 @@ def test_preprocessed_stacking():
     assert np.allclose(state[1, 0], 0.0)
     assert not np.allclose(state[0, 2], 0.0)
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
     hm.add_preprocessor(_make_fitted_preprocessor())
 
     states = np.array([[4.0, 8.0], [6.0, 12.0], [5.0, 9.0]])
@@ -723,8 +723,8 @@ def test_preprocessed_stacking():
 
     assert np.allclose(online, hm.parse_state(dataset))
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
     hm.add_preprocessor(_make_fitted_preprocessor())
 
     states = np.array([[4.0, 8.0], [6.0, 12.0], [5.0, 9.0], [7.0, 11.0]])
@@ -735,9 +735,9 @@ def test_preprocessed_stacking():
 
     assert np.allclose(flat_path, gather_path)
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=4)
-    preprocessor = StandardizationPreprocessor(mdp_info)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=4)
+    preprocessor = StandardizationPreprocessor(env_info)
     hm.add_preprocessor(preprocessor)
 
     states = np.array([[4.0, 8.0], [6.0, 12.0], [5.0, 9.0], [7.0, 11.0]])
@@ -756,8 +756,8 @@ def test_preprocessed_stacking():
 
 
 def test_parse_state():
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
     hm.add_preprocessor(_make_fitted_preprocessor())
 
     states = np.array([[4.0, 8.0], [6.0, 12.0], [5.0, 9.0]])
@@ -772,8 +772,8 @@ def test_parse_state():
 
     assert np.allclose(hm.parse_state(dataset), state)
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
     hm.add_preprocessor(_make_fitted_preprocessor())
 
     states = np.array([[4.0, 8.0], [6.0, 12.0], [5.0, 9.0], [7.0, 11.0]])
@@ -789,8 +789,8 @@ def test_parse_state():
     assert initial.shape == (2, 3, 2)
     assert np.allclose(initial, hm.parse_state(dataset)[[0, 2]])
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info)
     hm.add_preprocessor(_make_fitted_preprocessor())
 
     states = np.array([[4.0, 8.0], [6.0, 12.0]])
@@ -803,9 +803,9 @@ def test_parse_state():
 
     assert np.allclose(hm.parse_initial_state(dataset), hm.preprocess(states))
 
-    mdp_info, _ = _make_infos(obs_shape=(2,), act_shape=(1,))
+    env_info, _ = _make_infos(obs_shape=(2,), act_shape=(1,))
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='torch')
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
     hm.add_preprocessor(_make_fitted_preprocessor(backend='torch'))
 
     states = np.array([[4.0, 8.0], [6.0, 12.0]])
@@ -825,8 +825,8 @@ def test_parse_state():
 
 
 def test_add_preprocessor():
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info)
     first = _make_fitted_preprocessor()
     second = _make_fitted_preprocessor()
 
@@ -836,9 +836,9 @@ def test_add_preprocessor():
     assert hm.preprocessors == [first, second]
     assert np.allclose(hm.preprocess(np.array([[4.0, 8.0]])), second(first(np.array([[4.0, 8.0]]))))
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
-    preprocessor = StandardizationPreprocessor(mdp_info)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
+    preprocessor = StandardizationPreprocessor(env_info)
     hm.add_preprocessor(preprocessor)
 
     states = np.array([[0.4, 0.8], [0.6, 1.2], [0.5, 0.9]])
@@ -863,19 +863,19 @@ def test_add_preprocessor():
 
     obs_space = Box(np.full((2,), -1.0), np.full((2,), 1.0), (2,))
     act_space = Box(np.full((1,), -1.0), np.full((1,), 1.0), (1,))
-    mdp_info = MDPInfo(obs_space, act_space, gamma=0.99, horizon=100, backend='numpy')
+    env_info = EnvInfo(obs_space, act_space, gamma=0.99, horizon=100, backend='numpy')
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='torch')
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
 
     with pytest.raises(AssertionError):
-        hm.add_preprocessor(StandardizationPreprocessor(mdp_info))
+        hm.add_preprocessor(StandardizationPreprocessor(env_info))
 
-    hm.add_preprocessor(StandardizationPreprocessor(mdp_info, backend='torch'))
+    hm.add_preprocessor(StandardizationPreprocessor(env_info, backend='torch'))
 
     assert len(hm.preprocessors) == 1
 
-    mdp_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    env_info, agent_info = _make_infos(obs_shape=(2,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
 
     class Identity(Preprocessor):
         def __call__(self, obs):
@@ -891,8 +891,8 @@ def test_add_preprocessor():
 
 
 def test_next_state_window():
-    mdp_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    env_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
 
     states = np.array([[10.0], [11.0], [12.0], [13.0], [14.0]])
     actions = np.array([[1.0], [2.0], [3.0], [4.0], [5.0]])
@@ -928,8 +928,8 @@ def test_next_state_window():
         assert parsed.action_history is None and anchored.action_history is None
         assert all(np.array_equal(x, y) for x, y in zip(parsed, anchored))
 
-    mdp_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    env_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
 
     states = np.array([[10.0], [11.0], [12.0], [13.0], [14.0]])
     actions = np.array([[1.0], [2.0], [3.0], [4.0], [5.0]])
@@ -947,8 +947,8 @@ def test_next_state_window():
     assert np.allclose(state, online[:-1])
     assert np.allclose(next_state, online[1:])
 
-    mdp_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    env_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
 
     states = np.array([[10.0], [11.0], [12.0], [13.0], [14.0]])
     actions = np.array([[1.0], [2.0], [3.0], [4.0], [5.0]])
@@ -971,8 +971,8 @@ def test_next_state_window():
                                                       [13.0, 14.0, 15.0],
                                                       [13.0, 14.0, 15.0]]))
 
-    mdp_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
+    env_info, agent_info = _make_infos(obs_shape=(1,), act_shape=(1,))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
 
     states = np.array([[10.0], [11.0], [12.0], [13.0], [14.0]])
     actions = np.array([[1.0], [2.0], [3.0], [4.0], [5.0]])
@@ -991,10 +991,10 @@ def test_next_state_window():
 
 @needs_cuda()
 def test_preprocessor_device():
-    mdp_info, _ = _make_infos(obs_shape=(2,), act_shape=(1,))
+    env_info, _ = _make_infos(obs_shape=(2,), act_shape=(1,))
     agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='torch', device='cuda')
-    hm = HistoryManager.default_streams(mdp_info, agent_info, history_length=3)
-    hm.add_preprocessor(StandardizationPreprocessor(mdp_info, backend='torch', device='cuda'))
+    hm = HistoryManager.default_streams(env_info, agent_info, history_length=3)
+    hm.add_preprocessor(StandardizationPreprocessor(env_info, backend='torch', device='cuda'))
 
     states = torch.tensor([[4.0, 8.0], [6.0, 12.0]], device='cuda')
     actions = torch.tensor([[1.0], [2.0]], device='cuda')

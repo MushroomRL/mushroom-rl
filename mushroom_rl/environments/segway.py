@@ -1,7 +1,7 @@
 import numpy as np
 from scipy.integrate import odeint
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.utils.angles import normalize_angle
 from mushroom_rl.utils.viewer import Viewer
@@ -23,7 +23,7 @@ class Segway(Environment):
                 or from the horizontal one.
 
         """
-        # MDP parameters
+        # Environment parameters
         gamma = 0.97
 
         self._Mr = 0.3 * 2
@@ -39,18 +39,18 @@ class Segway(Environment):
 
         high = np.array([-np.pi / 2, 15, 75])
 
-        # MDP properties
+        # Environment properties
         dt = 1e-2
         observation_space = Box(low=-high, high=high)
         action_space = Box(low=np.array([-self._max_u]), high=np.array([self._max_u]))
         horizon = 300
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
         # Visualization
         self._viewer = Viewer(5 * self._l, 5 * self._l)
         self._last_x = 0
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         if state is None:

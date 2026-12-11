@@ -488,12 +488,12 @@ class VectorizedDataset(Dataset):
         return result
 
     @classmethod
-    def generate(cls, mdp_info, agent_info, n_steps=None, n_episodes=None, core_counts_episodes=False):
+    def generate(cls, env_info, agent_info, n_steps=None, n_episodes=None, core_counts_episodes=False):
         """
-        Build an empty dataset collecting the steps of the parallel environments of the given MDP.
+        Build an empty dataset collecting the steps of the parallel copies of the given environment.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
+            env_info (EnvInfo): information about the environment;
             agent_info (AgentInfo): information about the agent;
             n_steps (int, None): the number of steps to preallocate;
             n_episodes (int, None): the number of episodes to preallocate;
@@ -503,7 +503,7 @@ class VectorizedDataset(Dataset):
             The empty dataset.
 
         """
-        dataset_info = cls._create_info(mdp_info, agent_info)
+        dataset_info = cls._create_info(env_info, agent_info)
 
         return cls(dataset_info, n_steps, n_episodes, core_counts_episodes)
 

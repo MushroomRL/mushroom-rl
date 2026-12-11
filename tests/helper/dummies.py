@@ -3,7 +3,7 @@ import torch
 from sklearn.ensemble import ExtraTreesRegressor
 
 from mushroom_rl.approximators import Approximator
-from mushroom_rl.core import Agent, Box, Discrete, Environment, MDPInfo, VectorizedEnvironment
+from mushroom_rl.core import Agent, Box, Discrete, Environment, EnvInfo, VectorizedEnvironment
 from mushroom_rl.policy import Policy
 from mushroom_rl.rl_utils.preprocessors import Preprocessor
 
@@ -18,8 +18,8 @@ class ZeroPolicy(Policy):
 
 
 class DummyAgent(Agent):
-    def __init__(self, mdp_info, policy, backend='numpy', **agent_params):
-        super().__init__(mdp_info, policy, backend=backend, **agent_params)
+    def __init__(self, env_info, policy, backend='numpy', **agent_params):
+        super().__init__(env_info, policy, backend=backend, **agent_params)
         self.fits = list()
 
     def fit(self, dataset):
@@ -28,10 +28,10 @@ class DummyAgent(Agent):
 
 class CountingEnv(Environment):
     def __init__(self, horizon):
-        mdp_info = MDPInfo(Box(0, 1e6, shape=(3,)), Box(-1e6, 1e6, shape=(1,)), 0.99, horizon)
+        env_info = EnvInfo(Box(0, 1e6, shape=(3,)), Box(-1e6, 1e6, shape=(1,)), 0.99, horizon)
         self._t = -1
         self._ep_t = 0
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         self._t += 1
@@ -49,10 +49,10 @@ class CountingEnv(Environment):
 
 class CountingVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs, horizon):
-        mdp_info = MDPInfo(Box(0, 1e6, shape=(3,)), Box(-1e6, 1e6, shape=(1,)), 0.99, horizon, n_envs=n_envs)
+        env_info = EnvInfo(Box(0, 1e6, shape=(3,)), Box(-1e6, 1e6, shape=(1,)), 0.99, horizon, n_envs=n_envs)
         self._t = np.full(n_envs, -1.)
         self._ep_t = np.zeros(n_envs)
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         self._t[env_mask] += 1
@@ -70,7 +70,7 @@ class CountingVecEnv(VectorizedEnvironment):
 
 class ChainVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs, device):
-        super().__init__(MDPInfo(Box(-10., 10., shape=(2,)), Discrete(3), .9, 10, backend='torch', device=device,
+        super().__init__(EnvInfo(Box(-10., 10., shape=(2,)), Discrete(3), .9, 10, backend='torch', device=device,
                                  n_envs=n_envs))
         self._state = torch.zeros(n_envs, 2, device=device)
         self._t = torch.zeros(n_envs, device=device)
@@ -88,7 +88,7 @@ class ChainVecEnv(VectorizedEnvironment):
 
 class PointVecEnv(VectorizedEnvironment):
     def __init__(self, n_envs, device):
-        super().__init__(MDPInfo(Box(-10., 10., shape=(2,)), Box(-1., 1., shape=(1,)), .99, 20, backend='torch',
+        super().__init__(EnvInfo(Box(-10., 10., shape=(2,)), Box(-1., 1., shape=(1,)), .99, 20, backend='torch',
                                  device=device, n_envs=n_envs))
         self._state = torch.zeros(n_envs, 2, device=device)
 

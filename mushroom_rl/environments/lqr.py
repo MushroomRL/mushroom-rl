@@ -1,6 +1,6 @@
 import numpy as np
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box
 
 
@@ -57,7 +57,7 @@ class LQR(Environment):
 
         self._initial_state = initial_state
 
-        # MDP properties
+        # Environment properties
         high_x = self._max_pos * np.ones(A.shape[0])
         low_x = -high_x
 
@@ -66,11 +66,11 @@ class LQR(Environment):
 
         observation_space = Box(low=low_x, high=high_x)
         action_space = Box(low=low_u, high=high_u)
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
         self._state = None
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     @staticmethod
     def generate(dimensions=None, s_dim=None, a_dim=None, max_pos=np.inf, max_action=np.inf, eps=.1, index=0, scale=1.0,

@@ -1,7 +1,7 @@
 import numpy as np
 from scipy.integrate import odeint
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.utils.angles import normalize_angle
 from mushroom_rl.utils.viewer import Viewer
@@ -33,7 +33,7 @@ class InvertedPendulum(Environment):
             gamma (int, .99): discount factor.
 
         """
-        # MDP parameters
+        # Environment parameters
         self._m = pole_mass
         self._l = pole_length
         self._g = gravity
@@ -43,17 +43,17 @@ class InvertedPendulum(Environment):
         self._max_omega = 5 / 2 * np.pi
         high = np.array([np.pi, self._max_omega])
 
-        # MDP properties
+        # Environment properties
         dt = .01
         observation_space = Box(low=-high, high=high)
         action_space = Box(low=np.array([-max_u]), high=np.array([max_u]))
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
         # Visualization
         self._viewer = Viewer(2.5 * pole_length, 2.5 * pole_length)
         self._last_u = None
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         if state is None:

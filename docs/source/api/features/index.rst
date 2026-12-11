@@ -38,8 +38,8 @@ of a three-dimensional observation space:
 
 .. code-block:: python
 
-    tilings = Tiles.generate(10, [10, 10], mdp.info.observation_space.low,
-                             mdp.info.observation_space.high, dimensions=[0, 2])
+    tilings = Tiles.generate(10, [10, 10], env.info.observation_space.low,
+                             env.info.observation_space.high, dimensions=[0, 2])
 
 .. autosummary::
    :nosignatures:

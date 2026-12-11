@@ -50,11 +50,11 @@ import numpy as np
 
 
 # Setup simple learning environment
-mdp = SimpleChain(n_states=5, goal_states=[2], prob=.8, goal_reward=1, gamma=.9)
+env = SimpleChain(n_states=5, goal_states=[2], prob=.8, goal_reward=1, gamma=.9)
 epsilon = Parameter(value=.15)
 pi = EpsGreedy(epsilon=epsilon)
-agent = QLearning(mdp.info, pi, learning_rate=Parameter(value=.2))
-core = Core(agent, mdp)
+agent = QLearning(env.info, pi, learning_rate=Parameter(value=.2))
+core = Core(agent, env)
 epochs = 10
 
 # Initial policy Evaluation

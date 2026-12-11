@@ -8,7 +8,7 @@ class BatchTD(Agent):
 
     """
 
-    def __init__(self, mdp_info, policy, approximator, approximator_params=None, fit_params=None, history_length=1):
+    def __init__(self, env_info, policy, approximator, approximator_params=None, fit_params=None, history_length=1):
         """
         Constructor.
 
@@ -29,7 +29,7 @@ class BatchTD(Agent):
         self.approximator = QApproximator(approximator, **approximator_params)
         policy.set_q(self.approximator)
 
-        super().__init__(mdp_info, policy, history_length=history_length)
+        super().__init__(env_info, policy, history_length=history_length)
 
         self._add_save_attr(
             approximator='mushroom',

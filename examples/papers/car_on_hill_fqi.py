@@ -17,11 +17,11 @@ from mushroom_rl.rl_utils.parameters import Parameter
 def experiment(seed=0):
     np.random.seed(seed)
 
-    # MDP
-    mdp = CarOnHill()
+    # Environment
+    env = CarOnHill()
 
     logger = Logger(FQI.name(), results_dir=None)
-    logger.log_experiment_info(FQI, mdp)
+    logger.log_experiment_info(FQI, env)
 
     # Policy
     epsilon = Parameter(value=1.)
@@ -29,18 +29,18 @@ def experiment(seed=0):
 
     # Approximator
     approximator_params = dict(model_class=ExtraTreesRegressor,
-                               input_shape=mdp.info.observation_space.shape,
-                               n_actions=mdp.info.action_space.n,
+                               input_shape=env.info.observation_space.shape,
+                               n_actions=env.info.action_space.n,
                                n_estimators=50,
                                min_samples_split=5,
                                min_samples_leaf=2)
     approximator = SklearnApproximator
 
     # Agent
-    agent = FQI(mdp.info, pi, approximator, approximator_params=approximator_params, n_iterations=20)
+    agent = FQI(env.info, pi, approximator, approximator_params=approximator_params, n_iterations=20)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # Show the environment, driven by the random policy the dataset is collected with
     core.evaluate(n_episodes=1, render=True)

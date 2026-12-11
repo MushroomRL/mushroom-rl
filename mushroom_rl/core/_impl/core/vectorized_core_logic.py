@@ -2,8 +2,8 @@ from .core_logic import CoreLogic
 
 
 class VectorizedCoreLogic(CoreLogic):
-    def __init__(self, mdp_info):
-        self._info = mdp_info
+    def __init__(self, env_info):
+        self._info = env_info
         self._running_envs = self._info.backend.zeros(self._info.n_envs, dtype=bool, device=self._info.device)
         self._n_active_envs = 0
         self._n_reset_envs = 0

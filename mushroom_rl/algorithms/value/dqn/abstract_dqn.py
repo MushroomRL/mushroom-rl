@@ -13,7 +13,7 @@ class AbstractDQN(Agent):
 
     """
 
-    def __init__(self, mdp_info, policy, approximator, approximator_params, batch_size, target_update_frequency,
+    def __init__(self, env_info, policy, approximator, approximator_params, batch_size, target_update_frequency,
                  replay_memory, n_steps_return=1, fit_params=None, predict_params=None, clip_reward=False,
                  history_length=1, device=None):
         """
@@ -34,7 +34,7 @@ class AbstractDQN(Agent):
             device (str, None): device the agent data is stored on, or ``None`` for the default one.
 
         """
-        super().__init__(mdp_info, policy, backend='torch', device=device, history_length=history_length)
+        super().__init__(env_info, policy, backend='torch', device=device, history_length=history_length)
 
         assert policy.backend_name == 'torch', \
             f"DQN-based agents require a torch policy, got a '{policy.backend_name}' one. " \
@@ -56,7 +56,7 @@ class AbstractDQN(Agent):
 
         self._n_steps_return = n_steps_return
         self._replay_memory = replay_memory
-        self._replay_memory.bind(mdp_info, self.info, self.history_manager, n_steps_return)
+        self._replay_memory.bind(env_info, self.info, self.history_manager, n_steps_return)
 
         if isinstance(self._replay_memory, PrioritizedReplayMemory):
             self._fit = self._fit_prioritized
@@ -165,7 +165,7 @@ class AbstractDQN(Agent):
 
         """
         q_next = self._next_q(next_state, absorbing)
-        return reward + self.mdp_info.gamma ** self._n_steps_return * q_next
+        return reward + self.env_info.gamma ** self._n_steps_return * q_next
 
     def _compute_priority(self, state, action, target):
         """
@@ -199,7 +199,7 @@ class AbstractDQN(Agent):
         raise NotImplementedError
 
     def _post_load(self, device):
-        self._replay_memory.bind(self.mdp_info, self.info, self._history_manager, self._n_steps_return)
+        self._replay_memory.bind(self.env_info, self.info, self._history_manager, self._n_steps_return)
         if isinstance(self._replay_memory, PrioritizedReplayMemory):
             self._fit = self._fit_prioritized
         else:

@@ -3,7 +3,7 @@ import warnings
 
 import numpy as np
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Discrete
 from mushroom_rl.utils.viewer import Viewer
 
@@ -72,7 +72,7 @@ class FiniteMDP(Environment):
 
         self._state = None
 
-        # MDP parameters
+        # Environment parameters
         self.p = p.copy()
         self.r = rew.copy()
         self.iota = iota if iota is None else iota.copy()
@@ -107,12 +107,12 @@ class FiniteMDP(Environment):
 
             self._viewer = None
 
-        # MDP properties
+        # Environment properties
         observation_space = Discrete(p.shape[0])
         action_space = Discrete(p.shape[1])
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset(self, state=None):
         if state is None:

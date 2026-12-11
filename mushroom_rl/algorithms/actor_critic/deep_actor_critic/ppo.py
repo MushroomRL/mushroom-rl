@@ -15,7 +15,7 @@ class PPO(OnPolicyDeepAC):
 
     """
 
-    def __init__(self, mdp_info, policy, actor_optimizer, critic_params, n_epochs_policy, batch_size, eps_ppo, lam,
+    def __init__(self, env_info, policy, actor_optimizer, critic_params, n_epochs_policy, batch_size, eps_ppo, lam,
                  ent_coeff=0.0, critic_fit_params=None, history_length=1, action_history_length=0, device=None):
         """
         Constructor.
@@ -48,7 +48,7 @@ class PPO(OnPolicyDeepAC):
             critic_params.setdefault('device', device)
         self._V = TorchApproximator(**critic_params)
 
-        super().__init__(mdp_info, policy, actor_optimizer=actor_optimizer, parameters=policy.parameters(),
+        super().__init__(env_info, policy, actor_optimizer=actor_optimizer, parameters=policy.parameters(),
                          backend='torch', device=device, history_length=history_length,
                          action_history_length=action_history_length)
 
@@ -68,7 +68,7 @@ class PPO(OnPolicyDeepAC):
 
         batch, state_old = self._parse_dataset(dataset)
 
-        v_target, adv = compute_gae(self._V, batch, self.mdp_info.gamma, self._lambda())
+        v_target, adv = compute_gae(self._V, batch, self.env_info.gamma, self._lambda())
         adv = (adv - torch.mean(adv)) / (torch.std(adv) + 1e-8)
 
         adv = adv.detach()

@@ -14,7 +14,7 @@ from mushroom_rl.rl_utils.parameters import Parameter
 
 
 def learn(alg, alg_params):
-    mdp = CarOnHill()
+    env = CarOnHill()
     np.random.seed(1)
 
     # Policy
@@ -23,8 +23,8 @@ def learn(alg, alg_params):
 
     # Approximator
     approximator_params = dict(model_class=ExtraTreesRegressor,
-                               input_shape=mdp.info.observation_space.shape,
-                               n_actions=mdp.info.action_space.n,
+                               input_shape=env.info.observation_space.shape,
+                               n_actions=env.info.action_space.n,
                                n_models=1 if alg is not BoostedFQI else alg_params['n_iterations'],
                                n_estimators=50,
                                min_samples_split=5,
@@ -32,10 +32,10 @@ def learn(alg, alg_params):
     approximator = SklearnApproximator
 
     # Agent
-    agent = alg(mdp.info, pi, approximator, approximator_params=approximator_params, **alg_params)
+    agent = alg(env.info, pi, approximator, approximator_params=approximator_params, **alg_params)
 
     # Algorithm
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     # Train
     core.learn(n_episodes=5, n_episodes_per_fit=5)
@@ -44,7 +44,7 @@ def learn(alg, alg_params):
     agent.policy.set_epsilon(test_epsilon)
     dataset = core.evaluate(n_episodes=2)
 
-    return agent, np.mean(dataset.compute_J(mdp.info.gamma))
+    return agent, np.mean(dataset.compute_J(env.info.gamma))
 
 
 def test_fqi(tmpdir):
@@ -58,13 +58,13 @@ def test_fqi(tmpdir):
 
 
 def test_fqi_linear(tmpdir):
-    mdp = CarOnHill()
+    env = CarOnHill()
     np.random.seed(1)
     pi = EpsGreedy(epsilon=Parameter(value=1.))
-    approximator_params = dict(model_class=LinearRegression, input_shape=mdp.info.observation_space.shape,
-                               n_actions=mdp.info.action_space.n)
-    agent = FQI(mdp.info, pi, SklearnApproximator, approximator_params=approximator_params, n_iterations=3, quiet=True)
-    Core(agent, mdp).learn(n_episodes=5, n_episodes_per_fit=5, quiet=True)
+    approximator_params = dict(model_class=LinearRegression, input_shape=env.info.observation_space.shape,
+                               n_actions=env.info.action_space.n)
+    agent = FQI(env.info, pi, SklearnApproximator, approximator_params=approximator_params, n_iterations=3, quiet=True)
+    Core(agent, env).learn(n_episodes=5, n_episodes_per_fit=5, quiet=True)
 
     assert all(np.any(model.model.coef_ != 0) for model in agent.approximator.model)
 
@@ -94,15 +94,15 @@ def test_double_fqi(tmpdir):
 def test_double_fqi_history():
     np.random.seed(1)
 
-    mdp = CarOnHill()
+    env = CarOnHill()
     pi = EpsGreedy(epsilon=Parameter(1.))
-    n_actions = mdp.info.action_space.n
-    approximator_params = dict(input_shape=(2,) + mdp.info.observation_space.shape, output_shape=(n_actions,),
+    n_actions = env.info.action_space.n
+    approximator_params = dict(input_shape=(2,) + env.info.observation_space.shape, output_shape=(n_actions,),
                                n_actions=n_actions, n_estimators=10, min_samples_split=5, min_samples_leaf=2)
-    agent = DoubleFQI(mdp.info, pi, FlattenExtraTrees, approximator_params=approximator_params, n_iterations=3,
+    agent = DoubleFQI(env.info, pi, FlattenExtraTrees, approximator_params=approximator_params, n_iterations=3,
                       quiet=True, history_length=2)
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
     dataset = core.evaluate(n_episodes=4, quiet=True)
     agent.fit(dataset)
 

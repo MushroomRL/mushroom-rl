@@ -10,14 +10,16 @@ pytest.importorskip("pybullet")
 from mushroom_rl.utils.pybullet import PyBulletObservationType  # noqa: E402
 
 
-@pytest.mark.parametrize('env, kwargs, name', [('AirHockeyDefendBullet', dict(), 'defend'),
-                                               ('AirHockeyHitBullet', dict(), 'hit'),
-                                               ('AirHockeyPrepareBullet', dict(), 'prepare'),
-                                               ('AirHockeyRepelBullet', dict(), 'repel'),
-                                               ('AirHockeyPrepareBullet', dict(sub_problem='bottom'), 'prepare_bottom'),
-                                               ('AirHockeyHitBullet', dict(init_robot_state='left'), 'hit_left')])
-def test_air_hockey(env, kwargs, name):
-    observations = constant_rollout(Environment.make(env, **kwargs), np.array([1] * 3))
+@pytest.mark.parametrize('env_name, kwargs, name', [
+    ('AirHockeyDefendBullet', dict(), 'defend'),
+    ('AirHockeyHitBullet', dict(), 'hit'),
+    ('AirHockeyPrepareBullet', dict(), 'prepare'),
+    ('AirHockeyRepelBullet', dict(), 'repel'),
+    ('AirHockeyPrepareBullet', dict(sub_problem='bottom'), 'prepare_bottom'),
+    ('AirHockeyHitBullet', dict(init_robot_state='left'), 'hit_left')
+])
+def test_air_hockey(env_name, kwargs, name):
+    observations = constant_rollout(Environment.make(env_name, **kwargs), np.array([1] * 3))
 
     assert np.allclose(observations, np.load(f"tests/environments/pybullet_envs/data/test_air_hockey_{name}.npy"))
 
@@ -53,13 +55,13 @@ def branch_cases():
                                    (True, False, [.3, .1], [2., 0.], None, False)], id='repel')]
 
 
-def evaluate_branches(mdp, cases):
+def evaluate_branches(env, cases):
     np.random.seed(0)
-    mdp.reset()
-    base = mdp._state.copy()
-    position = mdp.get_sim_state_index('puck', PyBulletObservationType.BODY_POS)[:2]
-    velocity = mdp.get_sim_state_index('puck', PyBulletObservationType.BODY_LIN_VEL)[:2]
-    ee = mdp.get_sim_state_index('planar_robot_1/link_striker_ee', PyBulletObservationType.LINK_POS)[:2]
+    env.reset()
+    base = env._state.copy()
+    position = env.get_sim_state_index('puck', PyBulletObservationType.BODY_POS)[:2]
+    velocity = env.get_sim_state_index('puck', PyBulletObservationType.BODY_LIN_VEL)[:2]
+    ee = env.get_sim_state_index('planar_robot_1/link_striker_ee', PyBulletObservationType.LINK_POS)[:2]
     values = list()
     for has_hit, has_bounce, puck_position, puck_velocity, ee_position, absorbing in cases:
         state = base.copy()
@@ -67,16 +69,16 @@ def evaluate_branches(mdp, cases):
         state[velocity] = puck_velocity
         if ee_position is not None:
             state[ee] = ee_position
-        mdp._state = state
-        mdp.has_hit, mdp.has_bounce = has_hit, has_bounce
-        values += [mdp.reward(state, np.ones(3), state, absorbing), float(mdp.is_absorbing(state))]
+        env._state = state
+        env.has_hit, env.has_bounce = has_hit, has_bounce
+        values += [env.reward(state, np.ones(3), state, absorbing), float(env.is_absorbing(state))]
 
     return np.array(values)
 
 
-@pytest.mark.parametrize('name, env, params, cases', branch_cases())
-def test_reward_branches(name, env, params, cases):
-    values = evaluate_branches(Environment.make(env, **params), cases)
+@pytest.mark.parametrize('name, env_name, params, cases', branch_cases())
+def test_reward_branches(name, env_name, params, cases):
+    values = evaluate_branches(Environment.make(env_name, **params), cases)
 
     assert np.allclose(values, np.load(f'tests/environments/pybullet_envs/data/test_reward_branches_{name}.npy'))
 
@@ -92,13 +94,13 @@ def reward_variants():
             pytest.param('hit_position', 'AirHockeyHitBullet', dict(torque_control=False), id='hit_position')]
 
 
-def reward_rollout(mdp, n_steps=100):
+def reward_rollout(env, n_steps=100):
     np.random.seed(0)
-    mdp.reset()
+    env.reset()
     rewards = list()
     for _ in range(n_steps):
-        observation, reward, absorbing, _ = mdp.step(np.random.uniform(mdp.info.action_space.low,
-                                                                       mdp.info.action_space.high))
+        observation, reward, absorbing, _ = env.step(np.random.uniform(env.info.action_space.low,
+                                                                       env.info.action_space.high))
         rewards.append(reward)
         if absorbing:
             break
@@ -106,9 +108,9 @@ def reward_rollout(mdp, n_steps=100):
     return np.array(rewards, dtype=float), observation
 
 
-@pytest.mark.parametrize('name, env, params', reward_variants())
-def test_rewards(name, env, params):
-    rewards, observation = reward_rollout(Environment.make(env, **params))
+@pytest.mark.parametrize('name, env_name, params', reward_variants())
+def test_rewards(name, env_name, params):
+    rewards, observation = reward_rollout(Environment.make(env_name, **params))
 
     assert np.allclose(rewards, np.load(f'tests/environments/pybullet_envs/data/test_rewards_{name}.npy'))
     assert np.allclose(observation, np.load(f'tests/environments/pybullet_envs/data/test_rewards_{name}_obs.npy'))

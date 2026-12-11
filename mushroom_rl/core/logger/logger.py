@@ -96,14 +96,14 @@ class Logger(DataLogger, ConsoleLogger, VideoLogger, WandbLogger):
 
         WandbLogger.__init__(self, wandb_kwargs, base_results_dir, log_dir=results_dir, append=append)
 
-    def log_experiment_info(self, agent, mdp=None, **hyperparams):
+    def log_experiment_info(self, agent, env=None, **hyperparams):
         """
         Log the header of an experiment: the algorithm name, the environment name and the experiment
         hyperparameters. The hyperparameters are also stored on disk through ``log_hyperparameters``.
 
         Args:
             agent (Agent, class): the agent used by the experiment, either the class or an instance;
-            mdp (Environment, None): the environment used by the experiment, either the class or an
+            env (Environment, None): the environment used by the experiment, either the class or an
                 instance. If None, no environment line is logged;
             **hyperparams: set of named hyperparameters describing the experiment.
 
@@ -111,8 +111,8 @@ class Logger(DataLogger, ConsoleLogger, VideoLogger, WandbLogger):
         self.strong_line()
         self.info('Experiment Algorithm: ' + self._object_name(agent))
 
-        if mdp is not None:
-            self.info('Environment: ' + self._object_name(mdp))
+        if env is not None:
+            self.info('Environment: ' + self._object_name(env))
 
         for name, value in hyperparams.items():
             self.info(f'{name}: {self._format_hyperparameter(value)}')

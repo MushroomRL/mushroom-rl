@@ -16,34 +16,34 @@ from mushroom_rl.rl_utils.optimizers import AdaptiveOptimizer
 
 def learn(alg, alg_params, logger=None, n_envs=1):
     if n_envs == 1:
-        mdp = LQR.generate(dimensions=1)
+        env = LQR.generate(dimensions=1)
     else:
-        mdp = MultiprocessEnvironment(LQR, n_envs=n_envs, use_generator=True, dimensions=1)
+        env = MultiprocessEnvironment(LQR, n_envs=n_envs, use_generator=True, dimensions=1)
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
 
-    approximator = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape)
+    approximator = LinearApproximator(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape)
 
-    sigma = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                               output_shape=mdp.info.action_space.shape)
+    sigma = LinearApproximator(input_shape=env.info.observation_space.shape,
+                               output_shape=env.info.action_space.shape)
 
     sigma_weights = 2 * np.ones(sigma.weights_size)
     sigma.set_weights(sigma_weights)
 
     policy = StateStdGaussianPolicy(approximator, sigma)
 
-    agent = alg(mdp.info, policy, **alg_params)
+    agent = alg(env.info, policy, **alg_params)
     if logger is not None:
         agent.set_logger(logger)
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_episodes=10, n_episodes_per_fit=5)
 
     if n_envs > 1:
-        mdp.close_all()
+        env.close_all()
 
     return agent
 

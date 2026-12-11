@@ -13,10 +13,10 @@ class RudinPPO(PPO):
 
     """
 
-    def __init__(self, mdp_info, policy, actor_optimizer, critic_params, n_epochs_policy, batch_size, eps_ppo, lam,
+    def __init__(self, env_info, policy, actor_optimizer, critic_params, n_epochs_policy, batch_size, eps_ppo, lam,
                  ent_coeff=0.0, critic_fit_params=None, schedule='adaptive', desired_kl=0.01, history_length=1,
                  action_history_length=0, device=None):
-        super().__init__(mdp_info, policy, actor_optimizer, critic_params, n_epochs_policy, batch_size, eps_ppo,
+        super().__init__(env_info, policy, actor_optimizer, critic_params, n_epochs_policy, batch_size, eps_ppo,
                          lam, ent_coeff, critic_fit_params, history_length=history_length,
                          action_history_length=action_history_length, device=device)
 
@@ -41,7 +41,7 @@ class RudinPPO(PPO):
 
         batch, state_old = self._parse_dataset(dataset)
 
-        v_target, adv = compute_gae(self._V, batch, self.mdp_info.gamma, self._lambda())
+        v_target, adv = compute_gae(self._V, batch, self.env_info.gamma, self._lambda())
         adv = (adv - torch.mean(adv)) / (torch.std(adv) + 1e-8)
 
         adv = adv.detach()

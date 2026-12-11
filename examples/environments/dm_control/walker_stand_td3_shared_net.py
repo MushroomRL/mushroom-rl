@@ -175,21 +175,21 @@ def experiment(n_epochs, n_steps, n_episode_test, render=True, use_cuda=False, s
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
+    # Environment
     horizon = 500
     gamma = 0.99
-    mdp = DMControl('walker', 'stand', horizon, gamma, use_pixels=True, pixels_width=84, pixels_height=84,
+    env = DMControl('walker', 'stand', horizon, gamma, use_pixels=True, pixels_width=84, pixels_height=84,
                     action_repeat=2)
-    mdp.seed(seed)
+    env.seed(seed)
 
     logger = Logger(TD3.name(), results_dir=None)
-    logger.log_experiment_info(TD3, mdp, n_epochs=n_epochs, n_steps=n_steps, n_episodes_test=n_episode_test)
+    logger.log_experiment_info(TD3, env, n_epochs=n_epochs, n_steps=n_steps, n_episodes_test=n_episode_test)
 
     # Policy
-    n_actions = mdp.info.action_space.shape[0]
+    n_actions = env.info.action_space.shape[0]
     policy_params = dict(sigma=LinearParameter(np.ones(n_actions), threshold_value=.1 * np.ones(n_actions), n=100000),
-                         low=torch.from_numpy(mdp.info.action_space.low).float(),
-                         high=torch.from_numpy(mdp.info.action_space.high).float())
+                         low=torch.from_numpy(env.info.action_space.low).float(),
+                         high=torch.from_numpy(env.info.action_space.high).float())
 
     # Settings
     initial_replay_size = 2000
@@ -201,7 +201,7 @@ def experiment(n_epochs, n_steps, n_episode_test, render=True, use_cuda=False, s
     history_length = 3
 
     # Approximator
-    actor_input_shape = (history_length,) + mdp.info.observation_space.shape
+    actor_input_shape = (history_length,) + env.info.observation_space.shape
     encoder = Encoder(actor_input_shape)
 
     actor_params = dict(network=ActorNetwork,
@@ -209,14 +209,14 @@ def experiment(n_epochs, n_steps, n_episode_test, render=True, use_cuda=False, s
                         feature_dim=feature_dim,
                         encoder=encoder,
                         input_shape=actor_input_shape,
-                        output_shape=mdp.info.action_space.shape)
+                        output_shape=env.info.action_space.shape)
 
     policy = ClippedGaussianPolicy(TorchApproximator(**actor_params), **policy_params)
 
     actor_optimizer = {'class': optim.Adam,
                        'params': {'lr': 1e-4}}
 
-    critic_input_shape = [actor_input_shape, mdp.info.action_space.shape]
+    critic_input_shape = [actor_input_shape, env.info.action_space.shape]
     # one optimizer per critic model: the shared encoder is stepped once per critic model, i.e. twice per fit,
     # hence the halved learning rate
     critic_params = dict(network=CriticNetwork,
@@ -231,7 +231,7 @@ def experiment(n_epochs, n_steps, n_episode_test, render=True, use_cuda=False, s
                          output_shape=())
 
     # Agent
-    agent = TD3(mdp.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size,
+    agent = TD3(env.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size,
                 tau, policy_delay=1, noise_clip=.3,
                 history_length=history_length)
     agent.add_fit_preprocessor(RandomShiftAugmentation(pad=4))
@@ -239,7 +239,7 @@ def experiment(n_epochs, n_steps, n_episode_test, render=True, use_cuda=False, s
     agent.overwrite_actor_parameters([p for p in agent.actor_parameters if id(p) not in encoder_parameters])
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # Fill the replay memory with random samples
     core.learn(n_steps=initial_replay_size, n_steps_per_fit=initial_replay_size)

@@ -10,7 +10,7 @@ class eNAC(PolicyGradient):
     Deisenroth M. P. et al. 2013.
 
     """
-    def __init__(self, mdp_info, policy, optimizer, critic_features=None):
+    def __init__(self, env_info, policy, optimizer, critic_features=None):
         """
         Constructor.
 
@@ -18,15 +18,15 @@ class eNAC(PolicyGradient):
             critic_features (Features, None): features used by the critic.
 
         """
-        super().__init__(mdp_info, policy, optimizer)
+        super().__init__(env_info, policy, optimizer)
         self.phi_c = critic_features
 
         self._add_save_attr(phi_c='pickle')
 
     def _compute_gradient(self, dataset):
-        J = dataset.compute_J(self.mdp_info.gamma)
+        J = dataset.compute_J(self.env_info.gamma)
         d_log_pi = self._d_log_pi(dataset)
-        discount = self.mdp_info.gamma ** np.arange(d_log_pi.shape[1])
+        discount = self.env_info.gamma ** np.arange(d_log_pi.shape[1])
 
         if self.phi_c is None:
             critic_features = np.ones((len(J), 1))

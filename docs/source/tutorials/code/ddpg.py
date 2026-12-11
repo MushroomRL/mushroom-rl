@@ -12,10 +12,10 @@ from mushroom_rl.environments.dm_control_env import DMControl
 from mushroom_rl.policy import OrnsteinUhlenbeckPolicy
 
 
-# MDP
+# Environment
 horizon = 500
 gamma = 0.99
-mdp = DMControl('walker', 'stand', horizon, gamma)
+env = DMControl('walker', 'stand', horizon, gamma)
 
 # Settings
 initial_replay_size = 500
@@ -25,11 +25,11 @@ n_features = 80
 tau = .001
 
 # Approximator
-actor_input_shape = mdp.info.observation_space.shape
+actor_input_shape = env.info.observation_space.shape
 actor_params = dict(network=ActorNetwork,
                     n_features=n_features,
                     input_shape=actor_input_shape,
-                    output_shape=mdp.info.action_space.shape)
+                    output_shape=env.info.action_space.shape)
 
 # Policy
 policy = OrnsteinUhlenbeckPolicy(TorchApproximator(**actor_params), sigma=torch.ones(1) * .2, theta=.15, dt=1e-2)
@@ -37,7 +37,7 @@ policy = OrnsteinUhlenbeckPolicy(TorchApproximator(**actor_params), sigma=torch.
 actor_optimizer = {'class': optim.Adam,
                    'params': {'lr': 1e-5}}
 
-critic_input_shape = [actor_input_shape, mdp.info.action_space.shape]
+critic_input_shape = [actor_input_shape, env.info.action_space.shape]
 critic_params = dict(network=CriticNetwork,
                      optimizer={'class': optim.Adam,
                                 'params': {'lr': 1e-3}},
@@ -47,12 +47,12 @@ critic_params = dict(network=CriticNetwork,
                      output_shape=())
 
 # Agent
-agent = DDPG(mdp.info, policy, actor_optimizer, critic_params,
+agent = DDPG(env.info, policy, actor_optimizer, critic_params,
              batch_size, initial_replay_size, max_replay_size,
              tau)
 
 # Algorithm
-core = Core(agent, mdp)
+core = Core(agent, env)
 
 # Fill the replay memory with random samples
 core.learn(n_steps=initial_replay_size, n_steps_per_fit=initial_replay_size)

@@ -36,14 +36,14 @@ def experiment(alg, n_epochs, n_steps, n_steps_test, render=True, use_cuda=False
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
+    # Environment
     horizon = 200
     gamma = 0.99
-    mdp = Gymnasium('Pendulum-v1', horizon, gamma, headless=False)
-    mdp.seed(seed)
+    env = Gymnasium('Pendulum-v1', horizon, gamma, headless=False)
+    env.seed(seed)
 
     logger = Logger(alg.name(), results_dir=None)
-    logger.log_experiment_info(alg, mdp, n_epochs=n_epochs, n_steps=n_steps, n_steps_test=n_steps_test)
+    logger.log_experiment_info(alg, env, n_epochs=n_epochs, n_steps=n_steps, n_steps_test=n_steps_test)
 
     # Settings
     initial_replay_size = 500
@@ -53,11 +53,11 @@ def experiment(alg, n_epochs, n_steps, n_steps_test, render=True, use_cuda=False
     tau = .001
 
     # Approximator
-    actor_input_shape = mdp.info.observation_space.shape
+    actor_input_shape = env.info.observation_space.shape
     actor_params = dict(network=ActorNetwork,
                         n_features=n_features,
                         input_shape=actor_input_shape,
-                        output_shape=mdp.info.action_space.shape)
+                        output_shape=env.info.action_space.shape)
 
     # Policy
     policy = OrnsteinUhlenbeckPolicy(TorchApproximator(**actor_params), sigma=torch.ones(1) * .2, theta=.15, dt=1e-2)
@@ -65,7 +65,7 @@ def experiment(alg, n_epochs, n_steps, n_steps_test, render=True, use_cuda=False
     actor_optimizer = {'class': optim.Adam,
                        'params': {'lr': .001}}
 
-    critic_input_shape = [actor_input_shape, mdp.info.action_space.shape]
+    critic_input_shape = [actor_input_shape, env.info.action_space.shape]
     critic_params = dict(network=CriticNetwork,
                          optimizer={'class': optim.Adam,
                                     'params': {'lr': .001}},
@@ -75,10 +75,10 @@ def experiment(alg, n_epochs, n_steps, n_steps_test, render=True, use_cuda=False
                          output_shape=())
 
     # Agent
-    agent = alg(mdp.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size, tau)
+    agent = alg(env.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size, tau)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     core.learn(n_steps=initial_replay_size, n_steps_per_fit=initial_replay_size)
 

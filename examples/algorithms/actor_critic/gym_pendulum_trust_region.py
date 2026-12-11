@@ -38,20 +38,20 @@ def experiment(alg, env_id, horizon, gamma, n_epochs, n_steps, n_steps_per_fit, 
 
     TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    # MDP
-    mdp = Gymnasium(env_id, horizon, gamma, headless=False)
-    mdp.seed(seed)
+    # Environment
+    env = Gymnasium(env_id, horizon, gamma, headless=False)
+    env.seed(seed)
 
     console_log_level = logging.DEBUG if debug else logging.INFO
     logger = Logger(alg.name(), results_dir=None, console_log_level=console_log_level)
-    logger.log_experiment_info(alg, mdp, n_epochs=n_epochs, n_steps=n_steps,
+    logger.log_experiment_info(alg, env, n_epochs=n_epochs, n_steps=n_steps,
                                n_steps_per_fit=n_steps_per_fit, n_episodes_test=n_episodes_test,
                                **alg_params, **policy_params)
 
     # Policy
     policy = GaussianTorchPolicy(ActorNetwork,
-                                 mdp.info.observation_space.shape,
-                                 mdp.info.action_space.shape,
+                                 env.info.observation_space.shape,
+                                 env.info.action_space.shape,
                                  **policy_params)
 
     # Agent
@@ -61,13 +61,13 @@ def experiment(alg, env_id, horizon, gamma, n_epochs, n_steps, n_steps_per_fit, 
                          loss=F.mse_loss,
                          n_features=32,
                          batch_size=64,
-                         input_shape=mdp.info.observation_space.shape,
+                         input_shape=env.info.observation_space.shape,
                          output_shape=())
 
-    agent = alg(mdp.info, policy, critic_params=critic_params, **alg_params)
+    agent = alg(env.info, policy, critic_params=critic_params, **alg_params)
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     dataset = core.evaluate(n_episodes=n_episodes_test, render=False)
 

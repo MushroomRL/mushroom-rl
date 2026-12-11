@@ -58,16 +58,16 @@ class Push(Panda):
             **viewer_params,
         )
 
-    def _modify_mdp_info(self, mdp_info):
-        mdp_info = super()._modify_mdp_info(mdp_info)
+    def _modify_env_info(self, env_info):
+        env_info = super()._modify_env_info(env_info)
 
         self.obs_helper.add_obs("rel_cube_pos", 3)
         self.obs_helper.add_obs("rel_goal_pos", 3)
         self.obs_helper.add_obs("robot_contact_force", 3)
         self.obs_helper.add_obs("gripper_contact_force", 3)
 
-        mdp_info.observation_space = Box(*self.obs_helper.get_obs_limits())
-        return mdp_info
+        env_info.observation_space = Box(*self.obs_helper.get_obs_limits())
+        return env_info
 
     def _create_observation(self, obs):
         obs = super()._create_observation(obs)

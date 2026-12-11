@@ -50,23 +50,23 @@ def plot_results(curves, exp):
 def experiment(algorithm_class, exp, seed):
     np.random.seed(seed)
 
-    # MDP
+    # Environment
     path = get_data_dir(__file__) / 'double_chain'
     p = np.load(path / 'p.npy')
     rew = np.load(path / 'rew.npy')
-    mdp = FiniteMDP(p, rew, gamma=.9)
+    env = FiniteMDP(p, rew, gamma=.9)
 
     # Policy
     epsilon = Parameter(value=1.)
     pi = EpsGreedy(epsilon=epsilon)
 
     # Agent
-    learning_rate = DecayParameter(value=1., exp=exp, shape=mdp.info.size)
-    agent = algorithm_class(mdp.info, pi, learning_rate=learning_rate)
+    learning_rate = DecayParameter(value=1., exp=exp, shape=env.info.size)
+    agent = algorithm_class(env.info, pi, learning_rate=learning_rate)
 
     # Algorithm
     collect_Q = CollectQ(agent.Q)
-    core = Core(agent, mdp, callbacks_fit=[collect_Q])
+    core = Core(agent, env, callbacks_fit=[collect_Q])
 
     # Train
     core.learn(n_steps=20000, n_steps_per_fit=1, quiet=True)

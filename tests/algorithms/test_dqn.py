@@ -44,9 +44,9 @@ def get_variant_params(alg):
     return variant_params.get(alg, dict())
 
 
-def learn(alg, alg_params, logger=None, n_models=None, randomness=None, mdp=None):
-    # MDP
-    mdp = CartPole() if mdp is None else mdp
+def learn(alg, alg_params, logger=None, n_models=None, randomness=None, env=None):
+    # Environment
+    env = CartPole() if env is None else env
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
@@ -56,14 +56,14 @@ def learn(alg, alg_params, logger=None, n_models=None, randomness=None, mdp=None
     pi = EpsGreedy(epsilon=epsilon_random, backend='torch', device=alg_params.get('device'))
 
     # Approximator
-    input_shape = mdp.info.observation_space.shape
+    input_shape = env.info.observation_space.shape
     approximator_params = dict(network=QNetwork if alg not in [CategoricalDQN, Rainbow] else FeatureNetwork,
                                optimizer={'class': optim.Adam,
                                           'params': {'lr': .001}},
                                loss=F.smooth_l1_loss if alg not in [CategoricalDQN, Rainbow] else None,
                                input_shape=input_shape,
-                               output_shape=mdp.info.action_space.size,
-                               n_actions=mdp.info.action_space.n,
+                               output_shape=env.info.action_space.size,
+                               n_actions=env.info.action_space.n,
                                n_features=2,
                                n_layers=0
                                )
@@ -75,14 +75,14 @@ def learn(alg, alg_params, logger=None, n_models=None, randomness=None, mdp=None
         approximator_params['randomness'] = randomness
 
     # Agent
-    agent = alg(mdp.info, pi, approximator_params=approximator_params,
+    agent = alg(env.info, pi, approximator_params=approximator_params,
                 **get_variant_params(alg), **alg_params)
 
     if logger is not None:
         agent.set_logger(logger)
 
     # Algorithm
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_steps=500, n_steps_per_fit=5)
 
@@ -112,15 +112,15 @@ def test_dqn_vectorized(device, tmpdir):
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
 
-    mdp = ChainVecEnv(8, device)
+    env = ChainVecEnv(8, device)
     epsilon = LinearParameter(1., .1, 20)
     pi = EpsGreedy(epsilon, backend='torch')
     approximator_params = dict(network=QNetwork, optimizer={'class': optim.Adam, 'params': {'lr': .001}},
                                loss=F.smooth_l1_loss, input_shape=(2,), output_shape=(3,), n_actions=3, n_features=2,
                                n_layers=0)
-    agent = DQN(mdp.info, pi, approximator_params=approximator_params, batch_size=16,
+    agent = DQN(env.info, pi, approximator_params=approximator_params, batch_size=16,
                 replay_memory=ReplayMemory(32, 200), target_update_frequency=10)
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_steps=160, n_steps_per_fit=8)
     assert agent._n_updates > 0
@@ -159,9 +159,9 @@ def test_options(device):
     beta = LinearParameter(.4, threshold_value=1, n=500 // 5)
     replay_memory = PrioritizedReplayMemory(100, 500, alpha=.6, beta=beta)
 
-    w = learn(DQN, params, mdp=ScaledCartPole()).approximator.get_weights()
+    w = learn(DQN, params, env=ScaledCartPole()).approximator.get_weights()
     w_prioritized = learn(DQN, dict(params, replay_memory=replay_memory, predict_params=dict(prediction='min')),
-                          n_models=2, mdp=ScaledCartPole()).approximator.get_weights()
+                          n_models=2, env=ScaledCartPole()).approximator.get_weights()
 
     tu.assert_recorded(w, 'test_dqn_options', device)
     tu.assert_recorded(w_prioritized, 'test_dqn_options_prioritized', device)

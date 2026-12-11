@@ -14,15 +14,15 @@ observation used as policy input and updates its statistics once per ``fit``; se
 
 They also differ in the array backend they see. A core preprocessor is applied to the environment's
 observations and an agent preprocessor to the agent's, which need not be the same backend. The ``backend``
-argument of the constructor selects it, defaulting to the MDP one, so an agent preprocessor built for an
+argument of the constructor selects it, defaulting to the environment one, so an agent preprocessor built for an
 agent whose backend differs from the environment's must be given it explicitly::
 
-    agent.add_agent_preprocessor(StandardizationPreprocessor(mdp.info, backend='torch'))
+    agent.add_agent_preprocessor(StandardizationPreprocessor(env.info, backend='torch'))
 
-The ``device`` argument works the same way for the statistics the preprocessor keeps: it defaults to the MDP
+The ``device`` argument works the same way for the statistics the preprocessor keeps: it defaults to the environment
 device, so an agent preprocessor running on a device other than the environment's must be given it explicitly::
 
-    agent.add_agent_preprocessor(StandardizationPreprocessor(mdp.info, backend='torch', device='cuda'))
+    agent.add_agent_preprocessor(StandardizationPreprocessor(env.info, backend='torch', device='cuda'))
 
 .. automodule:: mushroom_rl.rl_utils.preprocessors
     :private-members:

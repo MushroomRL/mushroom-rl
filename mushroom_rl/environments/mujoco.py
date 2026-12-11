@@ -1,6 +1,6 @@
 import mujoco
 import numpy as np
-from mushroom_rl.core import Environment, MDPInfo
+from mushroom_rl.core import Environment, EnvInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.utils.mujoco import MuJoCoObservationHelper, MujocoViewer
 
@@ -40,7 +40,7 @@ class MuJoCo(Environment):
                during simulation via ``check_collision``. The entries are given as: ``(key, geom_names)``, where key is
                a string for later referencing in the "check_collision" method, and geom_names is a list of geom names
                in the XML specification.
-            max_joint_vel (list, None): A list with the maximum joint velocities which are provided in the mdp_info.
+            max_joint_vel (list, None): A list with the maximum joint velocities which are provided in the env_info.
                The list has to define a maximum velocity for every occurrence of JOINT_VEL in the observation_spec. The
                velocity will not be limited in mujoco
             **viewer_params: other parameters to be passed to the viewer.
@@ -86,11 +86,11 @@ class MuJoCo(Environment):
         # Pre-process the collision groups for "fast" detection of contacts
         self.collision_groups = self._build_collision_groups(collision_groups)
 
-        # Finally, we create the MDP information and call the constructor of
+        # Finally, we create the environment information and call the constructor of
         # the parent class
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, self.dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, self.dt)
 
-        mdp_info = self._modify_mdp_info(mdp_info)
+        env_info = self._modify_env_info(env_info)
 
         # set the warning callback to stop the simulation when a mujoco warning occurs
         mujoco.set_mju_user_warning(self.user_warning_raise_exception)
@@ -102,7 +102,7 @@ class MuJoCo(Environment):
         else:
             self._recompute_action_per_step = True
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def seed(self, seed):
         np.random.seed(seed)
@@ -163,19 +163,19 @@ class MuJoCo(Environment):
             del self._viewer
             self._viewer = None
 
-    def _modify_mdp_info(self, mdp_info):
+    def _modify_env_info(self, env_info):
         """
-        This method can be overridden to modify the automatically generated MDPInfo data structure.
-        By default, returns the given mdp_info structure unchanged.
+        This method can be overridden to modify the automatically generated EnvInfo data structure.
+        By default, returns the given env_info structure unchanged.
 
         Args:
-            mdp_info (MDPInfo): the MDPInfo structure automatically computed by the environment.
+            env_info (EnvInfo): the EnvInfo structure automatically computed by the environment.
 
         Returns:
-            The modified MDPInfo data structure.
+            The modified EnvInfo data structure.
 
         """
-        return mdp_info
+        return env_info
 
     def _build_collision_groups(self, collision_groups):
         """
@@ -580,7 +580,7 @@ class MultiMuJoCo(MuJoCo):
                 during simulation via ``check_collision``. The entries are given as: ``(key, geom_names)``, where key is
                 a string for later referencing in the "check_collision" method, and geom_names is a list of geom names
                 in the XML specification.
-            max_joint_vel (list, None): A list with the maximum joint velocities which are provided in the mdp_info.
+            max_joint_vel (list, None): A list with the maximum joint velocities which are provided in the env_info.
                 The list has to define a maximum velocity for every occurrence of JOINT_VEL in the observation_spec. The
                 velocity will not be limited in mujoco.
             random_env_reset (bool): If True, a random environment/model is chosen after each episode. If False, it is
@@ -640,11 +640,11 @@ class MultiMuJoCo(MuJoCo):
         # Pre-process the collision groups for "fast" detection of contacts
         self.collision_groups = self._build_collision_groups(collision_groups)
 
-        # Finally, we create the MDP information and call the constructor of
+        # Finally, we create the environment information and call the constructor of
         # the parent class
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, self.dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, self.dt)
 
-        mdp_info = self._modify_mdp_info(mdp_info)
+        env_info = self._modify_env_info(env_info)
 
         # set the warning callback to stop the simulation when a mujoco warning occurs
         mujoco.set_mju_user_warning(self.user_warning_raise_exception)
@@ -657,7 +657,7 @@ class MultiMuJoCo(MuJoCo):
             self._recompute_action_per_step = True
 
         # call grad-parent class, not MuJoCo
-        super(MuJoCo, self).__init__(mdp_info)
+        super(MuJoCo, self).__init__(env_info)
 
     def reset(self, obs=None):
         mujoco.mj_resetData(self._model, self._data)

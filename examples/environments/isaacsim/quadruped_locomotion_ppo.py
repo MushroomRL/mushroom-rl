@@ -50,19 +50,19 @@ def experiment(alg, robot, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, 
     if seed is not None:
         torch.manual_seed(seed)
 
-    # MDP
-    mdp = ROBOTS[robot](n_envs, horizon, True)
+    # Environment
+    env = ROBOTS[robot](n_envs, horizon, True)
 
     logger = Logger(f'RudinPPO_{robot}', results_dir=get_log_dir(__file__), log_console=True,
                     use_timestamp=True)
-    logger.log_experiment_info(alg, mdp, n_epochs=n_epochs, n_steps=n_steps,
+    logger.log_experiment_info(alg, env, n_epochs=n_epochs, n_steps=n_steps,
                                n_steps_per_fit=n_steps_per_fit, n_episodes_test=n_episodes_test,
                                n_envs=n_envs, horizon=horizon, robot=robot, **alg_params, **policy_params)
 
     # Policy
     policy = GaussianTorchPolicy(ActorNetwork,
-                                 mdp.info.observation_space.shape,
-                                 mdp.info.action_space.shape,
+                                 env.info.observation_space.shape,
+                                 env.info.action_space.shape,
                                  **policy_params)
 
     # Agent
@@ -73,14 +73,14 @@ def experiment(alg, robot, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, 
                          n_features=[512, 256, 128],
                          batch_size=int((4096 * 24) / 16),
                          use_cuda=True,
-                         input_shape=mdp.info.observation_space.shape,
+                         input_shape=env.info.observation_space.shape,
                          output_shape=())
 
-    agent = alg(mdp.info, policy, critic_params=critic_params, **alg_params)
-    agent.add_agent_preprocessor(StandardizationPreprocessor(mdp.info, backend='torch'))
+    agent = alg(env.info, policy, critic_params=critic_params, **alg_params)
+    agent.add_agent_preprocessor(StandardizationPreprocessor(env.info, backend='torch'))
 
     # Algorithm
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # RUN
     dataset = core.evaluate(n_episodes=n_episodes_test, render=render, record=render)

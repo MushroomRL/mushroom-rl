@@ -25,11 +25,11 @@ def learn(alg, approximator_class=LinearApproximator, distribution_class=Gaussia
     np.random.seed(1)
     torch.manual_seed(1)
 
-    # MDP
-    mdp = LQR.generate(dimensions=2)
+    # Environment
+    env = LQR.generate(dimensions=2)
 
-    approximator = approximator_class(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape)
+    approximator = approximator_class(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape)
     policy = DeterministicPolicy(approximator)
     n = policy.weights_size
 
@@ -42,10 +42,10 @@ def learn(alg, approximator_class=LinearApproximator, distribution_class=Gaussia
 
     distribution = distribution_class(mu, sigma)
 
-    agent = alg(mdp.info, distribution, policy, **alg_params)
+    agent = alg(env.info, distribution, policy, **alg_params)
     if logger is not None:
         agent.set_logger(logger)
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_episodes=n_episodes, n_episodes_per_fit=n_episodes)
 
@@ -56,11 +56,11 @@ def learn_vectorized(alg, **alg_params):
     np.random.seed(1)
     torch.manual_seed(1)
 
-    # MDP
-    mdp = MultiprocessEnvironment(LQR, dimensions=2, n_envs=5, use_generator=True)
+    # Environment
+    env = MultiprocessEnvironment(LQR, dimensions=2, n_envs=5, use_generator=True)
 
-    approximator = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape)
+    approximator = LinearApproximator(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape)
 
     policy = DeterministicPolicy(mu=approximator)
 
@@ -68,13 +68,13 @@ def learn_vectorized(alg, **alg_params):
     sigma = 1e-3 * np.ones(policy.weights_size)
     distribution = GaussianDiagonalDistribution(mu, sigma)
 
-    agent = alg(mdp.info, distribution, policy, **alg_params)
-    core = Core(agent, mdp)
+    agent = alg(env.info, distribution, policy, **alg_params)
+    core = Core(agent, env)
 
     try:
         core.learn(n_episodes=25, n_episodes_per_fit=5, quiet=True)
     finally:
-        mdp.close_all()
+        env.close_all()
 
     return agent
 
@@ -83,17 +83,17 @@ def test_black_box_evaluate_greedy_uses_distribution_mean():
     np.random.seed(1)
     torch.manual_seed(1)
 
-    mdp = LQR.generate(dimensions=2)
+    env = LQR.generate(dimensions=2)
 
-    approximator = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape)
+    approximator = LinearApproximator(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape)
     policy = DeterministicPolicy(approximator)
     n = policy.weights_size
     mu, sigma = np.zeros(n), 1e-1 * np.ones(n)
     distribution = GaussianDiagonalDistribution(mu, sigma)
 
-    agent = REPS(mdp.info, distribution, policy, eps=.7)
-    core = Core(agent, mdp)
+    agent = REPS(env.info, distribution, policy, eps=.7)
+    core = Core(agent, env)
 
     dataset = core.evaluate(n_episodes=3, greedy=True, quiet=True)
 
@@ -106,23 +106,23 @@ def test_black_box_evaluate_vectorized_greedy_uses_distribution_mean():
     np.random.seed(1)
     torch.manual_seed(1)
 
-    mdp = MultiprocessEnvironment(LQR, dimensions=2, n_envs=5, use_generator=True)
+    env = MultiprocessEnvironment(LQR, dimensions=2, n_envs=5, use_generator=True)
 
-    approximator = LinearApproximator(input_shape=mdp.info.observation_space.shape,
-                                      output_shape=mdp.info.action_space.shape)
+    approximator = LinearApproximator(input_shape=env.info.observation_space.shape,
+                                      output_shape=env.info.action_space.shape)
     policy = DeterministicPolicy(mu=approximator)
 
     mu = np.zeros(policy.weights_size)
     sigma = 1e-1 * np.ones(policy.weights_size)
     distribution = GaussianDiagonalDistribution(mu, sigma)
 
-    agent = REPS(mdp.info, distribution, policy, eps=.7)
-    core = Core(agent, mdp)
+    agent = REPS(env.info, distribution, policy, eps=.7)
+    core = Core(agent, env)
 
     try:
         dataset = core.evaluate(n_episodes=5, greedy=True, quiet=True)
     finally:
-        mdp.close_all()
+        env.close_all()
 
     expected_theta = distribution.mean()
     for theta in dataset.theta:

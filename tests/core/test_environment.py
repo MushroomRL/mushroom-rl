@@ -1,13 +1,13 @@
 import numpy as np
 import pytest
 
-from mushroom_rl.core import Environment, MDPInfo, VectorizedEnvironment, register_env
+from mushroom_rl.core import Environment, EnvInfo, VectorizedEnvironment, register_env
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.environments import LQR
 
 
 def make_info(n_envs=1):
-    return MDPInfo(Box(-1., 1., (3,)), Box(-1., 1., (2,)), 0.9, 10, n_envs=n_envs)
+    return EnvInfo(Box(-1., 1., (3,)), Box(-1., 1., (2,)), 0.9, 10, n_envs=n_envs)
 
 
 def test_register():

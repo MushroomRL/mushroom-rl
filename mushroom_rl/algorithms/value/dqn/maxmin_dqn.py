@@ -11,7 +11,7 @@ class MaxminDQN(DQN):
     Lan Q. et al. 2020.
 
     """
-    def __init__(self, mdp_info, policy, approximator=TorchApproximator, n_approximators=2, **params):
+    def __init__(self, env_info, policy, approximator=TorchApproximator, n_approximators=2, **params):
         """
         Constructor.
 
@@ -27,7 +27,7 @@ class MaxminDQN(DQN):
         params['approximator_params']['prediction'] = 'min'
         params['approximator_params']['shared_optimizer'] = False
 
-        super().__init__(mdp_info, policy, approximator, **params)
+        super().__init__(env_info, policy, approximator, **params)
 
     def fit(self, dataset):
         self._fit_params['idx'] = torch.randint(len(self.approximator), (1,)).item()

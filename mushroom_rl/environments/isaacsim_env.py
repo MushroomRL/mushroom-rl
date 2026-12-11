@@ -11,7 +11,7 @@ import isaacsim.core.experimental.utils.app as app_utils
 import isaacsim.core.experimental.utils.stage as stage_utils
 from isaacsim.core.simulation_manager import PhysxGpuCfg, PhysxScene, SimulationManager
 
-from mushroom_rl.core import VectorizedEnvironment, MDPInfo
+from mushroom_rl.core import VectorizedEnvironment, EnvInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.utils import TorchUtils
 from mushroom_rl.utils.isaac_sim import ObservationHelper, ActuationHelper, ActuationType
@@ -106,13 +106,13 @@ class IsaacSim(VectorizedEnvironment):
         assert action_limits[0].dtype == action_limits[1].dtype
         action_space = Box(*action_limits, data_type=action_limits[0].dtype)
 
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, self.dt, 'torch', n_envs=num_envs)
-        mdp_info = self._modify_mdp_info(mdp_info)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, self.dt, 'torch', n_envs=num_envs)
+        env_info = self._modify_env_info(env_info)
 
         self._recompute_action_per_step = type(self)._compute_action != IsaacSim._compute_action
         self._obs = None
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def step_all(self, env_mask, action):
         """
@@ -495,19 +495,19 @@ class IsaacSim(VectorizedEnvironment):
         """
         pass
 
-    def _modify_mdp_info(self, mdp_info):
+    def _modify_env_info(self, env_info):
         """
-        This method can be overridden to modify the automatically generated MDPInfo data structure.
-        By default, returns the given mdp_info structure unchanged.
+        This method can be overridden to modify the automatically generated EnvInfo data structure.
+        By default, returns the given env_info structure unchanged.
 
         Args:
-            mdp_info (MDPInfo): The MDPInfo structure automatically computed by the environment.
+            env_info (EnvInfo): The EnvInfo structure automatically computed by the environment.
 
         Returns:
-            The modified MDPInfo data structure.
+            The modified EnvInfo data structure.
 
         """
-        return mdp_info
+        return env_info
 
     def _create_info_dictionary(self, obs):
         """

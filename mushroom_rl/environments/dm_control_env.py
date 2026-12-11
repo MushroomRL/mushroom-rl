@@ -4,7 +4,7 @@ from dm_control import suite
 from dm_control.suite.wrappers import pixels
 
 
-from mushroom_rl.core import Environment, MDPInfo, register_env
+from mushroom_rl.core import Environment, EnvInfo, register_env
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.utils.viewer import ImageViewer
 
@@ -43,7 +43,7 @@ class DMControl(Environment):
         """
         assert action_repeat >= 1, 'action_repeat must be at least 1.'
 
-        # MDP creation
+        # Environment creation
         self._domain_name = domain_name
         self._task_name = task_name
         self._action_repeat = action_repeat
@@ -66,17 +66,17 @@ class DMControl(Environment):
             self._convert_observation_space = self._convert_observation_space_vector
             self._convert_observation = self._convert_observation_vector
 
-        # MDP properties
+        # Environment properties
         action_space = self._convert_action_space(self.env.action_spec())
         observation_space = self._convert_observation_space(self.env.observation_spec())
-        mdp_info = MDPInfo(observation_space, action_space, gamma, horizon, dt)
+        env_info = EnvInfo(observation_space, action_space, gamma, horizon, dt)
 
         self._height_screen = height_screen
         self._width_screen = width_screen
         self._viewer = ImageViewer((self._width_screen, self._height_screen), dt, software_framebuffer=True)
         self._camera_id = camera_id
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
         self._state = None
 

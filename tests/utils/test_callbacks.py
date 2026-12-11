@@ -3,7 +3,7 @@ import pytest
 
 from helper.dummies import DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import Core, MDPInfo, Box, VectorizedEnvironment
+from mushroom_rl.core import Core, EnvInfo, Box, VectorizedEnvironment
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.environments import GridWorld
 from mushroom_rl.algorithms.value import SARSA, DoubleQLearning
@@ -28,12 +28,12 @@ class CountdownVectorizedEnv(VectorizedEnvironment):
         n_envs = 4
         observation_space = Box(0, 10, shape=(1,))
         action_space = Box(-1, 1, shape=(1,))
-        mdp_info = MDPInfo(observation_space, action_space, 0.99, 50, backend='numpy', n_envs=n_envs)
+        env_info = EnvInfo(observation_space, action_space, 0.99, 50, backend='numpy', n_envs=n_envs)
 
         self._lengths = np.array([3, 4, 5, 6])
         self._state = np.zeros((n_envs, 1))
 
-        super().__init__(mdp_info)
+        super().__init__(env_info)
 
     def reset_all(self, env_mask, state=None):
         idxs = np.arange(self.info.n_envs)[env_mask]
@@ -85,19 +85,19 @@ def test_collect_dataset():
     np.random.seed(42)
     callback = CollectDataset()
 
-    mdp = GridWorld.from_size(4, 4, (2, 2), goal_reward=10.)
+    env = GridWorld.from_size(4, 4, (2, 2), goal_reward=10.)
 
     eps = Parameter(0.1)
     pi = EpsGreedy(eps)
     alpha = Parameter(0.2)
-    agent = SARSA(mdp.info, pi, alpha)
+    agent = SARSA(env.info, pi, alpha)
 
     last_flags = list()
 
     def record_last(sample):
         last_flags.append(bool(sample[5]))
 
-    core = Core(agent, mdp, callbacks_fit=[callback], callback_step=record_last)
+    core = Core(agent, env, callbacks_fit=[callback], callback_step=record_last)
 
     core.learn(n_steps=10, n_steps_per_fit=1, quiet=True)
 
@@ -118,19 +118,19 @@ def test_collect_dataset():
     np.random.seed(42)
     callback = CollectDataset(initial_capacity=2)
 
-    mdp = GridWorld.from_size(4, 4, (2, 2), goal_reward=10.)
+    env = GridWorld.from_size(4, 4, (2, 2), goal_reward=10.)
 
     eps = Parameter(0.1)
     pi = EpsGreedy(eps)
     alpha = Parameter(0.2)
-    agent = SARSA(mdp.info, pi, alpha)
+    agent = SARSA(env.info, pi, alpha)
 
     last_flags = list()
 
     def record_last(sample):
         last_flags.append(bool(sample[5]))
 
-    core = Core(agent, mdp, callbacks_fit=[callback], callback_step=record_last)
+    core = Core(agent, env, callbacks_fit=[callback], callback_step=record_last)
 
     core.learn(n_steps=20, n_steps_per_fit=1, quiet=True)
 
@@ -166,17 +166,17 @@ def test_collect_dataset_vectorized():
 
 def test_collect_Q():
     np.random.seed(42)
-    mdp = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
+    env = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
 
     eps = Parameter(0.1)
     pi = EpsGreedy(eps)
     alpha = Parameter(0.1)
-    agent = SARSA(mdp.info, pi, alpha)
+    agent = SARSA(env.info, pi, alpha)
 
     callback_q = CollectQ(agent.Q)
     callback_max_q = CollectMaxQ(agent.Q, np.array([2]))
 
-    core = Core(agent, mdp, callbacks_fit=[callback_q, callback_max_q])
+    core = Core(agent, env, callbacks_fit=[callback_q, callback_max_q])
 
     core.learn(n_steps=1000, n_steps_per_fit=1, quiet=True)
 
@@ -198,16 +198,16 @@ def test_collect_Q():
 
 def test_collect_parameter():
     np.random.seed(42)
-    mdp = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
+    env = GridWorld.from_size(3, 3, (2, 2), goal_reward=10.)
 
-    eps = DecayParameter(value=1, exp=.5, shape=mdp.info.observation_space.size)
+    eps = DecayParameter(value=1, exp=.5, shape=env.info.observation_space.size)
     pi = EpsGreedy(eps)
     alpha = Parameter(0.1)
-    agent = SARSA(mdp.info, pi, alpha)
+    agent = SARSA(env.info, pi, alpha)
 
     callback_eps = CollectParameters(eps, 1)
 
-    core = Core(agent, mdp, callbacks_fit=[callback_eps])
+    core = Core(agent, env, callbacks_fit=[callback_eps])
 
     core.learn(n_steps=30, n_steps_per_fit=1, quiet=True)
 
@@ -219,9 +219,9 @@ def test_collect_parameter():
     callback_eps.clean()
     assert callback_eps.get() == []
 
-    agent = DoubleQLearning(mdp.info, EpsGreedy(Parameter(0.1)), Parameter(0.1))
+    agent = DoubleQLearning(env.info, EpsGreedy(Parameter(0.1)), Parameter(0.1))
     callback_q = CollectQ(agent.Q)
-    Core(agent, mdp, callbacks_fit=[callback_q]).learn(n_steps=50, n_steps_per_fit=1, quiet=True)
+    Core(agent, env, callbacks_fit=[callback_q]).learn(n_steps=50, n_steps_per_fit=1, quiet=True)
 
     assert len(callback_q.get()) == 50
     assert np.array_equal(callback_q.get()[-1], np.mean([agent.Q[0].table, agent.Q[1].table], 0))

@@ -13,7 +13,7 @@ class LSPI(BatchTD):
     Lagoudakis M. G. and Parr R. 2003.
 
     """
-    def __init__(self, mdp_info, policy, approximator_params=None, epsilon=1e-2, fit_params=None):
+    def __init__(self, env_info, policy, approximator_params=None, epsilon=1e-2, fit_params=None):
         """
         Constructor.
 
@@ -25,7 +25,7 @@ class LSPI(BatchTD):
 
         self._add_save_attr(_epsilon='mushroom')
 
-        super().__init__(mdp_info, policy, LinearApproximator, approximator_params, fit_params)
+        super().__init__(env_info, policy, LinearApproximator, approximator_params, fit_params)
 
     def fit(self, dataset):
         dataset = dataset.flatten()
@@ -35,7 +35,7 @@ class LSPI(BatchTD):
         phi_state = self.approximator.model.phi(state)
         phi_next_state = self.approximator.model.phi(next_state)
 
-        phi_state_action = Features.get_action_features(phi_state, action, self.mdp_info.action_space.n)
+        phi_state_action = Features.get_action_features(phi_state, action, self.env_info.action_space.n)
 
         norm = np.inf
         while norm > self._epsilon():
@@ -45,9 +45,9 @@ class LSPI(BatchTD):
 
             next_action = np.argmax(q, axis=1).reshape(-1, 1)
             phi_next_state_next_action = Features.get_action_features(phi_next_state, next_action,
-                                                                      self.mdp_info.action_space.n)
+                                                                      self.env_info.action_space.n)
 
-            tmp = phi_state_action - self.mdp_info.gamma * phi_next_state_next_action
+            tmp = phi_state_action - self.env_info.gamma * phi_next_state_next_action
             A = phi_state_action.T.dot(tmp)
             b = (phi_state_action.T.dot(reward)).reshape(-1, 1)
 

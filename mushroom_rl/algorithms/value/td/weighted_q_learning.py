@@ -11,7 +11,7 @@ class WeightedQLearning(TD):
     D'Eramo C. et al. 2016.
 
     """
-    def __init__(self, mdp_info, policy, learning_rate, sampling=True, precision=1000):
+    def __init__(self, env_info, policy, learning_rate, sampling=True, precision=1000):
         """
         Constructor.
 
@@ -22,7 +22,7 @@ class WeightedQLearning(TD):
                 version.
 
         """
-        Q = Table(mdp_info.size)
+        Q = Table(env_info.size)
         self._sampling = sampling
         self._precision = precision
 
@@ -37,20 +37,20 @@ class WeightedQLearning(TD):
             _w2='mushroom'
         )
 
-        super().__init__(mdp_info, policy, Q, learning_rate)
+        super().__init__(env_info, policy, Q, learning_rate)
 
-        self._n_updates = Table(mdp_info.size)
-        self._sigma = Table(mdp_info.size, initial_value=1e10)
-        self._Q2 = Table(mdp_info.size)
-        self._w1 = Table(mdp_info.size)
-        self._w2 = Table(mdp_info.size)
+        self._n_updates = Table(env_info.size)
+        self._sigma = Table(env_info.size, initial_value=1e10)
+        self._Q2 = Table(env_info.size)
+        self._w1 = Table(env_info.size)
+        self._w2 = Table(env_info.size)
 
     def _update(self, state, action, reward, next_state, absorbing):
         q_current = self.Q[state, action]
         q2_current = self._Q2[state, action]
         q_next = self._next_q(next_state) if not absorbing else 0.
 
-        target = reward + self.mdp_info.gamma * q_next
+        target = reward + self.env_info.gamma * q_next
 
         alpha = self._alpha(state, action)
 

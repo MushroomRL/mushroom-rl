@@ -16,7 +16,7 @@ from mushroom_rl.rl_utils.parameters import Parameter
 
 def learn(alg):
     n_steps = 50
-    mdp = InvertedPendulum(horizon=n_steps)
+    env = InvertedPendulum(horizon=n_steps)
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
@@ -27,21 +27,21 @@ def learn(alg):
     alpha_theta = Parameter(.001 / n_tilings)
     alpha_v = Parameter(.1 / n_tilings)
     tilings = Tiles.generate(n_tilings-1, [1, 1],
-                             mdp.info.observation_space.low,
-                             mdp.info.observation_space.high + 1e-3)
+                             env.info.observation_space.low,
+                             env.info.observation_space.high + 1e-3)
 
     phi = Features(tilings)
 
     tilings_v = tilings + Tiles.generate(1, [1, 1],
-                                         mdp.info.observation_space.low,
-                                         mdp.info.observation_space.high + 1e-3)
+                                         env.info.observation_space.low,
+                                         env.info.observation_space.high + 1e-3)
     psi = Features(tilings_v)
 
-    input_shape = mdp.info.observation_space.shape
+    input_shape = env.info.observation_space.shape
 
-    mu = LinearApproximator(input_shape=input_shape, output_shape=mdp.info.action_space.shape, phi=phi)
+    mu = LinearApproximator(input_shape=input_shape, output_shape=env.info.action_space.shape, phi=phi)
 
-    std = LinearApproximator(input_shape=input_shape, output_shape=mdp.info.action_space.shape, phi=phi)
+    std = LinearApproximator(input_shape=input_shape, output_shape=env.info.action_space.shape, phi=phi)
 
     std_0 = np.sqrt(1.)
     std.set_weights(np.log(std_0) / n_tilings * np.ones(std.weights_size))
@@ -49,13 +49,13 @@ def learn(alg):
     policy = StateLogStdGaussianPolicy(mu, std)
 
     if alg is StochasticAC:
-        agent = alg(mdp.info, policy, alpha_theta, alpha_v, lambda_par=.5,  value_function_features=psi)
+        agent = alg(env.info, policy, alpha_theta, alpha_v, lambda_par=.5,  value_function_features=psi)
     elif alg is StochasticAC_AVG:
-        agent = alg(mdp.info, policy, alpha_theta, alpha_v, alpha_r, lambda_par=.5, value_function_features=psi)
+        agent = alg(env.info, policy, alpha_theta, alpha_v, alpha_r, lambda_par=.5, value_function_features=psi)
     else:
         assert False
 
-    core = Core(agent, mdp)
+    core = Core(agent, env)
 
     core.learn(n_episodes=2, n_episodes_per_fit=1)
 

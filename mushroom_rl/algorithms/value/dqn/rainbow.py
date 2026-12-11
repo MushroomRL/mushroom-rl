@@ -13,7 +13,7 @@ class Rainbow(AbstractCategoricalDQN):
     Hessel M. et al. 2018.
 
     """
-    def __init__(self, mdp_info, policy, approximator_params, n_atoms, v_min, v_max, n_steps_return=3, sigma_coeff=.5,
+    def __init__(self, env_info, policy, approximator_params, n_atoms, v_min, v_max, n_steps_return=3, sigma_coeff=.5,
                  **params):
         """
         Constructor.
@@ -38,7 +38,7 @@ class Rainbow(AbstractCategoricalDQN):
 
         self._sigma_coeff = sigma_coeff
 
-        super().__init__(mdp_info, policy, approximator_params, n_atoms, v_min, v_max, n_steps_return=n_steps_return,
+        super().__init__(env_info, policy, approximator_params, n_atoms, v_min, v_max, n_steps_return=n_steps_return,
                          **params)
 
         self._add_save_attr(
@@ -48,7 +48,7 @@ class Rainbow(AbstractCategoricalDQN):
     def _compute_target(self, reward, next_state, absorbing):
         q_next = self.approximator.predict(next_state, **self._predict_params)
         a_max = torch.argmax(q_next, 1).unsqueeze(1)
-        gamma = self.mdp_info.gamma ** self._n_steps_return * ~absorbing
+        gamma = self.env_info.gamma ** self._n_steps_return * ~absorbing
         p_next = self.target_approximator.predict(next_state, a_max, get_distribution=True, **self._predict_params)
 
         return self._categorical_projection(reward, gamma, p_next)

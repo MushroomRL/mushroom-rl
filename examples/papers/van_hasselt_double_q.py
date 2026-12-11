@@ -62,22 +62,22 @@ def plot_results(curves, exp, window):
 def experiment(algorithm_class, exp, seed):
     np.random.seed(seed)
 
-    # MDP
-    mdp = GridWorldVanHasselt()
+    # Environment
+    env = GridWorldVanHasselt()
 
     # Policy
-    epsilon = DecayParameter(value=1, exp=.5, shape=mdp.info.observation_space.size)
+    epsilon = DecayParameter(value=1, exp=.5, shape=env.info.observation_space.size)
     pi = EpsGreedy(epsilon=epsilon)
 
     # Agent
-    learning_rate = DecayParameter(value=1, exp=exp, shape=mdp.info.size)
-    agent = algorithm_class(mdp.info, pi, learning_rate=learning_rate)
+    learning_rate = DecayParameter(value=1, exp=exp, shape=env.info.size)
+    agent = algorithm_class(env.info, pi, learning_rate=learning_rate)
 
     # Algorithm
-    start = np.argwhere(mdp.iota > 0).ravel()
+    start = np.argwhere(env.iota > 0).ravel()
     collect_max_Q = CollectMaxQ(agent.Q, start)
     collect_dataset = CollectDataset()
-    core = Core(agent, mdp, callbacks_fit=[collect_dataset, collect_max_Q])
+    core = Core(agent, env, callbacks_fit=[collect_dataset, collect_max_Q])
 
     # Train
     core.learn(n_steps=10000, n_steps_per_fit=1, quiet=True)

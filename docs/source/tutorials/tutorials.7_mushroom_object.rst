@@ -220,8 +220,8 @@ As an example, we move a standardization preprocessor to the GPU. Its running st
     from mushroom_rl.environments import Gymnasium
     from mushroom_rl.rl_utils.preprocessors import StandardizationPreprocessor
 
-    mdp = Gymnasium('Pendulum-v1', horizon=200, gamma=.99)
-    preprocessor = StandardizationPreprocessor(mdp.info, backend='torch')
+    env = Gymnasium('Pendulum-v1', horizon=200, gamma=.99)
+    preprocessor = StandardizationPreprocessor(env.info, backend='torch')
 
     preprocessor.to('cuda')
 

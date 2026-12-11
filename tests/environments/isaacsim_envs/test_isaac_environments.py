@@ -41,20 +41,20 @@ def rollouts():
             pytest.param('silver_badger', 13, False, id='silver_badger-nominal')]
 
 
-def run(mdp, n_joints):
-    n_envs = mdp.info.n_envs
-    obs_dim = len(mdp.info.observation_space.low)
+def run(env, n_joints):
+    n_envs = env.info.n_envs
+    obs_dim = len(env.info.observation_space.low)
     mask = torch.ones(n_envs, dtype=torch.bool, device='cuda:0')
 
-    obs, _ = mdp.reset_all(mask)
+    obs, _ = env.reset_all(mask)
 
-    assert len(mdp.info.observation_space.high) == obs_dim
+    assert len(env.info.observation_space.high) == obs_dim
     assert isinstance(obs, torch.Tensor) and obs.is_cuda
     assert obs.shape == (n_envs, obs_dim)
 
     for i in range(20):
         action = torch.full((n_envs, n_joints), float(i >= 10), device='cuda:0')
-        obs, reward, absorbing, _ = mdp.step_all(mask, action)
+        obs, reward, absorbing, _ = env.step_all(mask, action)
 
         for array in (obs, reward, absorbing):
             assert isinstance(array, torch.Tensor) and array.is_cuda
@@ -62,7 +62,7 @@ def run(mdp, n_joints):
         assert reward.shape == (n_envs, )
         assert absorbing.shape == (n_envs, )
 
-    mdp.stop()
+    env.stop()
 
     return obs.cpu().numpy()
 
@@ -104,14 +104,14 @@ def test_rollout(name, n_joints, domain_randomization):
     np.random.seed(1)
     torch.manual_seed(1)
 
-    mdp = make_env(name, domain_randomization)
+    env = make_env(name, domain_randomization)
 
-    assert mdp.info.n_envs == 2
-    for space in (mdp.info.observation_space, mdp.info.action_space):
+    assert env.info.n_envs == 2
+    for space in (env.info.observation_space, env.info.action_space):
         for bound in (space.low, space.high):
             assert isinstance(bound, torch.Tensor) and bound.is_cuda
 
-    obs = run(mdp, n_joints)
+    obs = run(env, n_joints)
 
     if domain_randomization:
         assert np.allclose(obs, np.load(f'tests/environments/isaacsim_envs/data/test_rollout_{name}.npy'))
@@ -122,11 +122,11 @@ def test_rollout(name, n_joints, domain_randomization):
 @pytest.mark.parametrize('name', ['a1', 'go2', 'honey_badger', 'silver_badger'])
 def test_foot_state(name):
     envs = dict(a1=A1Isaac, go2=Go2Isaac, honey_badger=HoneyBadgerIsaac, silver_badger=SilverBadgerIsaac)
-    mdp = envs[name](2, 1000, domain_randomization=False, reward_weights=dict(feet_slide=-1.))
+    env = envs[name](2, 1000, domain_randomization=False, reward_weights=dict(feet_slide=-1.))
     mask = torch.ones(2, dtype=torch.bool, device='cuda:0')
-    mdp.reset_all(mask)
-    mdp.step_all(mask, torch.zeros(2, len(mdp.info.action_space.low), device='cuda:0'))
-    helper = mdp._observation_helper
+    env.reset_all(mask)
+    env.step_all(mask, torch.zeros(2, len(env.info.action_space.low), device='cuda:0'))
+    helper = env._observation_helper
 
     foot_pos = helper.read_data("foot_pos")
     foot_vel = helper.read_data("foot_lin_vel")
@@ -140,33 +140,33 @@ def test_foot_state(name):
     with pytest.raises(NotImplementedError):
         helper.write_data("foot_pos", foot_pos)
 
-    mdp.stop()
+    env.stop()
 
 
 def test_body_names():
-    mdp = Go2Isaac(2, 1000, domain_randomization=False)
-    scene_builder = mdp._scene_builder
+    env = Go2Isaac(2, 1000, domain_randomization=False)
+    scene_builder = env._scene_builder
 
     assert scene_builder.find_body_path("FL_foot") == "/Geometry/FL_foot"
     assert scene_builder.find_body_path("/Geometry/FL_foot") == "/Geometry/FL_foot"
     assert scene_builder.find_body_path("") == ""
-    assert mdp._collision_helper._collision_groups["body"] == ["/Geometry/base_link"]
+    assert env._collision_helper._collision_groups["body"] == ["/Geometry/base_link"]
     with pytest.raises(AssertionError):
         scene_builder.find_body_path("FL_wing")
 
-    mdp.stop()
+    env.stop()
 
 
 def test_initial_states():
     np.random.seed(1)
     torch.manual_seed(1)
 
-    mdp = CartPoleIsaac(2)
+    env = CartPoleIsaac(2)
     mask = torch.ones(2, dtype=torch.bool, device='cuda:0')
     state = torch.tensor([[0.1, -0.2, 0.05, 0.3],
                           [-0.1, 0.2, -0.05, -0.3]], device='cuda:0')
 
-    obs, _ = mdp.reset_all(mask, state)
+    obs, _ = env.reset_all(mask, state)
 
     assert torch.allclose(obs, state)
 
@@ -174,23 +174,23 @@ def test_initial_states():
     partial_state = torch.tensor([[torch.nan, torch.nan, torch.nan, torch.nan],
                                   [0.2, 0.1, -0.1, 0.05]], device='cuda:0')
 
-    obs, _ = mdp.reset_all(partial_mask, partial_state)
+    obs, _ = env.reset_all(partial_mask, partial_state)
 
     assert torch.allclose(obs[0], state[0])
     assert torch.allclose(obs[1], partial_state[1])
 
-    obs, _ = mdp.reset_all(mask)
+    obs, _ = env.reset_all(mask)
 
     assert not torch.allclose(obs, state)
-    mdp.stop()
+    env.stop()
 
-    mdp = A1Isaac(2, 1000)
-    state = torch.zeros(2, len(mdp.info.observation_space.low), device='cuda:0')
+    env = A1Isaac(2, 1000)
+    state = torch.zeros(2, len(env.info.observation_space.low), device='cuda:0')
 
     with pytest.raises(ValueError):
-        mdp.reset_all(mask, state)
+        env.reset_all(mask, state)
 
-    mdp.stop()
+    env.stop()
 
 
 def test_set_domain_randomization():
@@ -202,35 +202,35 @@ def test_set_domain_randomization():
     envs = torch.arange(2, device='cuda:0')
     mask = torch.ones(2, dtype=torch.bool, device='cuda:0')
 
-    mdp = Go2Isaac(2, 1000, domain_randomization=False)
-    mdp.set_domain_randomization(False)
-    nominal = {name: mdp._observation_helper.read_data(name, envs).clone() for name in names}
-    nominal_gains = (mdp._randomizer.p_gain.clone(), mdp._randomizer.d_gain.clone())
-    mdp.reset_all(mask)
-    nominal_friction = mdp._robots._physics_articulation_view.get_material_properties().numpy().copy()
-    mdp.stop()
+    env = Go2Isaac(2, 1000, domain_randomization=False)
+    env.set_domain_randomization(False)
+    nominal = {name: env._observation_helper.read_data(name, envs).clone() for name in names}
+    nominal_gains = (env._randomizer.p_gain.clone(), env._randomizer.d_gain.clone())
+    env.reset_all(mask)
+    nominal_friction = env._robots._physics_articulation_view.get_material_properties().numpy().copy()
+    env.stop()
 
-    mdp = Go2Isaac(2, 1000)
-    mdp.reset_all(mask)
-    mdp.reset_all(mask)
-    randomized_mass = mdp._observation_helper.read_data('trunk_mass', envs).clone()
+    env = Go2Isaac(2, 1000)
+    env.reset_all(mask)
+    env.reset_all(mask)
+    randomized_mass = env._observation_helper.read_data('trunk_mass', envs).clone()
 
-    mdp.set_domain_randomization(False)
-    mdp.reset_all(mask)
+    env.set_domain_randomization(False)
+    env.reset_all(mask)
 
     for name in names:
-        assert torch.equal(mdp._observation_helper.read_data(name, envs), nominal[name]), name
-    assert np.array_equal(mdp._robots._physics_articulation_view.get_material_properties().numpy(), nominal_friction)
-    assert torch.equal(mdp._randomizer.p_gain, nominal_gains[0])
-    assert torch.equal(mdp._randomizer.d_gain, nominal_gains[1])
-    assert torch.all(mdp._randomizer.motor_strength == 1.) and torch.all(mdp._randomizer.position_offset == 0.)
-    assert torch.all(mdp._randomizer.delay_steps == 0)
+        assert torch.equal(env._observation_helper.read_data(name, envs), nominal[name]), name
+    assert np.array_equal(env._robots._physics_articulation_view.get_material_properties().numpy(), nominal_friction)
+    assert torch.equal(env._randomizer.p_gain, nominal_gains[0])
+    assert torch.equal(env._randomizer.d_gain, nominal_gains[1])
+    assert torch.all(env._randomizer.motor_strength == 1.) and torch.all(env._randomizer.position_offset == 0.)
+    assert torch.all(env._randomizer.delay_steps == 0)
 
-    mdp.set_domain_randomization(True)
-    mass = mdp._observation_helper.read_data('trunk_mass', envs)
+    env.set_domain_randomization(True)
+    mass = env._observation_helper.read_data('trunk_mass', envs)
 
     assert not torch.equal(mass, nominal['trunk_mass']) and not torch.equal(mass, randomized_mass)
-    mdp.stop()
+    env.stop()
 
 
 def test_joint_friction_randomization():
@@ -240,23 +240,23 @@ def test_joint_friction_randomization():
     envs = torch.arange(2, device='cuda:0')
     mask = torch.ones(2, dtype=torch.bool, device='cuda:0')
 
-    mdp = Go2Isaac(2, 1000, randomization_params=QuadrupedRandomizationParams(joint_friction_factor=0.1),
+    env = Go2Isaac(2, 1000, randomization_params=QuadrupedRandomizationParams(joint_friction_factor=0.1),
                    observed_randomization=('joint_friction', ))
-    nominal = mdp._randomizer.default_parameters['joint_friction']
-    mdp.reset_all(mask)
-    friction = mdp._observation_helper.read_data('joint_friction', envs)
+    nominal = env._randomizer.default_parameters['joint_friction']
+    env.reset_all(mask)
+    friction = env._observation_helper.read_data('joint_friction', envs)
     ratio = friction / nominal
 
-    assert torch.equal(friction, mdp._randomizer.seen_parameters['joint_friction'])
+    assert torch.equal(friction, env._randomizer.seen_parameters['joint_friction'])
     assert torch.allclose(ratio[..., 1], ratio[..., 0]) and torch.allclose(ratio[..., 2], ratio[..., 0])
     assert torch.allclose(friction[0, 0], torch.tensor([0.21405327, 0.21405327, 0.10702664], device='cuda:0'))
-    assert len(mdp._observation_helper.obs_idx_map['joint_friction']) == 36
+    assert len(env._observation_helper.obs_idx_map['joint_friction']) == 36
 
-    mdp.set_domain_randomization(False)
-    mdp.reset_all(mask)
+    env.set_domain_randomization(False)
+    env.reset_all(mask)
 
-    assert torch.equal(mdp._observation_helper.read_data('joint_friction', envs), nominal.expand(2, -1, -1))
-    mdp.stop()
+    assert torch.equal(env._observation_helper.read_data('joint_friction', envs), nominal.expand(2, -1, -1))
+    env.stop()
 
 
 def test_ground_friction_randomization():
@@ -265,9 +265,9 @@ def test_ground_friction_randomization():
 
     mask = torch.ones(2, dtype=torch.bool, device='cuda:0')
 
-    mdp = Go2Isaac(2, 1000)
-    mdp.reset_all(mask)
-    material = torch.as_tensor(mdp._robots._physics_articulation_view.get_material_properties().numpy())
+    env = Go2Isaac(2, 1000)
+    env.reset_all(mask)
+    material = torch.as_tensor(env._robots._physics_articulation_view.get_material_properties().numpy())
 
     assert torch.equal(material[:, :, :2], material[:, :1, :2].expand(-1, material.shape[1], -1))
     assert torch.allclose(material[..., 1] / material[..., 0], torch.full(material.shape[:2], 0.75 / 0.9))
@@ -275,14 +275,14 @@ def test_ground_friction_randomization():
         np.load('tests/environments/isaacsim_envs/data/test_ground_friction_randomization.npy'))
 
     assert torch.allclose(material[:, 0, :2], friction_test)
-    mdp.stop()
+    env.stop()
 
-    mdp = Go2Isaac(2, 1000, randomization_params=QuadrupedRandomizationParams(ground_friction_factor=0.))
-    mdp.reset_all(mask)
-    material = torch.as_tensor(mdp._robots._physics_articulation_view.get_material_properties().numpy())
+    env = Go2Isaac(2, 1000, randomization_params=QuadrupedRandomizationParams(ground_friction_factor=0.))
+    env.reset_all(mask)
+    material = torch.as_tensor(env._robots._physics_articulation_view.get_material_properties().numpy())
 
     assert torch.all(material[..., 0] == np.float32(0.9)) and torch.all(material[..., 1] == np.float32(0.75))
-    mdp.stop()
+    env.stop()
 
 
 def test_command_generator():
@@ -321,13 +321,13 @@ def test_command_generator():
 
     np.random.seed(1)
     torch.manual_seed(1)
-    mdp = Go2Isaac(2, 1000, domain_randomization=False)
+    env = Go2Isaac(2, 1000, domain_randomization=False)
 
-    assert isinstance(mdp.command_generator, UniformVelocityCommands)
+    assert isinstance(env.command_generator, UniformVelocityCommands)
 
     with pytest.raises(AttributeError):
-        mdp.command_generator = UniformVelocityCommands()
-    mdp.stop()
+        env.command_generator = UniformVelocityCommands()
+    env.stop()
 
 
 def test_reset_commands():
@@ -339,15 +339,15 @@ def test_reset_commands():
     action = torch.zeros(8, 12, device='cuda:0')
     generator = UniformVelocityCommands(rel_standing_envs=0.5)
 
-    mdp = Go2Isaac(8, 1000, domain_randomization=False, command_generator=generator)
-    mdp.reset_all(mask)
+    env = Go2Isaac(8, 1000, domain_randomization=False, command_generator=generator)
+    env.reset_all(mask)
     for _ in range(30):
-        mdp.step_all(mask, action)
-    obs, _ = mdp.reset_all(reset_mask)
-    commands = obs[:4][:, mdp.observation_indices('commands')]
+        env.step_all(mask, action)
+    obs, _ = env.reset_all(reset_mask)
+    commands = obs[:4][:, env.observation_indices('commands')]
 
     moving = torch.tensor([0, 2, 3], device='cuda:0')
-    base_quat = mdp._observation_helper.read_data("body_rot", moving)
+    base_quat = env._observation_helper.read_data("body_rot", moving)
     forward = quat_apply(base_quat, torch.tensor([[1., 0., 0.]], device='cuda:0').repeat(3, 1))
     heading = torch.atan2(forward[:, 1], forward[:, 0])
     yaw_rate = torch.clip(0.5 * wrap_to_pi(generator._commands[moving, 3] - heading), -1., 1.)
@@ -359,7 +359,7 @@ def test_reset_commands():
     assert torch.equal(commands[moving, 2], yaw_rate)
     assert torch.allclose(commands, commands_test)
     assert torch.equal(generator._is_standing_env[:4], torch.tensor([False, True, False, False], device='cuda:0'))
-    mdp.stop()
+    env.stop()
 
 
 def test_elliptic_commands():
@@ -372,8 +372,8 @@ def test_elliptic_commands():
     generator = EllipticVelocityCommands(frac_max_speed_envs=0.5, rel_heading_envs=0., command_dead_zone=0.,
                                          command_ranges=dict(lin_vel_x=(-1., 0.5), ang_vel_z=(-0.5, 0.5)))
 
-    mdp = Go2Isaac(8, 1000, domain_randomization=False, command_generator=generator)
-    mdp.reset_all(mask)
+    env = Go2Isaac(8, 1000, domain_randomization=False, command_generator=generator)
+    env.reset_all(mask)
     commands = generator.commands
     radius = torch.sum(torch.square((commands - center) / half_width), dim=1)
 
@@ -386,7 +386,7 @@ def test_elliptic_commands():
     assert torch.allclose(commands[:2], commands_test)
     assert torch.allclose(radius, radius_test)
     assert not torch.any(generator._is_heading_env)
-    mdp.stop()
+    env.stop()
 
 
 def test_termination_penalty():
@@ -396,36 +396,36 @@ def test_termination_penalty():
     mask = torch.ones(2, dtype=torch.bool, device='cuda:0')
     absorbing = torch.tensor([True, False], device='cuda:0')
 
-    mdp = Go2Isaac(2, 1000, reward_weights=dict(termination=-1000.))
-    obs, _ = mdp.reset_all(mask)
-    next_obs, _, _, _ = mdp.step_all(mask, torch.zeros(2, 12, device='cuda:0'))
-    reward = mdp.reward(obs, torch.zeros(2, 12, device='cuda:0'), next_obs, absorbing)
+    env = Go2Isaac(2, 1000, reward_weights=dict(termination=-1000.))
+    obs, _ = env.reset_all(mask)
+    next_obs, _, _, _ = env.step_all(mask, torch.zeros(2, 12, device='cuda:0'))
+    reward = env.reward(obs, torch.zeros(2, 12, device='cuda:0'), next_obs, absorbing)
 
-    assert torch.allclose(mdp._extra_info_rewards['termination'], torch.tensor([-20., 0.], device='cuda:0'))
+    assert torch.allclose(env._extra_info_rewards['termination'], torch.tensor([-20., 0.], device='cuda:0'))
     assert torch.allclose(reward, torch.tensor([-20.7386818, -0.7288309], device='cuda:0'))
-    mdp.stop()
+    env.stop()
 
 
 def test_observed_randomization():
     np.random.seed(1)
     torch.manual_seed(1)
 
-    mdp = A1Isaac(2, 1000)
+    env = A1Isaac(2, 1000)
     for name in ("p_gain", "torque_limit", "mass", "joint_damping"):
-        assert name not in mdp._observation_helper.obs_idx_map
-    mdp.stop()
+        assert name not in env._observation_helper.obs_idx_map
+    env.stop()
 
-    mdp = Go2Isaac(2, 1000)
-    assert len(mdp._observation_helper.obs_idx_map["actual_delay"]) == 1
-    assert len(mdp._observation_helper.obs_idx_map["joint_calib_offset"]) == 12
+    env = Go2Isaac(2, 1000)
+    assert len(env._observation_helper.obs_idx_map["actual_delay"]) == 1
+    assert len(env._observation_helper.obs_idx_map["joint_calib_offset"]) == 12
     for name in ("p_gain", "torque_limit", "mass", "joint_damping"):
-        assert name not in mdp._observation_helper.obs_idx_map
-    mdp.stop()
+        assert name not in env._observation_helper.obs_idx_map
+    env.stop()
 
-    mdp = A1Isaac(2, 1000, observed_randomization=("p_gain", "mass"))
-    assert len(mdp._observation_helper.obs_idx_map["p_gain"]) == 12
-    assert len(mdp._observation_helper.obs_idx_map["mass"]) == 1
-    mdp.stop()
+    env = A1Isaac(2, 1000, observed_randomization=("p_gain", "mass"))
+    assert len(env._observation_helper.obs_idx_map["p_gain"]) == 12
+    assert len(env._observation_helper.obs_idx_map["mass"]) == 1
+    env.stop()
 
     with pytest.raises(ValueError):
         A1Isaac(2, 1000, observed_randomization=("p_gian", ))
@@ -435,16 +435,16 @@ def test_observation_indices():
     np.random.seed(1)
     torch.manual_seed(1)
 
-    mdp = A1Isaac(2, 1000)
+    env = A1Isaac(2, 1000)
 
-    assert torch.equal(mdp.observation_indices('base_lin_vel', 'base_ang_vel'),
+    assert torch.equal(env.observation_indices('base_lin_vel', 'base_ang_vel'),
                        torch.tensor([0, 1, 2, 3, 4, 5], device='cuda:0'))
-    assert torch.equal(mdp.observation_indices('joint_pos'),
+    assert torch.equal(env.observation_indices('joint_pos'),
                        torch.tensor([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], device='cuda:0'))
-    assert torch.equal(mdp.observation_indices('actions'),
+    assert torch.equal(env.observation_indices('actions'),
                        torch.tensor([36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47], device='cuda:0'))
 
     with pytest.raises(ValueError):
-        mdp.observation_indices('base_lin_vel', 'base_pos')
+        env.observation_indices('base_lin_vel', 'base_pos')
 
-    mdp.stop()
+    env.stop()

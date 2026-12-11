@@ -22,7 +22,7 @@ from mushroom_rl.solvers.dynamic_programming import value_iteration
 from mushroom_rl.utils.experiments import get_data_dir
 
 
-def build_mdp(env):
+def build_env(env_name):
     """
     Build the requested environment from its map, together with the length of the run and the trace decay it
     needs to be solved.
@@ -30,20 +30,20 @@ def build_mdp(env):
     """
     maps = get_data_dir(__file__) / 'grid_world'
 
-    if env == 'grid_world':
+    if env_name == 'grid_world':
         return GridWorld.from_file(maps / 'grid.txt', prob=.9), 20000, 0.
     else:
         return Taxi.from_file(maps / 'taxi.txt', goal_rewards=(0, 1, 5)), 100000, .95
 
 
-def experiment(env, seed=None):
+def experiment(env_name, seed=None):
     np.random.seed(seed)
 
-    # MDP
-    mdp, n_steps, lambda_coeff = build_mdp(env)
+    # Environment
+    env, n_steps, lambda_coeff = build_env(env_name)
 
-    logger = Logger(mdp.name(), results_dir=None)
-    logger.log_experiment_info(SARSALambda, mdp, n_steps=n_steps, lambda_coeff=lambda_coeff)
+    logger = Logger(env.name(), results_dir=None)
+    logger.log_experiment_info(SARSALambda, env, n_steps=n_steps, lambda_coeff=lambda_coeff)
 
     # Policy
     epsilon = Parameter(value=.1)
@@ -51,14 +51,14 @@ def experiment(env, seed=None):
 
     # Agent
     learning_rate = Parameter(value=.1)
-    agent = SARSALambda(mdp.info, pi, learning_rate, lambda_coeff)
+    agent = SARSALambda(env.info, pi, learning_rate, lambda_coeff)
 
     # Core
-    core = Core(agent, mdp, logger=logger)
+    core = Core(agent, env, logger=logger)
 
     # Optimal return, computed by dynamic programming on the transition and reward matrices
-    value_optimal = value_iteration(mdp.p, mdp.r, mdp.info.gamma, 1e-8)
-    logger.info(f'J optimal: {mdp.iota.dot(value_optimal)}')
+    value_optimal = value_iteration(env.p, env.r, env.info.gamma, 1e-8)
+    logger.info(f'J optimal: {env.iota.dot(value_optimal)}')
 
     # Visualize initial policy
     core.evaluate(n_steps=50, render=True)

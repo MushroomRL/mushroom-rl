@@ -11,7 +11,7 @@ class REINFORCE(PolicyGradient):
 
     """
     def _compute_gradient(self, dataset):
-        J = dataset.compute_J(self.mdp_info.gamma).reshape(-1, 1)
+        J = dataset.compute_J(self.env_info.gamma).reshape(-1, 1)
         sum_d_log_pi = np.sum(self._d_log_pi(dataset), axis=1)
 
         divisor = np.sum(sum_d_log_pi ** 2, axis=0)
