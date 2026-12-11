@@ -1,65 +1,117 @@
-"""
-Trains SAC on AirHockeyPaolo (port of Paolo Magliano's planar air hockey task) with his SAC settings, and logs the
-paper's metrics (J, success rate, episodic cost, ...) to a CSV file, one row per epoch.
-
-"""
-import csv
-import os
-import time
+import argparse
 
 import numpy as np
-import torch
 
-from mushroom_rl.core import Core
-from mushroom_rl.environments.mujoco_envs.air_hockey.paolo.air_hockey_paolo import AirHockeyPaolo
-from mushroom_rl.environments.mujoco_envs.air_hockey.paolo.sac_setup import build_sac
+import torch
+import torch.optim as optim
+import torch.nn.functional as F
+
+from tqdm import trange
+
+from mushroom_rl.algorithms.actor_critic import SAC
+from mushroom_rl.core import Core, Logger
+from mushroom_rl.environments.mujoco_envs.air_hockey import AirHockeyHit
+from mushroom_rl.approximators.parametric import TorchApproximator
+from mushroom_rl.environments.mujoco_envs.air_hockey.paolo.networks import SACActorNetwork, SACCriticNetwork
+from mushroom_rl.policy import SquashedGaussianTorchPolicy
+from mushroom_rl.utils.torch_utils import TorchUtils
 from mushroom_rl.environments.mujoco_envs.air_hockey.paolo.metrics import evaluate
 
+from mushroom_rl.environments.mujoco_envs.air_hockey.paolo.air_hockey_paolo_hit import AirHockeyPaoloHit
 
-def experiment(seed=0, smoke=True, out_dir=None):
-    # smoke=True: 2-epoch check. smoke=False: Paolo's full run (200 epochs x 10000 steps, 25 test episodes).
-    n_epochs, n_steps, n_episodes_test = (2, 2500, 2) if smoke else (200, 10000, 25)
-    out_dir = out_dir or os.path.join("sac_results", f"seed_{seed}" + ("_smoke" if smoke else ""))
-
-    os.makedirs(out_dir, exist_ok=True)
+def experiment(n_epochs, n_steps, n_episodes_test, render=True, use_cuda=False, seed=None):
     np.random.seed(seed)
-    torch.manual_seed(seed)
-    torch.set_num_threads(1)
+    if seed is not None:
+        torch.manual_seed(seed)
 
-    mdp = AirHockeyPaolo()
-    agent = build_sac(mdp)
-    core = Core(agent, mdp)
+    if use_cuda:
+        assert torch.cuda.is_available(), 'CUDA was requested, but it is not available on this machine.'
 
-    best_J, writer, t0 = -np.inf, None, time.time()
-    csv_path = os.path.join(out_dir, "metrics.csv")
+    TorchUtils.set_default_device('cuda:0' if use_cuda else 'cpu')
 
-    with open(csv_path, "w", newline="") as f:
-        for epoch in range(n_epochs + 1):
-            data = evaluate(core, n_episodes_test)
-            data = dict(epoch=epoch, steps=epoch * n_steps, minutes=(time.time() - t0) / 60, **data)
+    # MDP
+    # horizon = 300
+    # gamma = 0.99
+    # mdp = AirHockeyHit(n_intermediate_steps=4, gamma=gamma, horizon=horizon)
+    mdp = AirHockeyPaoloHit()
 
-            if writer is None:
-                writer = csv.DictWriter(f, fieldnames=list(data.keys()))
-                writer.writeheader()
-            writer.writerow(data)
-            f.flush()
-            print(f"[seed {seed}] epoch {epoch:3d}  J {data['J']:8.3f}  success {data['success_rate']:.2f}  "
-                  f"cost {data['sum_cost']:7.2f}  {data['minutes']:.1f} min", flush=True)
+    # logger = Logger(SAC.name(), results_dir=None)
+    logger = Logger(SAC.name(), results_dir=f'sac_results/seed_{seed}')
+    logger.log_experiment_info(SAC, mdp, n_epochs=n_epochs, n_steps=n_steps, n_episodes_test=n_episodes_test)
 
-            if data["J"] > best_J:
-                best_J = data["J"]
-                agent.save(os.path.join(out_dir, "agent_best_J.msh"), full_save=True)
-            if epoch % 20 == 0:
-                agent.save(os.path.join(out_dir, f"agent_{epoch}.msh"), full_save=True)
+    
+    # Settings of the original file configs/sac_planar_air_hockey.yaml (the other planar SAC config)
+    initial_replay_size = 10000
+    max_replay_size = 200000
+    batch_size = 64
+    n_features = [128, 128]
+    warmup_transitions = 10000
+    tau = 0.001
+    lr = 2e-4
+    lr_alpha = 3e-5
 
-            if epoch < n_epochs:
-                core.learn(n_steps=n_steps, n_steps_per_fit=1, quiet=True)
+    # Approximator
+    actor_input_shape = mdp.info.observation_space.shape
+    actor_mu_params = dict(network=SACActorNetwork,
+                           n_features=n_features,
+                           input_shape=actor_input_shape,
+                           output_shape=mdp.info.action_space.shape)
+    actor_sigma_params = dict(network=SACActorNetwork,
+                              n_features=n_features,
+                              input_shape=actor_input_shape,
+                              output_shape=mdp.info.action_space.shape)
 
-def run_all(n_seeds=10, smoke=True):
-    from multiprocessing import Pool
-    with Pool(n_seeds) as pool:
-        pool.starmap(experiment, [(seed, smoke) for seed in range(n_seeds)])
+    policy = SquashedGaussianTorchPolicy(TorchApproximator(**actor_mu_params), TorchApproximator(**actor_sigma_params),
+                                         mdp.info.action_space.low, mdp.info.action_space.high, -20, 2)
+
+    actor_optimizer = {'class': optim.Adam,
+                       'params': {'lr': lr}}
+
+    # Critic
+    critic_input_shape = (actor_input_shape[0] + mdp.info.action_space.shape[0],)
+    critic_params = dict(network=SACCriticNetwork,
+                         optimizer={'class': optim.Adam,
+                                    'params': {'lr': lr}},
+                         loss=F.mse_loss,
+                         n_features=n_features,
+                         input_shape=critic_input_shape,
+                         output_shape=(1,))
+
+    # Agent
+    agent = SAC(mdp.info, policy, actor_optimizer, critic_params, batch_size, initial_replay_size, max_replay_size,
+                warmup_transitions, tau, lr_alpha, target_entropy=-3)
+
+    # Algorithm
+    core = Core(agent, mdp, logger=logger)
+
+    # RUN
+    logger.log_evaluation(0, **evaluate(core, n_episodes_test))
+
+    core.learn(n_steps=initial_replay_size, n_steps_per_fit=initial_replay_size, quiet=True)
+
+    for n in trange(n_epochs, leave=False):
+        core.learn(n_steps=n_steps, n_steps_per_fit=1, quiet=True)
+        logger.log_evaluation(n + 1, **evaluate(core, n_episodes_test))
+        if (n + 1) % 20 == 0:
+            agent.save(f'sac_results/seed_{seed}/agent_{n + 1}.msh', full_save=True)
+
+    if render:
+        logger.info('Press a button to visualize the air hockey table')
+        input()
+        core.evaluate(n_episodes=5, render=True)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--no-render', action='store_false', dest='render', help='skip the final visualization')
+    parser.add_argument('--use-cuda', action='store_true', help='run on the GPU instead of the CPU')
+    parser.add_argument('--seed', type=int, default=0, help='seed of the experiment')
+
+    return parser.parse_args()
 
 
 if __name__ == '__main__':
-    run_all(n_seeds=10, smoke=False)
+    args = parse_args()
+
+    experiment(n_epochs=200, n_steps=10000, n_episodes_test=25, render=args.render, use_cuda=args.use_cuda,
+               seed=args.seed)

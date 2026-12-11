@@ -16,4 +16,4 @@ conda activate paolo
 SEED=$SLURM_ARRAY_TASK_ID
 
 cd "$SLURM_SUBMIT_DIR"
-python mushroom_rl/environments/mujoco_envs/air_hockey/paolo/air_hockey_paolo_sac_2.py --no-render --seed $SEED
+python mushroom_rl/environments/mujoco_envs/air_hockey/paolo/air_hockey_paolo_sac.py --no-render --seed $SEED
