@@ -9,16 +9,20 @@ The vectorized interface
 ------------------------
 
 Such environments extend the ``VectorizedEnvironment`` interface instead of
-``Environment``. The constructor takes the usual ``MDPInfo`` together with the number of
-parallel copies ``n_envs``, and instead of the single-environment ``reset``, ``step`` and
+``Environment``. The constructor takes the usual ``MDPInfo``, whose ``n_envs`` field is the number of
+parallel copies, and instead of the single-environment ``reset``, ``step`` and
 ``render`` methods you implement their batched counterparts:
 
 - ``reset_all(env_mask, state=None)``: reset the selected environments to their initial
-  state, returning the batched initial states and a list of episode-info dictionaries;
+  state, returning the batched initial states and the episode info;
 - ``step_all(env_mask, action)``: apply a batch of actions to the selected environments,
-  returning the batched next states, rewards, absorbing flags and a list of step-info
-  dictionaries;
+  returning the batched next states, rewards, absorbing flags and the step info;
 - ``render_all(env_mask, record=False)``: render the selected environments.
+
+The episode info and the step info are a single flat dictionary of arrays, each with the
+environment dimension first, e.g. ``{'cost': cost}`` with ``cost`` of shape ``(n_envs,)``. An
+optional key ``'_<key>'`` holds the boolean mask of the environments that reported ``'<key>'``.
+Return an empty dictionary when there is no information to report.
 
 The recurring argument is the ``env_mask``: a boolean array of length ``n_envs`` that
 selects which copies the operation applies to. This is what makes parallel collection
@@ -77,3 +81,7 @@ as before:
 
     core = Core(agent, env)
     core.learn(n_steps=30000, n_steps_per_fit=3000)
+
+In this case, the dataset is a :class:`~mushroom_rl.core.vectorized_dataset.VectorizedDataset`,
+which works exactly as a :class:`~mushroom_rl.core.dataset.Dataset`, except for the data fields,
+which are organized in a grid with one entry per environment, and a ``mask`` marking the active entries.

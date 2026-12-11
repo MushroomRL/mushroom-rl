@@ -81,8 +81,8 @@ class NumpyContainer(Container, backend='numpy'):
             view._arrays = list()
             new_len = 0
             for array in self._arrays:
-                buffer = np.empty_like(array)
                 sliced = array[:self._len][index, ...]
+                buffer = np.empty((max(len(array), len(sliced)), *array.shape[1:]), dtype=array.dtype)
                 new_len = sliced.shape[0]
                 buffer[:new_len] = sliced
                 view._arrays.append(buffer)
@@ -163,8 +163,9 @@ class NumpyContainer(Container, backend='numpy'):
         return cls(shapes, dtypes, n_envs=n_envs)
 
     @classmethod
-    def _from_array_impl(cls, arrays, device):
+    def _from_array_impl(cls, arrays, device, n_envs):
         dataset = cls.create_new_instance()
+        dataset._n_envs = n_envs
 
         dataset._arrays = [array if isinstance(array, np.ndarray) else array.numpy() for array in arrays]
         dataset._len = len(dataset._arrays[0])

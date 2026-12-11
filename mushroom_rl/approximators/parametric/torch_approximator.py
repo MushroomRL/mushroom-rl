@@ -250,7 +250,7 @@ class TorchApproximator(Approximator):
         Set the learning rate of the optimizer.
 
         Args:
-            lr (float): the new learning rate.
+            lr (float, torch.Tensor): the new learning rate.
 
         """
         assert self._optimizer is not None, "Cannot set learning rate: optimizer not set."
@@ -572,7 +572,7 @@ class TorchEnsemble(Ensemble):
         Set the learning rate of the optimizer of all models in the ensemble.
 
         Args:
-            lr (float): the new learning rate.
+            lr (float, torch.Tensor): the new learning rate.
 
         """
         if self._shared_optimizer:

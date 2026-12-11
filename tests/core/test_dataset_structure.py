@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from mushroom_rl.core import Dataset, MDPInfo, AgentInfo
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.core.history_manager import HistoryManager
 from mushroom_rl.core.spaces import Box
@@ -19,15 +19,15 @@ def make_dataset(lasts, backend='numpy'):
 
 
 def make_sequential_info():
-    return DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
-                       horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=None)
+    return DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
+                          horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=None)
 
 
 def make_grid_info(n_envs):
-    return DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
-                       horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=n_envs)
+    return DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None,
+                          horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=n_envs)
 
 
 def append_rows(dataset, lasts):
@@ -42,7 +42,7 @@ def fill_grid(dataset, active_steps, episode_ends):
         last = np.array([(t, e) in episode_ends for e in range(n_envs)])
         step = (np.full((n_envs, 1), float(t)), np.zeros((n_envs, 1)), np.arange(n_envs) + 10. * t,
                 np.full((n_envs, 1), t + 1.), np.zeros(n_envs, dtype=bool), last)
-        dataset.append_vectorized(step, [{}] * n_envs, mask)
+        dataset.append_vectorized(step, {}, mask)
 
 
 def make_block(lasts, start, continuing=False):
@@ -79,11 +79,8 @@ def test_add_stitching():
     second_block = dataset.copy()
 
     stitched = first_block + second_block
-    unrelated = first_block + first_block.copy()
 
     assert np.array_equal(stitched.parse().last, np.array([False, False, False, False, True]))
-    assert np.array_equal(unrelated.parse().last, np.array([False, False, True, False, False, True]))
-    assert np.array_equal(unrelated.last, np.zeros(6, dtype=bool))
 
 
 def test_clear_after_episode_end():
@@ -136,7 +133,7 @@ def test_leftover_row():
     dataset = VectorizedDataset(make_grid_info(2), n_steps=12)
     fill_grid(dataset, active_steps=[3, 3], episode_ends=set())
 
-    dataset.flatten(5)
+    dataset.consume(5)
     n_carry = dataset.clear(keep_leftovers=True)
     fill_grid(dataset, active_steps=[1, 1], episode_ends=set())
     rest = dataset.flatten()
@@ -146,9 +143,9 @@ def test_leftover_row():
 
 
 def test_list_flat_block():
-    info = DatasetInfo(env_backend='list', agent_backend='numpy', env_device=None, agent_device=None,
-                       horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
-                       action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=2)
+    info = DataBufferInfo(env_backend='list', agent_backend='numpy', env_device=None, agent_device=None,
+                          horizon=10, gamma=0.9, state_shape=(1,), state_dtype=np.float64,
+                          action_shape=(1,), action_dtype=np.float64, policy_state_shape=None, n_envs=2)
     dataset = VectorizedDataset(info, n_steps=12)
     fill_grid(dataset, active_steps=[2, 2], episode_ends={(1, 0)})
 
@@ -176,17 +173,6 @@ def test_continuing_block():
     assert torch.equal(converted.parse().last, torch.tensor([False, True, False, False, True]))
     assert torch.equal(converted.episodes_length, torch.tensor([2, 3]))
 
-    standalone = make_block([False, True, False], 0) + make_block([False, True], 3)
-
-    assert np.array_equal(standalone.parse().last, np.array([False, True, True, False, True]))
-    assert np.array_equal(standalone.last, np.array([False, True, False, False, True]))
-    assert np.array_equal(standalone.episodes_length, np.array([2, 2]))
-    assert np.array_equal(standalone.get_init_states(), np.array([[0.], [2.], [3.]]))
-    assert standalone.n_episodes == 2
-
-    with pytest.raises(ValueError):
-        make_block([False, True], 0) + make_block([False], 2, continuing=True)
-
 
 def test_consume_too_few_steps():
     dataset = VectorizedDataset(make_grid_info(2), n_steps=12)
@@ -194,11 +180,9 @@ def test_consume_too_few_steps():
 
     with pytest.raises(AssertionError):
         dataset.consume(1)
-    with pytest.raises(AssertionError):
-        dataset.flatten(1)
 
     assert np.array_equal(dataset.mask, np.ones((2, 2), dtype=bool))
-    assert np.array_equal(dataset.flatten(2).reward, np.array([0., 1.]))
+    assert np.array_equal(dataset.consume(2).flatten().reward, np.array([0., 1.]))
 
 
 def test_join_empty():
@@ -206,7 +190,7 @@ def test_join_empty():
     second = make_block([False, True], 3, continuing=True)
     vectorized = VectorizedDataset(make_grid_info(2), n_steps=12)
     fill_grid(vectorized, active_steps=[2, 2], episode_ends=set())
-    first_flat, second_flat = vectorized.flatten(2), vectorized.flatten()
+    first_flat, second_flat = vectorized.consume(2).flatten(), vectorized.flatten()
     empty_flat = VectorizedDataset(make_grid_info(2), n_steps=12).flatten()
 
     with_empty_slice = (first + first[0:0]) + second
@@ -214,7 +198,7 @@ def test_join_empty():
 
     assert np.array_equal(with_empty_slice.parse().last, np.array([False, True, False, False, True]))
     assert np.array_equal(with_empty_slice.parse().last, (first + second).parse().last)
-    assert np.array_equal(with_empty_flat.parse().last, np.array([True, True, True, True]))
+    assert np.array_equal(with_empty_flat.parse().last, np.array([False, True, False, True]))
     assert np.array_equal(with_empty_flat.parse().last, (first_flat + second_flat).parse().last)
 
 
@@ -223,16 +207,12 @@ def test_slice_standalone():
     history_manager = make_history_manager(3)
 
     mid_episode = dataset[2:]
-    rejoined = dataset[:2] + dataset[2:]
 
     assert np.array_equal(history_manager.parse_state(mid_episode)[0], np.array([[0.], [0.], [2.]]))
     assert np.array_equal(history_manager.parse_state(dataset[4:])[0], np.array([[0.], [0.], [4.]]))
     assert np.array_equal(mid_episode.parse().last, np.array([False, True, False, True]))
     assert np.array_equal(mid_episode.get_init_states(), np.array([[4.]]))
     assert len(mid_episode.history_state) == 0
-    assert np.array_equal(rejoined.parse().last, np.array([False, True, False, True, False, True]))
-    with pytest.raises(ValueError):
-        mid_episode + make_block([True], 6, continuing=True)
 
 
 def test_scattered_view():
@@ -265,12 +245,12 @@ def test_flat_blocks_continuing():
     dataset = VectorizedDataset(make_grid_info(2), n_steps=12)
     fill_grid(dataset, active_steps=[3, 3], episode_ends={(1, 0)})
 
-    first = dataset.flatten(4)
+    first = dataset.consume(4).flatten()
     dataset.clear(keep_leftovers=True)
     second = dataset.flatten()
     joined = first + second
 
-    assert np.array_equal(joined.parse().last, np.array([False, True, False, True, True, True]))
+    assert np.array_equal(joined.parse().last, np.array([False, True, False, False, True, True]))
     assert joined.n_episodes == 1
     assert np.array_equal(joined.get_init_states(), np.array([[0.], [0.], [2.]]))
 

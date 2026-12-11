@@ -137,7 +137,7 @@ def episode_metrics(dataset):
     """
     n_episodes = int(dataset.n_episodes)
 
-    return len(dataset) / n_episodes, dataset.absorbing.sum().item() / n_episodes
+    return dataset.n_steps / n_episodes, dataset.n_absorbing_episodes.item() / n_episodes
 
 
 def tracking_errors(mdp, dataset):
@@ -147,12 +147,13 @@ def tracking_errors(mdp, dataset):
 
     Args:
         mdp (Go2Isaac): The environment the dataset was collected on.
-        dataset (Dataset): The dataset to measure.
+        dataset (VectorizedDataset): The dataset to measure.
 
     """
-    commands = dataset.state[:, mdp.observation_indices('commands')]
-    lin_vel = dataset.state[:, mdp.observation_indices('base_lin_vel')]
-    ang_vel = dataset.state[:, mdp.observation_indices('base_ang_vel')]
+    state = dataset.state[dataset.mask]
+    commands = state[:, mdp.observation_indices('commands')]
+    lin_vel = state[:, mdp.observation_indices('base_lin_vel')]
+    ang_vel = state[:, mdp.observation_indices('base_ang_vel')]
 
     lin_error = torch.linalg.norm(commands[:, :2] - lin_vel[:, :2], dim=1).mean().item()
     ang_error = (commands[:, 2] - ang_vel[:, 2]).abs().mean().item()

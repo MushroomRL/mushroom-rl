@@ -32,6 +32,7 @@ class BoostedFQI(FQI):
                          history_length)
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         self._history_manager.update_preprocessors(dataset)
         state, action, reward, next_state, absorbing, _ = self._history_manager.parse_history(dataset)
         for _ in trange(self._n_iterations(), dynamic_ncols=True, disable=self._quiet, leave=False):

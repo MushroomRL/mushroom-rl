@@ -1,3 +1,4 @@
+from mushroom_rl.core.array_backend import ArrayBackend
 from mushroom_rl.core.batch import PrioritizedBatch
 from mushroom_rl.rl_utils.parameters import Parameter
 from mushroom_rl.utils.priority_sampler import PrioritySampler
@@ -11,22 +12,16 @@ class PrioritizedReplayMemory(ReplayMemory):
     one used in "Prioritized Experience Replay" by Schaul et al., 2015.
 
     """
-    def __init__(self, mdp_info, agent_info, initial_size, max_size, alpha, beta, epsilon=.01, history_manager=None,
-                 n_steps_return=1, store_policy_state=False):
+    def __init__(self, initial_size, max_size, alpha, beta, epsilon=.01, store_policy_state=False):
         """
         Constructor.
 
         Args:
-            mdp_info (MDPInfo): information about the MDP;
-            agent_info (AgentInfo): information about the agent;
             initial_size (int): initial number of elements in the replay memory;
             max_size (int): maximum number of elements that the replay memory can contain;
             alpha (float): prioritization coefficient;
             beta ([float, Parameter]): importance sampling coefficient;
             epsilon (float, .01): small value to avoid zero probabilities;
-            history_manager (HistoryManager, None): the manager used by the agent to assemble the stacked observation,
-                reused offline so that the stacked observation matches the one built online;
-            n_steps_return (int, 1): number of steps used for the n-step return;
             store_policy_state (bool, False): whether the policy internal state is stored in the replay memory and
                 returned by :meth:`get`.
 
@@ -34,9 +29,9 @@ class PrioritizedReplayMemory(ReplayMemory):
         self._alpha = alpha
         self._beta = Parameter.make(beta)
         self._epsilon = epsilon
+        self._sampler = None
 
-        super().__init__(mdp_info, agent_info, initial_size, max_size, history_manager, n_steps_return,
-                         store_policy_state)
+        super().__init__(initial_size, max_size, store_policy_state)
 
         self._add_save_attr(
             _alpha='primitive',
@@ -51,22 +46,32 @@ class PrioritizedReplayMemory(ReplayMemory):
 
         Args:
             dataset (Dataset): dataset whose transitions will be added to the replay memory;
-            p (Array, None): priority of each sample in the dataset. When ``None``, each new transition is inserted
-                with the current maximum priority (:attr:`max_priority`), so that it is sampled at least once before
-                its priority is corrected from its temporal-difference error.
+            p (Array, None): priority of each step of the dataset, shaped like its rewards. When ``None``, each new
+                transition is inserted with the current maximum priority (:attr:`max_priority`), so that it is sampled
+                at least once before its priority is corrected from its temporal-difference error.
 
         """
-        assert not self._dataset.is_stateful or dataset.is_stateful, \
+        assert self._buffer is not None and self._history_manager is not None, \
+            "The replay memory must be bound to an agent first."
+        assert not self._buffer.is_stateful or dataset.is_stateful, \
             "The replay memory is configured to store the policy state, but the dataset does not provide it."
 
-        if len(dataset) > 0:
-            if p is None:
-                p = self.max_priority * self._dataset.backend.ones(len(dataset), device=self._agent_info.device)
+        if p is not None:
+            p_shape = tuple(ArrayBackend.get_array_backend_from(p).shape(p))
+            reward_shape = tuple(ArrayBackend.get_array_backend_from(dataset.reward).shape(dataset.reward))
+            assert p_shape == reward_shape, f"The priorities have shape {p_shape}, the rewards {reward_shape}."
 
-            start = self._dataset.write_head
-            positions, relinked, orphans = self._dataset.append_replay_batch(dataset)
+        if len(dataset) > 0:
+            max_priority = self.max_priority
+            positions, written, start = self._buffer.append(dataset)
+            if p is None:
+                p = max_priority * self._buffer.backend.ones(len(positions), device=self._agent_info.device)
+            else:
+                p = p.reshape(-1)
+            if written is not None:
+                p = self._buffer.backend.where(written, p, self._sampler.priorities(positions))
             self._sampler.update(positions, p)
-            self._sync_sampler_mask(self._affected_window(start, len(positions), relinked, orphans))
+            self._sync_sampler_mask(self._affected_window(start, len(positions)))
 
     def get(self, n_samples):
         """
@@ -80,6 +85,8 @@ class PrioritizedReplayMemory(ReplayMemory):
             positions and importance sampling weights.
 
         """
+        assert self._buffer is not None and self._history_manager is not None, \
+            "The replay memory must be bound to an agent first."
         total_priority = self._sampler.total_priority
         idxs, priorities = self._sampler.sample(n_samples)
 
@@ -104,6 +111,7 @@ class PrioritizedReplayMemory(ReplayMemory):
             idxs (Array): buffer positions of the transitions, as returned by :meth:`get`.
 
         """
+        assert self._buffer is not None, "The replay memory must be bound to an agent first."
         self._sampler.update(idxs, self._get_priority(errors))
 
     @property

@@ -27,7 +27,7 @@ class PlotItemBuffer(PlotItem):
             name (str): name of plot. Also shown in the title section of the
                 plot;
             plot_item_data_params (list): list of dictionaries, one per curve,
-                each holding the ``DataBuffer`` under ``data_buffer`` and the
+                each holding the ``PlotBuffer`` under ``data_buffer`` and the
                 ``PlotDataItem`` parameters of the curve. Curves without a
                 ``pen`` take the one given by ``default_pen``. The dictionaries
                 are not modified;
@@ -71,7 +71,7 @@ class PlotItemBuffer(PlotItem):
         plot options menu.
 
         Args:
-            item (PlotDataItem): curve item associated with a DataBuffer to be
+            item (PlotDataItem): curve item associated with a PlotBuffer to be
                 drawn.
 
         """
@@ -198,7 +198,7 @@ class PlotItemBufferLimited(PlotItemBuffer):
         Args:
             title (str): name of the plot. Also shown in the title section by
                 default;
-            plot_buffers (list): list of DataBuffers, one for each curve;
+            plot_buffers (list): list of PlotBuffers, one for each curve;
             maxs (list, None): list of maximum values to draw horizontal
                 lines. An element that is None or infinite draws no line;
             mins (list, None): list of minimum values to draw horizontal

@@ -65,7 +65,10 @@ class BlackBoxOptimization(Agent):
         if start_mask.any():
             n_starts = start_mask.sum()
 
-            context = self._context_builder(initial_states, **episode_info) if self.distribution.is_contextual else None
+            context = None
+            if self.distribution.is_contextual:
+                context = self._context_builder(initial_states, mask=start_mask, **episode_info)
+
             if context is not None:
                 context = context[start_mask]
 
@@ -80,6 +83,7 @@ class BlackBoxOptimization(Agent):
         return policy_states, theta
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         Jep = dataset.discounted_return
         theta = dataset.theta
 

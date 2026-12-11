@@ -3,12 +3,14 @@ import pytest
 import torch
 
 from helper.cases import needs_cuda
-from helper.dummies import CountingEnv, CountingVecEnv
+from helper.dummies import CountingEnv, CountingVecEnv, DummyAgent, ZeroPolicy
 
 from mushroom_rl.core import Core, MDPInfo, AgentInfo, Dataset, Agent
-from mushroom_rl.core.circular_dataset import CircularDataset
+from mushroom_rl.core.circular_buffer import CircularBuffer
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.spaces import Box
 from mushroom_rl.core.history_manager import HistoryManager
+from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.policy import Policy
 from mushroom_rl.rl_utils.preprocessors import Preprocessor, StandardizationPreprocessor
 
@@ -56,22 +58,39 @@ class BlockRecordingAgent(Agent):
         self.blocks = list()
 
     def fit(self, dataset):
+        grid = None
+        if dataset.is_vectorized:
+            batch = self._history_manager.parse_history(dataset)
+            grid = dict(state=np.asarray(dataset.parse().state), batch=batch, mask=batch.mask,
+                        parse_state=np.asarray(self._history_manager.parse_state(dataset)), dataset=dataset.copy())
+        dataset = dataset.flatten()
         state = self._history_manager.parse_state(dataset)
-        action_history = self._history_manager.parse_history(dataset).action_history
-        self.blocks.append(dict(dataset=dataset.copy(), parse_state=np.asarray(state), action_history=action_history))
+        batch = self._history_manager.parse_history(dataset)
+        self.blocks.append(dict(dataset=dataset.copy(), parse_state=np.asarray(state), batch=batch,
+                                action_history=batch.action_history, grid=grid))
 
 
 def mismatching_rows(agent):
     mismatches = list()
     for k, block in enumerate(agent.blocks):
-        states = np.asarray(block['dataset'].state)
-        for row in range(len(states)):
-            key = states[row].tobytes()
-            if not np.array_equal(agent.policy.windows[key], block['parse_state'][row]):
-                mismatches.append((k, row))
-            if block['action_history'] is not None and \
-                    not np.array_equal(agent.policy.action_windows[key], block['action_history'][row]):
-                mismatches.append((k, row))
+        views = [(np.asarray(block['dataset'].state), block['parse_state'], block['action_history'])]
+        if block['grid'] is not None:
+            grid = block['grid']
+            views.append((grid['state'], grid['parse_state'], grid['batch'].action_history))
+            rows, envs = np.nonzero(grid['mask'])
+            order = np.argsort(envs * len(grid['mask']) + rows, kind='stable')
+            for name in ('state', 'next_state', 'action_history', 'next_action_history', 'last'):
+                value, expected = getattr(grid['batch'], name), getattr(block['batch'], name)
+                if expected is not None and not np.array_equal(value[order], expected):
+                    mismatches.append((k, name))
+        for states, parse_state, action_history in views:
+            for row in range(len(states)):
+                key = states[row].tobytes()
+                if not np.array_equal(agent.policy.windows[key], parse_state[row]):
+                    mismatches.append((k, row))
+                if action_history is not None and \
+                        not np.array_equal(agent.policy.action_windows[key], action_history[row]):
+                    mismatches.append((k, row))
     return mismatches
 
 
@@ -159,14 +178,14 @@ def test_online_offline():
     history_length = 3
     states = np.arange(5, dtype=float).reshape(5, 1)
     last = np.zeros(5)
-    last[2] = 1.0                       # index 2 is the last transition of the first episode
+    last[2] = 1.0
 
     hm = _make_manager(history_length=history_length, obs_shape=(1,))
 
     online = []
     hm.reset()
     for t in range(5):
-        if t > 0 and last[t - 1]:       # a new episode starts: the agent resets the manager
+        if t > 0 and last[t - 1]:
             hm.reset()
         online.append(hm(states[t])[0])
     online = np.stack(online)
@@ -174,7 +193,6 @@ def test_online_offline():
     offline = hm.build_history('obs_history', states, last, np.arange(5))
 
     assert np.allclose(online, offline)
-    # the second episode (starting at index 3) is zero-padded, never stitched to the first episode
     assert np.allclose(offline[3], np.array([[0.0], [0.0], [3.0]]))
     assert np.allclose(offline[4], np.array([[0.0], [3.0], [4.0]]))
 
@@ -309,25 +327,24 @@ def test_previous_action():
 
     actions = np.arange(5, dtype=float).reshape(5, 1)
     last = np.zeros(5)
-    last[1] = 1.0                       # first episode ends at index 1, second starts at index 2
+    last[1] = 1.0
 
     hm = _make_action_manager(action_history_length=2)
     offline = hm.build_history('action_history', actions, last, np.arange(5))
 
-    # index 2 starts a new trajectory: its previous action is zeroed, not stitched to the first episode
     assert np.allclose(offline[2], np.array([[0.0], [0.0]]))
     assert np.allclose(offline[3], np.array([[0.0], [2.0]]))
 
     actions = np.arange(5, dtype=float).reshape(5, 1)
     last = np.zeros(5)
-    last[2] = 1.0                       # first episode ends at index 2, second starts at index 3
+    last[2] = 1.0
 
     hm = _make_action_manager(action_history_length=2)
 
     online = []
     hm.reset()
     for t in range(5):
-        if t > 0 and last[t - 1]:       # a new episode starts: the agent resets the manager
+        if t > 0 and last[t - 1]:
             hm.reset()
         _, kwargs = hm(np.zeros(2))
         online.append(kwargs['action_history'])
@@ -338,7 +355,6 @@ def test_previous_action():
 
     assert online.shape == (5, 2, 1)
     assert np.allclose(online, offline)
-    # the second episode does not stitch the first episode's actions into its previous-action window
     assert np.allclose(online[3], np.array([[0.0], [0.0]]))
     assert np.allclose(online[4], np.array([[0.0], [3.0]]))
 
@@ -357,7 +373,7 @@ def test_previous_action():
 
     offline = hm.build_history('action_history', actions, last, np.arange(4))
 
-    assert online.shape == (4, 1)       # length-1 stream is squeezed: no stacking axis
+    assert online.shape == (4, 1)
     assert offline.shape == (4, 1)
     assert np.allclose(online, offline)
     assert np.allclose(online, np.array([[0.0], [0.0], [1.0], [2.0]]))
@@ -567,7 +583,7 @@ def test_parse_nstep():
     actions = np.arange(5, dtype=float).reshape(5, 1)
     rewards = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
     next_states = states + 1.0
-    absorbing = np.array([0.0, 0.0, 1.0, 0.0, 0.0])   # first episode ends (absorbing) at index 2
+    absorbing = np.array([0.0, 0.0, 1.0, 0.0, 0.0])
     last = np.array([0.0, 0.0, 1.0, 0.0, 0.0])
     dataset = _make_dataset(states, actions, rewards, next_states, absorbing, last, gamma=0.5)
 
@@ -578,6 +594,25 @@ def test_parse_nstep():
     assert np.allclose(absorb, np.array([1.0, 1.0, 1.0]))
     assert np.allclose(lst, np.array([1.0, 1.0, 1.0]))
     assert np.allclose(action.ravel(), np.array([0.0, 1.0, 2.0]))
+
+    for env_backend in ('numpy', 'list'):
+        grid = VectorizedDataset(DataBufferInfo(env_backend=env_backend, agent_backend='numpy', env_device=None,
+                                                agent_device=None, horizon=100, gamma=0.5, state_shape=(1,),
+                                                state_dtype=np.float64, action_shape=(1,), action_dtype=np.float64,
+                                                policy_state_shape=None, n_envs=2), n_steps=6)
+        for t in range(3):
+            state = 100. * np.arange(2)[:, None] + t
+            grid.append_vectorized((state, np.zeros((2, 1)), np.arange(2) + 10. * t, state + 1,
+                                    np.zeros(2, dtype=bool), np.zeros(2, dtype=bool)), {}, np.ones(2, dtype=bool))
+        batch = hm.parse_nstep_history(grid, gamma=0.5, n_steps_return=2)
+        anchored = hm.parse_nstep_history(grid, gamma=0.5, n_steps_return=2, anchor_idxs=np.array([3, 0]))
+        short = hm.parse_nstep_history(grid, gamma=0.5, n_steps_return=5)
+
+        assert np.array_equal(batch.reward, np.array([5., 6.5, 20., 21.5]))
+        assert np.array_equal(batch.next_state.ravel(), np.array([2., 102., 3., 103.]))
+        assert np.array_equal(anchored.reward, np.array([21.5, 5.]))
+        assert np.array_equal(anchored.next_state.ravel(), np.array([103., 2.]))
+        assert len(short.reward) == 0
 
 
 def test_next_action_history():
@@ -590,8 +625,8 @@ def test_next_action_history():
     last = torch.tensor([False, False, True, False, True])
     dataset = Dataset.from_array(torch.zeros(5, 1), actions, torch.zeros(5), torch.zeros(5, 1), last, last,
                                  backend='torch')
-    buffer = CircularDataset(dataset._dataset_info, 5)
-    buffer.append_replay_batch(dataset)
+    buffer = CircularBuffer(dataset._dataset_info, 5)
+    buffer.append(dataset)
 
     batch = hm.parse_history(dataset)
     anchored = hm.parse_history(dataset, anchor_idxs=torch.tensor([1, 3]))
@@ -599,8 +634,6 @@ def test_next_action_history():
     circular = hm.parse_history(buffer)
     circular_nstep = hm.parse_nstep_history(buffer, gamma=0.5, n_steps_return=2, anchor_idxs=torch.tensor([0, 3]))
 
-    # the row ending each episode (2 and 4) shifts its window and appends the action just taken, never reading into
-    # the next episode
     expected = torch.tensor([[[0.], [10.]], [[10.], [11.]], [[11.], [12.]], [[0.], [13.]], [[13.], [14.]]])
     assert batch.next_action_history.shape == (5, 2, 1)
     assert torch.allclose(batch.next_action_history, expected)
@@ -618,10 +651,10 @@ def test_parse_policy_state():
     dataset = Dataset.from_array(states, np.zeros((5, 1)), np.ones(5), states + 1, last, last,
                                  policy_state=10. * states, policy_next_state=10. * states + 5., gamma=0.5)
     stateless = Dataset.from_array(states, np.zeros((5, 1)), np.ones(5), states + 1, last, last, gamma=0.5)
-    buffer = CircularDataset(dataset._dataset_info, 5)
-    buffer.append_replay_batch(dataset)
-    stateless_buffer = CircularDataset(stateless._dataset_info, 5)
-    stateless_buffer.append_replay_batch(stateless)
+    buffer = CircularBuffer(dataset._dataset_info, 5)
+    buffer.append(dataset)
+    stateless_buffer = CircularBuffer(stateless._dataset_info, 5)
+    stateless_buffer.append(stateless)
 
     full = hm.parse_history(dataset, get_policy_state=True)
     anchored = hm.parse_history(dataset, anchor_idxs=np.array([1, 3]), get_policy_state=True)
@@ -886,8 +919,8 @@ def test_next_state_window():
 
     assert np.allclose(circular, next_state)
 
-    buffer = CircularDataset(dataset._dataset_info, 5)
-    buffer.append_replay_batch(dataset)
+    buffer = CircularBuffer(dataset._dataset_info, 5)
+    buffer.append(dataset)
 
     for parsed, anchored in [(hm.parse_history(buffer), hm.parse_history(buffer, anchor_idxs=np.arange(5))),
                              (hm.parse_nstep_history(buffer, gamma=0.5, n_steps_return=2),
@@ -978,6 +1011,23 @@ def test_preprocessor_device():
     assert hm.preprocessors[0]._obs_runstand.mean.device.type == 'cuda'
 
 
+def test_preprocessor_grid():
+    env = CountingVecEnv(n_envs=3, horizon=2)
+    agent = DummyAgent(env.info, ZeroPolicy())
+    grid_hm = HistoryManager.default_streams(env.info, agent.info)
+    grid_hm.add_preprocessor(StandardizationPreprocessor(env.info))
+    flat_hm = HistoryManager.default_streams(env.info, agent.info)
+    flat_hm.add_preprocessor(StandardizationPreprocessor(env.info))
+    grid = Core(agent, env).evaluate(n_steps=7, quiet=True)
+
+    grid_hm.update_preprocessors(grid)
+    flat_hm.update_preprocessors(grid.flatten())
+
+    assert grid.n_steps == 7 and not bool(np.asarray(grid.mask).all())
+    assert np.allclose(grid_hm.preprocessors[0]._obs_runstand.mean, flat_hm.preprocessors[0]._obs_runstand.mean)
+    assert np.allclose(grid_hm.preprocessors[0]._obs_runstand.std, flat_hm.preprocessors[0]._obs_runstand.std)
+
+
 def test_fit_blocks():
     env = CountingEnv(horizon=10)
     agent = BlockRecordingAgent(env.info, history_length=3)
@@ -1046,6 +1096,15 @@ def test_block_start():
     assert np.array_equal(agent.blocks[1]['action_history'][0], np.array([[3.], [4.]]))
     assert np.array_equal(agent.blocks[1]['action_history'][5], np.array([[3.], [4.]]))
 
+    env = CountingVecEnv(2, horizon=10)
+    agent = BlockRecordingAgent(env.info, action_history_length=1)
+    core = Core(agent, env)
+
+    core.learn(n_steps=40, n_steps_per_fit=10, quiet=True)
+
+    assert mismatching_rows(agent) == []
+    assert agent.blocks[1]['grid']['batch'].action_history.shape == (10, 1)
+
     env = CountingEnv(horizon=10)
     agent = BlockRecordingAgent(env.info, history_length=3)
     core = Core(agent, env)
@@ -1093,7 +1152,13 @@ def test_attachment(tmpdir):
     assert len(block[1:].history_state) == 0
 
     both = block + agent.blocks[2]['dataset']
-    assert np.array_equal(both.history_state.positions, np.array([0, 9, 18, 27, 36, 45]))
+    assert np.array_equal(both.history_state.positions, np.array([0, 18, 36]))
+
+    view = agent.blocks[1]['grid']['dataset'][np.array([0, 2])]
+    rows, envs = np.nonzero(np.asarray(view.mask))
+    order = np.argsort(envs * len(view.mask) + rows, kind='stable')
+    assert np.array_equal(agent.history_manager.parse_state(view)[order],
+                          agent.history_manager.parse_state(view.flatten()))
 
     path = tmpdir / 'block.msh'
     block.save(path)

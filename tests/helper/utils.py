@@ -4,6 +4,8 @@ import itertools
 
 import mushroom_rl
 from mushroom_rl.core import Agent, MDPInfo, AgentInfo, Dataset
+from mushroom_rl.core._impl.layout import GridLayout, GridRingLayout, StreamRingLayout
+from mushroom_rl.core.circular_buffer import CircularBuffer
 from mushroom_rl.core.spaces import Discrete
 from mushroom_rl.policy.td_policy import TDPolicy
 from mushroom_rl.policy.torch_policy import TorchPolicy
@@ -59,7 +61,7 @@ class TestUtils:
         loaded = Agent.load(path)
 
         for attribute in vars(agent):
-            if attribute != '_logger':  # the logger is not saved
+            if attribute != '_logger':
                 cls.assert_eq(getattr(agent, attribute), getattr(loaded, attribute))
 
     @classmethod
@@ -113,8 +115,6 @@ class TestUtils:
         """
         this_state, this_param_groups = this.values()
         that_state, that_param_groups = that.values()
-        # params contains Tensor Ids which change after loading into a new optimizer instance
-        # ref: https://pytorch.org/docs/stable/_modules/torch/optim/optimizer.html
         del this_param_groups[0]['params']
         del that_param_groups[0]['params']
         res = this_param_groups == that_param_groups
@@ -123,7 +123,6 @@ class TestUtils:
             for key in t1:
                 v1, v2 = t1[key], t2[key]
                 if key == 'step' and isinstance(v1, torch.Tensor):
-                    # torch keeps the step counter on cpu, but the load moves it to the default device
                     res &= torch.equal(v1.cpu(), v2.cpu())
                 elif isinstance(v1, torch.Tensor):
                     res &= cls._eq_torch(v1, v2)
@@ -153,6 +152,7 @@ class TestUtils:
 
         res &= this.gamma == that.gamma
         res &= this.horizon == that.horizon
+        res &= this.n_envs == that.n_envs
         return res
 
     @classmethod
@@ -203,35 +203,57 @@ class TestUtils:
         return res
 
     @classmethod
-    def eq_dataset(cls, this, that):
+    def eq_buffer(cls, this, that):
         """
-        Compare two dataset classes
+        Compare the stored transitions of two data buffers
         """
 
         res = type(this) is type(that)
         res &= this._dataset_info.env_backend == that._dataset_info.env_backend
         res &= cls.eq_dataset_info(this._dataset_info, that._dataset_info)
-        res &= len(this) == len(that) and this.capacity == that.capacity
+        res &= len(this) == len(that)
 
         columns = ['state', 'action', 'reward', 'next_state', 'absorbing', 'last']
         if this.is_stateful or that.is_stateful:
             columns += ['policy_state', 'policy_next_state']
         for column in columns:
             res &= cls._eq_value(getattr(this, column), getattr(that, column))
-        if hasattr(this, 'mask'):
+
+        res &= cls._eq_layout(this._layout, that._layout)
+
+        return res
+
+    @classmethod
+    def eq_dataset(cls, this, that):
+        """
+        Compare two dataset classes
+        """
+
+        res = cls.eq_buffer(this, that)
+        res &= this.capacity == that.capacity
+
+        if this.is_vectorized:
             res &= cls._eq_value(this.mask, that.mask)
-            res &= cls._eq_value(this._tail_open, that._tail_open) and this._consumed == that._consumed
+            res &= cls._eq_value(this._layout.head, that._layout.head)
 
         res &= cls._eq_value(this.info, that.info)
         res &= cls._eq_value(this.episode_info, that.episode_info)
         res &= cls._eq_value(this.theta, that.theta)
 
-        res &= cls._eq_layout(this._layout, that._layout)
-        if hasattr(this.history_state, '_slots'):
-            res &= cls._eq_value(this.history_state._slots, that.history_state._slots)
-        else:
+        res &= cls._eq_value(this.history_state._windows, that.history_state._windows)
+        if not this.is_vectorized:
             res &= cls._eq_value(this.history_state.positions, that.history_state.positions)
-            res &= cls._eq_value(this.history_state._windows, that.history_state._windows)
+
+        return res
+
+    @classmethod
+    def eq_circular_buffer(cls, this, that):
+        """
+        Compare two CircularBuffer objects
+        """
+
+        res = cls.eq_buffer(this, that)
+        res &= this.max_size == that.max_size
 
         return res
 
@@ -242,13 +264,14 @@ class TestUtils:
         """
         res = this._initial_size == that._initial_size
         res &= this._max_size == that._max_size
+        res &= this._n_steps_return == that._n_steps_return
         res &= cls.eq_mdp_info(this._mdp_info, that._mdp_info)
         res &= cls.eq_agent_info(this._agent_info, that._agent_info)
-        res &= this._dataset.write_head == that._dataset.write_head
-        res &= this._dataset.full == that._dataset.full
+        res &= this._buffer.write_head == that._buffer.write_head
+        res &= this._buffer.full == that._buffer.full
 
-        if this._dataset is not None and that._dataset is not None:
-            res &= cls.eq_dataset(this._dataset, that._dataset)
+        if this._buffer is not None and that._buffer is not None:
+            res &= cls.eq_circular_buffer(this._buffer, that._buffer)
 
         return res
 
@@ -465,6 +488,7 @@ class TestUtils:
             (exact, MDPInfo, asserting(cls.eq_mdp_info)),
             (exact, AgentInfo, asserting(cls.eq_agent_info)),
             (exact, Dataset, asserting(cls.eq_dataset)),
+            (exact, CircularBuffer, asserting(cls.eq_circular_buffer)),
             (exact, PrioritizedReplayMemory, asserting(cls.eq_prioritized_replay_memory)),
             (exact, ReplayMemory, asserting(cls.eq_replay_memory)),
             (sub, PrioritySampler, asserting(cls.eq_priority_sampler)),
@@ -495,15 +519,27 @@ class TestUtils:
         Compare the row structure of two datasets
         """
         res = type(this) is type(that) and len(this) == len(that)
-        res &= this.first == that.first and this.n_joins == that.n_joins
-        res &= cls._eq_value(this.open_heads, that.open_heads) and cls._eq_value(this.open_tails, that.open_tails)
+        if isinstance(this, StreamRingLayout):
+            res &= (this.max_size, this.write_head, this.full) == (that.max_size, that.write_head, that.full)
+            return res and cls._eq_value(this.ring_tails, that.ring_tails)
+        if isinstance(this, GridLayout):
+            res &= cls._eq_value(this.head, that.head) and this.stores_boundary_codes == that.stores_boundary_codes
+            res &= (this.continues_row, this.open_row, this.has_holes) == \
+                (that.continues_row, that.open_row, that.has_holes)
+            if this.stores_boundary_codes:
+                res &= cls._eq_value(this.array(), that.array())
+            return res
+        if isinstance(this, GridRingLayout):
+            res &= (this.max_size, this.write_head, this.full, this.open_row) == \
+                (that.max_size, that.write_head, that.full, that.open_row)
+            res &= cls._eq_value(this.valid, that.valid) and cls._eq_value(this._tail_rows, that._tail_rows)
+            res &= np.array_equal(this._hole_rows, that._hole_rows)
+            return res
+        res &= this.first == that.first
+        res &= cls._eq_value(this._open_heads, that._open_heads) and cls._eq_value(this.open_tails, that.open_tails)
         res &= cls._eq_value(this.pending_heads(), that.pending_heads())
         if hasattr(this, 'array'):
             res &= cls._eq_value(this.array(), that.array())
-        if hasattr(this, 'write_head'):
-            res &= this.max_size == that.max_size and this.write_head == that.write_head and this.full == that.full
-            res &= cls._eq_value(this._ring_tails, that._ring_tails)
-            res &= cls._eq_value(this.links, that.links)
         return res
 
     @classmethod

@@ -18,29 +18,29 @@ al., 2015*). We import ``AtariNetwork`` from the networks package and define
 a few helper functions:
 
 .. literalinclude:: code/dqn.py
-   :lines: 1-23
+   :lines: 1-24
 
 We then set some hyperparameters and create the ``mdp`` and the policy ``pi``.
 Differently from the literature, we use ``Adam`` as the optimizer:
 
 .. literalinclude:: code/dqn.py
-   :lines: 26-51
+   :lines: 27-52
 
 Then, the ``approximator``:
 
 .. literalinclude:: code/dqn.py
-   :lines: 53-65
+   :lines: 54-66
 
 Finally, the ``agent`` and the ``core``:
 
 .. literalinclude:: code/dqn.py
-   :lines: 67-82
+   :lines: 68-81
 
 Eventually, the learning loop is performed. As done in literature, learning and
 evaluation steps are alternated:
 
 .. literalinclude:: code/dqn.py
-   :lines: 86-106
+   :lines: 85-105
 
 Solving MuJoCo with DDPG
 ------------------------

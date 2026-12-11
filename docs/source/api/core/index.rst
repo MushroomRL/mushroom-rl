@@ -25,8 +25,11 @@ to store it is selected per component through the ``backend`` declared in ``MDPI
    ~mushroom_rl.core.vectorized_env.VectorizedEnvironment
    ~mushroom_rl.core.multiprocess_environment.MultiprocessEnvironment
    ~mushroom_rl.core.core.Core
+   ~mushroom_rl.core.databuffer.DataBuffer
    ~mushroom_rl.core.dataset.Dataset
+   ~mushroom_rl.core.stream_dataset.StreamDataset
    ~mushroom_rl.core.vectorized_dataset.VectorizedDataset
+   ~mushroom_rl.core.circular_buffer.CircularBuffer
    ~mushroom_rl.core.batch.Batch
    ~mushroom_rl.core.extra_info.ExtraInfo
    ~mushroom_rl.core.history_manager.HistoryManager

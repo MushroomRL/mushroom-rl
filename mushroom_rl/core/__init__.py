@@ -8,10 +8,13 @@ from .multiprocess_environment import MultiprocessEnvironment
 from .agent import Agent, AgentInfo, HasNextAction
 from .core import Core
 from .batch import Batch, PrioritizedBatch, SequenceBatch
+from .databuffer import DataBuffer
 from .dataset import Dataset
+from .stream_dataset import StreamDataset
 from .vectorized_dataset import VectorizedDataset
-from .dataset_info import DatasetInfo
+from .databuffer_info import DataBufferInfo
 from .extra_info import ExtraInfo
+from .info_batch import InfoBatch
 from .logger import Logger
 
 import mushroom_rl.environments  # noqa: F401
@@ -25,7 +28,7 @@ __all__ = [
     'Agent', 'AgentInfo', 'HasNextAction',
     'Core',
     'Batch', 'PrioritizedBatch', 'SequenceBatch',
-    'Dataset', 'VectorizedDataset',
-    'DatasetInfo', 'ExtraInfo',
+    'DataBuffer', 'Dataset', 'StreamDataset', 'VectorizedDataset',
+    'DataBufferInfo', 'ExtraInfo', 'InfoBatch',
     'Logger',
 ]

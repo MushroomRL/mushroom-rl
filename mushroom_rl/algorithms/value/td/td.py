@@ -27,8 +27,6 @@ class TD(Agent):
         self._add_logger_attr('_alpha', group='alpha')
 
     def fit(self, dataset):
-        assert len(dataset) == 1
-
         state, action, reward, next_state, absorbing, _ = dataset.item()
         self._update(state, action, reward, next_state, absorbing)
 

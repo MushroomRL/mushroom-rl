@@ -1,7 +1,7 @@
 from collections import deque
 
 
-class DataBuffer(object):
+class PlotBuffer(object):
     """
     This class represents the data of a certain variable and how it should be
     recorded.
@@ -22,7 +22,7 @@ class DataBuffer(object):
         self.name = name
         self._tracking_enabled = True
 
-        assert isinstance(name, str), "Name of DataBuffer needs to be a string"
+        assert isinstance(name, str), "Name of PlotBuffer needs to be a string"
 
     @property
     def size(self):

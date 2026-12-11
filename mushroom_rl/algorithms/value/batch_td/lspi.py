@@ -28,6 +28,7 @@ class LSPI(BatchTD):
         super().__init__(mdp_info, policy, LinearApproximator, approximator_params, fit_params)
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         self._history_manager.update_preprocessors(dataset)
         state, action, reward, next_state, absorbing, _ = self._history_manager.parse_history(dataset)
 

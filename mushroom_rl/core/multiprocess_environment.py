@@ -154,11 +154,12 @@ class MultiprocessEnvironment(VectorizedEnvironment):
 
         self._remotes[0].send(('info', None))
         mdp_info = self._remotes[0].recv()
+        mdp_info.n_envs = n_envs
 
         self._remotes[0].send(('full_name', None))
         self._env_name = self._remotes[0].recv()
 
-        super().__init__(mdp_info, n_envs)
+        super().__init__(mdp_info)
 
         self._state_shape = (n_envs,) + self.info.observation_space.shape
         self._reward_shape = (n_envs,)
@@ -183,17 +184,15 @@ class MultiprocessEnvironment(VectorizedEnvironment):
                 state_i = state[i, :] if state is not None else None
                 remote.send(('reset', state_i))
 
-        episode_infos = list()
+        episode_infos = dict()
         for i, remote in enumerate(self._remotes):
             if env_mask[i]:
                 state, episode_info = remote.recv()
 
                 self._states[i] = state
-                episode_infos.append(episode_info)
-            else:
-                episode_infos.append({})
+                episode_infos[i] = episode_info
 
-        return self._states.copy(), episode_infos.copy()
+        return self._states.copy(), self._stack_infos(episode_infos)
 
     def step_all(self, env_mask, action):
         for i, remote in enumerate(self._remotes):
@@ -202,7 +201,7 @@ class MultiprocessEnvironment(VectorizedEnvironment):
 
         rewards = np.empty(self._reward_shape)
         absorbings = np.zeros(self._absorbing_shape, dtype=bool)
-        step_infos = list()
+        step_infos = dict()
 
         for i, remote in enumerate(self._remotes):
             if env_mask[i]:
@@ -211,11 +210,9 @@ class MultiprocessEnvironment(VectorizedEnvironment):
                 self._states[i] = state
                 rewards[i] = reward
                 absorbings[i] = absorbing
-                step_infos.append(step_info)
-            else:
-                step_infos.append({})
+                step_infos[i] = step_info
 
-        return self._states.copy(), rewards.copy(), absorbings.copy(), step_infos.copy()
+        return self._states.copy(), rewards.copy(), absorbings.copy(), self._stack_infos(step_infos)
 
     def render_all(self, env_mask, record=False):
         for i, remote in enumerate(self._remotes):
@@ -288,3 +285,34 @@ class MultiprocessEnvironment(VectorizedEnvironment):
         """
         use_generator = hasattr(env, 'generate')
         return MultiprocessEnvironment(env, *args, n_envs=n_envs, use_generator=use_generator, **kwargs)
+
+    def _stack_infos(self, infos):
+        """
+        Args:
+            infos (dict): the information reported by each environment that was reset or stepped, keyed by the
+                index of the environment.
+
+        Returns:
+            The information of every environment, as a dictionary holding an array per key with the environment
+            dimension first and zeros where an environment did not report the key. A key that not every environment
+            reported comes with a boolean array, under the key prefixed by ``_``, marking the environments that
+            reported it.
+
+        """
+        stacked = dict()
+        reported = dict()
+        for env, info in infos.items():
+            for key, value in info.items():
+                if value is not None:
+                    if key not in stacked:
+                        value = np.asarray(value)
+                        stacked[key] = np.zeros((self.info.n_envs,) + value.shape, dtype=value.dtype)
+                        reported[key] = np.zeros(self.info.n_envs, dtype=bool)
+                    stacked[key][env] = value
+                    reported[key][env] = True
+
+        for key, mask in reported.items():
+            if not mask.all():
+                stacked['_' + key] = mask
+
+        return stacked

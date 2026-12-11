@@ -13,7 +13,7 @@ class Core(object):
     def __new__(cls, agent, env, *args, **kwargs):
         if cls is not Core:
             return super().__new__(cls)
-        if isinstance(env, VectorizedEnvironment) and env.number > 1:
+        if isinstance(env, VectorizedEnvironment) and env.info.n_envs > 1:
             return super().__new__(VectorizedCore)
         return super().__new__(SequentialCore)
 

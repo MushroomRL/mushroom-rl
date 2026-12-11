@@ -5,16 +5,17 @@ import torch
 from helper.cases import needs_cuda
 from helper.dummies import DummyAgent, ZeroPolicy
 
-from mushroom_rl.core import Core, Dataset, MDPInfo, VectorizedEnvironment
+from mushroom_rl.core import AgentInfo, Core, Dataset, MDPInfo, StreamDataset, VectorizedDataset, \
+    VectorizedEnvironment
 from mushroom_rl.core.spaces import Box
-from mushroom_rl.core.dataset_info import DatasetInfo
+from mushroom_rl.core.databuffer_info import DataBufferInfo
 from mushroom_rl.core.extra_info import ExtraInfo
 from mushroom_rl.algorithms.value import SARSA
 from mushroom_rl.environments import GridWorld
 from mushroom_rl.rl_utils.parameters import Parameter
 from mushroom_rl.policy import EpsGreedy, StatefulPolicy
 
-from mushroom_rl.core._impl.layout import StreamLayout, CodedLayout
+from mushroom_rl.core._impl.layout import CodedLayout, EpisodeLayout, StreamLayout
 from mushroom_rl.core._impl.history_state import HistoryState
 
 
@@ -35,6 +36,7 @@ def test_dataset():
     dataset = generate_dataset(mdp, 10)
 
     assert dataset.n_episodes == 10
+    assert dataset.n_absorbing_episodes == 10
 
     J = dataset.compute_J(mdp.info.gamma)
     J_test = np.load('tests/core/data/test_dataset.npy')
@@ -50,6 +52,8 @@ def test_dataset():
 
     L = dataset_ep.episodes_length
     assert np.allclose(L, L_test[:3])
+    with pytest.raises(IndexError):
+        dataset.select_first_episodes(11)
 
     samples = dataset.select_random_samples(2)
     s, a, r, ss, ab, last = samples.parse()
@@ -99,6 +103,9 @@ def test_from_array_backends():
     assert new_numpy_dataset.n_episodes == dataset.n_episodes
     assert new_list_dataset.n_episodes == dataset.n_episodes
     assert new_torch_dataset.n_episodes == dataset.n_episodes
+    assert new_numpy_dataset.n_absorbing_episodes == dataset.n_absorbing_episodes
+    assert new_list_dataset.n_absorbing_episodes == dataset.n_absorbing_episodes
+    assert new_torch_dataset.n_absorbing_episodes == dataset.n_absorbing_episodes
 
     for array_1, array_2 in zip(parsed, new_numpy_dataset.parse()):
         assert np.array_equal(array_1, array_2)
@@ -194,6 +201,7 @@ def test_compute_j_incomplete():
     assert np.array_equal(dataset.compute_J(skip_incomplete=False), np.array([3.0, 3.0]))
     assert np.array_equal(dataset.undiscounted_return, np.array([3.0]))
     assert dataset.n_episodes == 1
+    assert dataset.n_absorbing_episodes == 0
     assert np.array_equal(dataset.episodes_length, np.array([3]))
     assert dataset.compute_metrics() == dict(min_J=3.0, max_J=3.0, mean_J=3.0, median_J=3.0, n_episodes=1)
 
@@ -337,7 +345,7 @@ def test_policy_backend_split():
 
     appended = dataset.copy()
     appended.reserve(2 * n)
-    appended.append_batch(dataset)
+    appended += dataset
 
     assert len(appended) == 2 * n
     assert torch.equal(appended.policy_state, torch.from_numpy(np.concatenate([policy_states, policy_states])))
@@ -406,6 +414,33 @@ def test_add():
     assert np.array_equal(a.info['idx'], reference.info['idx'])
     assert np.array_equal(a.episode_info['ep'], reference.episode_info['ep'])
 
+    first, second = build_continued_blocks()
+    joined = first + second
+
+    assert np.array_equal(joined.state[:, 0], [0., 1., 2., 3., 10., 11., 12., 13.])
+    assert np.array_equal(joined.get_init_states()[:, 0], [0., 3., 10., 12.])
+    assert np.array_equal(joined.episode_info['ep'], [0., 3., 10., 12.])
+    assert np.array_equal(joined.theta[:, 0], [0., 3., 10., 12.])
+
+
+def build_continued_blocks():
+    info = DataBufferInfo('numpy', 'numpy', None, None, 10, 0.9, (1,), float, (1,), float, None, n_envs=2)
+    grid = Dataset(info, n_steps=4)
+    lasts = [[False, False], [False, True], [True, False], [True, True]]
+    resets = [[True, True], [False, False], [False, True], [True, False]]
+    blocks = list()
+    for t in range(4):
+        if any(resets[t]):
+            grid.append_episode_info({'ep': np.array([t, 10. + t])}, np.array(resets[t]))
+            grid.append_theta_vectorized(np.array([[t], [10. + t]]), np.array(resets[t]))
+        states = np.array([[t], [10. + t]])
+        grid.append_vectorized((states, np.zeros((2, 1)), np.zeros(2), states + 0.5, np.zeros(2, dtype=bool),
+                                np.array(lasts[t])), {}, np.ones(2, dtype=bool))
+        if t % 2 == 1:
+            blocks.append(grid.consume().flatten())
+            grid.clear(keep_leftovers=True)
+    return blocks
+
 
 def build_info_dataset(n, first_reward, capacity):
     states = np.arange(n * 2).reshape(n, 2).astype(float)
@@ -455,6 +490,12 @@ def test_capacity():
     assert dataset.capacity is None
     assert len(dataset) == 3
 
+    for index in (np.array([0, 2]), slice(0, 4, 2)):
+        view = build_info_dataset(4, 0.0, capacity=8).get_view(index, copy=True)
+        view += build_info_dataset(2, 10.0, capacity=2)
+
+        assert len(view) == 4 and np.array_equal(view.reward, [0., 2., 10., 11.])
+
     info = build_info_dataset(3, 0.0, capacity=3)
 
     assert np.array_equal(info.get_info('idx'), [0., 1., 2.])
@@ -464,6 +505,48 @@ def test_capacity():
     assert isinstance(empty, Dataset) and len(empty) == 0
     with pytest.raises(NotImplementedError):
         info.parse(to='jax')
+
+
+def test_abstract():
+    dataset_info = DataBufferInfo('numpy', 'numpy', None, None, 10, 0.9, (1,), float, (1,), float, None, n_envs=2)
+
+    assert type(Dataset(dataset_info, n_steps=4)) is VectorizedDataset
+    assert type(Dataset(dataset_info.flat(), n_steps=4)) is StreamDataset
+
+    calls = [
+        lambda: Dataset.__add__(None, None),
+        lambda: Dataset.append(None, None, None),
+        lambda: Dataset._append_batch(None, None),
+        lambda: Dataset.clear(None),
+        lambda: Dataset.get_view(None, None),
+        lambda: Dataset.flatten(None),
+        lambda: Dataset.item(None),
+        lambda: Dataset.parse(None),
+        lambda: Dataset.parse_policy_state(None),
+        lambda: Dataset.select_first_episodes(None, 1),
+        lambda: Dataset.select_random_samples(None, 1),
+        lambda: Dataset.get_init_states(None),
+        lambda: Dataset.compute_J(None),
+        lambda: Dataset.last_or_boundary.fget(None),
+        lambda: Dataset.episodes_length.fget(None),
+        lambda: Dataset.n_episodes.fget(None),
+        lambda: Dataset.n_absorbing_episodes.fget(None),
+        lambda: Dataset.n_steps.fget(None),
+    ]
+
+    for call in calls:
+        with pytest.raises(NotImplementedError):
+            call()
+
+
+def test_generate():
+    mdp_info = MDPInfo(Box(-np.ones(1), np.ones(1), (1,)), Box(-np.ones(1), np.ones(1), (1,)), 0.9, 10, n_envs=2)
+    agent_info = AgentInfo(is_episodic=False, policy_state_shape=None, backend='numpy')
+    dataset = Dataset.generate(mdp_info, agent_info, n_steps=4)
+    dataset.append((np.array([1.]), np.zeros(1), 1., np.array([1.5]), False, True), {})
+
+    assert type(dataset) is StreamDataset and len(dataset) == dataset.size == dataset.n_steps == 1
+    assert np.array_equal(dataset.state, np.array([[1.]])) and np.array_equal(dataset.last, np.array([True]))
 
 
 def test_to_backend():
@@ -522,37 +605,48 @@ def test_walk():
     assert np.array_equal(forward_valid, np.array([[True, True, True, False], [True, True, True, False]]))
 
 
+def make_coded(ends=(False, True)):
+    info = DataBufferInfo('numpy', 'numpy', None, None, 10, 0.9, (1,), float, (1,), float, None, n_envs=2)
+    grid = Dataset(info, n_steps=2)
+    for t in range(2):
+        states = np.array([[t], [2. + t]])
+        grid.append_vectorized((states, np.zeros((2, 1)), np.zeros(2), states + 0.5, np.zeros(2, dtype=bool),
+                                np.array(ends) & (t == 1)), {}, np.ones(2, dtype=bool))
+    return grid.flatten()
+
+
 def test_layout():
     stitched = make_stream([0, 1], [0, 0]) + make_stream([2], [1], continuing=True)
     closed_then_fresh = make_stream([0, 1], [0, 1]) + make_stream([2], [1])
-    open_then_fresh = make_stream([0, 1], [0, 0]) + make_stream([2], [1])
 
     assert isinstance(make_stream([0, 1, 2], [0, 0, 1])._layout, StreamLayout)
     assert isinstance(stitched._layout, StreamLayout)
     assert isinstance(closed_then_fresh._layout, StreamLayout)
-    assert isinstance(open_then_fresh._layout, CodedLayout)
     assert np.array_equal(stitched.last_or_boundary, np.array([False, False, True]))
     assert np.array_equal(closed_then_fresh.last_or_boundary, np.array([False, True, True]))
-    assert np.array_equal(open_then_fresh.last_or_boundary, np.array([False, True, True]))
-
-    dataset = make_stream([0, 1, 2], [0, 0, 1])
-    stitched = make_stream([0, 1], [0, 0]) + make_stream([2], [1], continuing=True)
-
-    assert dataset.contiguous() is dataset
-    assert stitched.contiguous() is stitched
 
 
 def test_layout_edges():
-    info = DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None, horizon=10,
-                       gamma=0.9, state_shape=(1,), state_dtype=np.float64, action_shape=(1,),
-                       action_dtype=np.float64, policy_state_shape=None)
-    coded = make_stream([0, 1], [0, 0]) + make_stream([2, 3], [0, 1])
+    info = DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None, horizon=10,
+                          gamma=0.9, state_shape=(1,), state_dtype=np.float64, action_shape=(1,),
+                          action_dtype=np.float64, policy_state_shape=None)
+    coded = make_coded()
 
     for empty in (Dataset(info, n_steps=10), coded[0:0]):
         assert len(empty.compute_J(0.5)) == 0
         assert len(empty.episodes_length) == 0
         assert len(empty.get_init_states()) == 0
         assert len(empty.last_or_boundary) == 0
+        assert len(empty.to_backend('torch')) == 0
+
+        empty.clear()
+
+        assert len(empty) == 0 and empty._layout.first == EpisodeLayout.Boundary.FRESH
+
+    with pytest.raises(NotImplementedError):
+        len(EpisodeLayout('numpy'))
+    with pytest.raises(NotImplementedError):
+        EpisodeLayout('numpy').size
 
     strided = coded[::2]
 
@@ -563,6 +657,32 @@ def test_layout_edges():
     assert len(strided.episodes_length) == 0
     assert np.array_equal(make_stream([0, 1, 2, 3], [0, 1, 0, 1])[::2].last_or_boundary, [True, True])
 
+    mixed = make_stream([5], [1]) + coded
+    appended = make_stream([5], [1])
+    appended.reserve(8)
+    appended += coded
+    stitched = make_coded((True, False)) + make_stream([4], [1], continuing=True)
+    doubled = make_coded()
+    doubled.reserve(8)
+    doubled += make_coded()
+
+    assert doubled._layout.open_tails.tolist() == (make_coded() + make_coded())._layout.open_tails.tolist() == [5]
+    for dataset in (mixed, appended):
+        assert isinstance(dataset._layout, CodedLayout)
+        assert np.array_equal(dataset.state[:, 0], [5., 0., 1., 2., 3.])
+        assert np.array_equal(dataset.last_or_boundary, [True, False, True, False, True])
+        assert np.array_equal(dataset.episodes_length, [1, 2])
+    assert np.array_equal(stitched.state[:, 0], [0., 1., 2., 3., 4.])
+    assert np.array_equal(stitched.last_or_boundary, [False, True, False, False, True])
+    assert np.array_equal(stitched.episodes_length, [2, 3])
+    with pytest.raises(ValueError):
+        coded[0:4] + make_stream([4], [1], continuing=True)
+
+    continuing = make_stream([0, 1, 2, 3, 4], [0, 1, 0, 1, 1], continuing=True)
+
+    assert np.array_equal(continuing.select_first_episodes(2).state[:, 0], [2., 3., 4.])
+    assert len(continuing.select_first_episodes(2).get_init_states()) == 2
+
     coded.reserve(8)
     coded.append((np.array([9.]), np.zeros(1), 0., np.array([9.5]), False, True), {})
 
@@ -570,42 +690,23 @@ def test_layout_edges():
     assert np.array_equal(coded.last_or_boundary, [False, True, False, True, True])
 
 
-def make_list_stream(states, lasts, continuing=False):
-    n = len(states)
-    states = list(np.array(states, dtype=float)[:, None])
-    return Dataset.from_array(states, [np.zeros(1)] * n, list(np.zeros(n)), states, [False] * n,
-                              [bool(last) for last in lasts], gamma=0.5, backend='list', continuing=continuing)
-
-
 def test_list_layout():
-    joined = make_list_stream([1, 2, 3], [0, 1, 0]) + make_list_stream([5, 6], [1, 0])
-
-    glued = joined.contiguous()
-
-    assert np.array_equal(np.array(glued.state)[:, 0], np.array([1., 2., 3., 5., 6.]))
-    assert np.array_equal(glued.last_or_boundary, np.array([False, True, True, True, True]))
-
-    joined = make_list_stream([0, 1], [0, 0]) + make_list_stream([2, 3], [0, 1])
-
-    converted = joined.to_backend('torch')
-    glued = converted.contiguous()
+    converted = make_coded().to_backend('list').to_backend('torch')
 
     assert converted._layout.array().dtype == torch.int8
-    assert torch.equal(glued.state[:, 0], torch.tensor([0., 1., 2., 3.]))
+    assert torch.equal(converted.state[:, 0], torch.tensor([0., 1., 2., 3.]))
 
     env = StaggeredCountingVecEnv()
     agent = DummyAgent(env.info, ZeroPolicy())
     Core(agent, env).learn(n_steps=27, n_steps_per_fit=9, quiet=True)
 
     joined = agent.fits[1].to_backend('list') + agent.fits[2].to_backend('list')
-    glued = joined.contiguous()
 
-    assert joined._layout.open_tails.tolist() == [14, 17]
-    assert [float(state[0]) for state in glued.state] == [100., 101., 102., 203., 200., 201., 202., 203., 200., 303.,
-                                                          304., 300., 301., 302., 303., 100., 101., 102.]
-    assert [bool(last) for last in glued.last] == [False, False, True, True, False, False, False, True, False, False,
-                                                   True, False, False, False, False, False, False, True]
-    assert glued._layout.pending_tails(glued._last_array()).tolist() == [8, 14]
+    assert [float(state[0]) for state in joined.state] == [100., 101., 102., 203., 200., 201., 202., 203., 200., 303.,
+                                                           304., 300., 301., 302., 303., 100., 101., 102.]
+    assert [bool(last) for last in joined.last] == [False, False, True, True, False, False, False, True, False, False,
+                                                    True, False, False, False, False, False, False, True]
+    assert joined._layout.pending_tails(joined._last_array()).tolist() == [8, 14]
 
 
 @needs_cuda()
@@ -624,19 +725,19 @@ def test_history_state_cross_device():
 class CudaCountingVecEnv(VectorizedEnvironment):
     def __init__(self):
         super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100,
-                                 backend='torch', device='cuda'), 3)
+                                 backend='torch', device='cuda', n_envs=3))
         self._s = torch.zeros(3, 1, device='cuda')
         self._t = torch.zeros(3, device='cuda')
 
     def reset_all(self, env_mask, state=None):
         self._s[env_mask] = 100. * (1 + torch.arange(3, device='cuda')[env_mask, None].float())
         self._t[env_mask] = 0
-        return self._s.clone(), [{}] * 3
+        return self._s.clone(), {}
 
     def step_all(self, env_mask, action):
         self._s[env_mask] += 1
         self._t[env_mask] += 1
-        return self._s.clone(), torch.ones(3, device='cuda'), (self._t >= 4) & env_mask, [{}] * 3
+        return self._s.clone(), torch.ones(3, device='cuda'), (self._t >= 4) & env_mask, {}
 
 
 class StateTrackingPolicy(StatefulPolicy):
@@ -658,29 +759,34 @@ def test_policy_states_cross_device():
     Core(agent, env).learn(n_steps=30, n_steps_per_fit=7, quiet=True)
 
     view = agent.fits[1][torch.tensor([3, 0], device='cuda')]
-    glued = (agent.fits[1] + agent.fits[2]).contiguous()
+    joined = agent.fits[1] + agent.fits[2]
 
     assert np.array_equal(view.policy_next_state[:, 0], np.array([203., 103.]))
-    assert torch.equal(glued.state[:, 0].cpu(), torch.tensor([103., 100., 101., 102., 202., 203., 200., 201., 202.,
-                                                              302., 303., 300., 301., 302.]))
-    assert np.array_equal(glued.policy_next_state[:, 0], glued.state[:, 0].cpu().numpy())
+    assert torch.equal(joined.state[:, 0].cpu(), torch.tensor([103., 100., 101., 102., 202., 203., 200., 201., 202.,
+                                                               302., 303., 300., 301., 302.]))
+    assert np.array_equal(joined.policy_next_state[:, 0], joined.state[:, 0].cpu().numpy())
 
 
-def test_history_state_masks():
+def test_history_state():
     entries = HistoryState('torch', None, torch.tensor([0, 3]), {'obs_history': torch.tensor([[1.], [2.]])})
 
-    torch_view = entries.get_view(torch.tensor([False, True, False, True, True]), 5)
-    numpy_view = entries.get_view(np.array([False, True, False, True, True]), 5)
+    torch_view = entries.get_view(torch.tensor([2, 3, 1]), 5)
+    numpy_view = entries.get_view(np.array([2, 3, 1]), 5)
 
     for view in (torch_view, numpy_view):
         assert torch.equal(view.positions, torch.tensor([1]))
         assert torch.equal(view.windows('obs_history'), torch.tensor([[2.]]))
 
+    appended = HistoryState('torch').concatenate(entries, 4, True)
+
+    assert torch.equal(appended.positions, torch.tensor([7]))
+    assert torch.equal(appended.windows('obs_history'), torch.tensor([[2.]]))
+
 
 def test_integer_index():
-    info = DatasetInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None, horizon=10,
-                       gamma=0.9, state_shape=(1,), state_dtype=np.float64, action_shape=(1,),
-                       action_dtype=np.float64, policy_state_shape=None)
+    info = DataBufferInfo(env_backend='numpy', agent_backend='numpy', env_device=None, agent_device=None, horizon=10,
+                          gamma=0.9, state_shape=(1,), state_dtype=np.float64, action_shape=(1,),
+                          action_dtype=np.float64, policy_state_shape=None)
     dataset = Dataset(info, n_steps=10)
     for value in (1., 2., 3.):
         dataset.append((np.array([value]), np.zeros(1), value, np.array([value]), False, value == 3.), {})
@@ -695,16 +801,16 @@ def test_integer_index():
 
 class StaggeredCountingVecEnv(VectorizedEnvironment):
     def __init__(self):
-        super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100), 3)
+        super().__init__(MDPInfo(Box(-1000, 1000, shape=(1,)), Box(-1000, 1000, shape=(1,)), 0.9, 100, n_envs=3))
         self._s = np.zeros((3, 1))
         self._t = np.zeros(3)
 
     def reset_all(self, env_mask, state=None):
         self._s[env_mask] = 100. * (1 + np.arange(3)[env_mask, None])
         self._t[env_mask] = 0
-        return self._s.copy(), [{}] * 3
+        return self._s.copy(), {}
 
     def step_all(self, env_mask, action):
         self._s[env_mask] += 1
         self._t[env_mask] += 1
-        return self._s.copy(), np.ones(3), (self._t >= 3 + np.arange(3)) & env_mask, [{}] * 3
+        return self._s.copy(), np.ones(3), (self._t >= 3 + np.arange(3)) & env_mask, {}

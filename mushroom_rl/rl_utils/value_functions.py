@@ -1,5 +1,7 @@
 import torch
-from mushroom_rl.utils.episodes import episode_ends, split_episodes, unsplit_episodes
+
+from mushroom_rl.core.array_backend import ArrayBackend
+from mushroom_rl.utils.episodes import batch_to_grid, grid_to_batch
 
 
 def compute_advantage_montecarlo(V, batch, gamma):
@@ -11,7 +13,8 @@ def compute_advantage_montecarlo(V, batch, gamma):
 
     Args:
         V (Approximator): the current value function approximator;
-        batch (Batch): the transitions;
+        batch (Batch): the transitions; with a ``mask``, the active steps of a grid of parallel environments, row by
+            row;
         gamma (float): the discount factor of the considered problem.
     Returns:
         The new estimate for the value function of the next state
@@ -21,24 +24,14 @@ def compute_advantage_montecarlo(V, batch, gamma):
         v = V(batch.critic_state, action_history=batch.action_history)
         assert v.ndim == 1, 'V must return one scalar per sample: declare output_shape=().'
 
-        last_ep, r_ep, absorbing_ep = split_episodes(batch.last, batch.reward, batch.absorbing)
-        q_ep = torch.zeros_like(r_ep, dtype=torch.float32)
-        ends = episode_ends(batch.last, r_ep.shape[0] if r_ep.ndim > 1 else 1)
-        next_ah = batch.next_action_history[ends] if batch.next_action_history is not None else None
-        q_end = V(batch.critic_next_state[ends], action_history=next_ah)
-        q_next_ep = torch.zeros_like(q_end)
+        q_end = V(batch.critic_next_state, action_history=batch.next_action_history)
+        end, q_end, reward, absorbing = batch_to_grid(batch.mask, batch.last > 0, q_end, batch.reward,
+                                                      batch.absorbing > 0)
+        end[-1].fill_(True)
+        q = discounted_reverse_sum(reward + gamma * (end & ~absorbing) * q_end, gamma, end | absorbing)
+        q = grid_to_batch(batch.mask, len(v), q).to(torch.float32)
 
-        not_absorbing_ep = ~absorbing_ep
-
-        for k in range(r_ep.shape[-1] - 1, -1, -1):
-            q_next_ep = torch.where(last_ep[..., k], q_end, q_next_ep)
-            q_next_ep = r_ep[..., k] + gamma * q_next_ep * not_absorbing_ep[..., k]
-            q_ep[..., k] = q_next_ep
-
-        q = unsplit_episodes(batch.last, q_ep)
-        adv = q - v
-
-        return q, adv
+        return q, q - v
 
 
 def compute_advantage(V, batch, gamma):
@@ -79,7 +72,8 @@ def compute_gae(V, batch, gamma, lam):
     Args:
         V (Approximator): the current value function approximator;
         batch (Batch): the transitions of whole trajectories, i.e. the next state of every step that does not end an
-            episode is the state of the following step;
+            episode is the state of the following step; with a ``mask``, the active steps of a grid of parallel
+            environments, row by row;
         gamma (float): the discount factor of the considered problem;
         lam (float): the value for the lamba coefficient used by GEA algorithm.
     Returns:
@@ -90,21 +84,41 @@ def compute_gae(V, batch, gamma, lam):
         v = V(batch.critic_state, action_history=batch.action_history)
         assert v.ndim == 1, 'V must return one scalar per sample: declare output_shape=().'
 
-        last_ep, v_ep, r_ep, absorbing_ep = split_episodes(batch.last, v, batch.reward, batch.absorbing)
-        ends = episode_ends(batch.last, v_ep.shape[0] if v_ep.ndim > 1 else 1)
-        next_ah = batch.next_action_history[ends] if batch.next_action_history is not None else None
-        v_end = V(batch.critic_next_state[ends], action_history=next_ah)
-
-        v_next_ep = torch.zeros_like(v_ep)
-        v_next_ep[..., :-1] = v_ep[..., 1:]
-        v_next_ep = torch.where(last_ep, v_end.reshape(-1, *(1,) * (v_ep.ndim - 1)), v_next_ep)
-        delta_ep = r_ep - v_ep + ~absorbing_ep * gamma * v_next_ep
-
-        gen_adv_ep = torch.zeros_like(v_ep)
-        gen_adv_ep[..., -1] = delta_ep[..., -1]
-        for k in range(v_ep.shape[-1] - 2, -1, -1):
-            gen_adv_ep[..., k] = delta_ep[..., k] + gamma * lam * gen_adv_ep[..., k + 1]
-
-        gen_adv = unsplit_episodes(batch.last, gen_adv_ep)
+        v_end = V(batch.critic_next_state, action_history=batch.next_action_history)
+        end, v_time, v_end, reward, absorbing = batch_to_grid(batch.mask, batch.last > 0, v, v_end, batch.reward,
+                                                              batch.absorbing > 0)
+        end[-1].fill_(True)
+        v_next = torch.where(end, v_end, torch.cat([v_time[1:], torch.zeros_like(v_time[:1])]))
+        delta = (reward - v_time + ~absorbing * gamma * v_next).to(v.dtype)
+        gen_adv = discounted_reverse_sum(delta, gamma * lam, end)
+        gen_adv = grid_to_batch(batch.mask, len(v), gen_adv)
 
         return gen_adv + v, gen_adv
+
+
+def discounted_reverse_sum(values, discount, reset):
+    """
+    Compute, for every step, the sum of the values from that step to the final step of its segment, discounted by
+    ``discount`` for every step along the first axis: ``x[k] = values[k] + discount * x[k + 1]``, where the sum
+    restarts after every step flagged by ``reset`` and after the final step. It never synchronizes with the host.
+
+    Args:
+        values: the values to sum, of shape ``(n_steps, ...)``;
+        discount (float): the discount factor;
+        reset: the flags marking the final step of every segment, of the same shape as ``values``.
+
+    Returns:
+        The discounted sums, of the same shape as ``values``.
+
+    """
+    backend = ArrayBackend.get_array_backend_from(values)
+    ones = backend.ones_like(values, dtype=values.dtype, device=backend.get_device(values))
+    factors = backend.where(reset, 0., discount * ones)
+    sums = backend.copy(values)
+    n_passes = max(len(values) - 1, 0).bit_length()
+    for i in range(n_passes):
+        shift = 2 ** i
+        sums[:-shift] += factors[:-shift] * sums[shift:]
+        if i < n_passes - 1:
+            factors[:-shift] = factors[:-shift] * factors[shift:]
+    return sums

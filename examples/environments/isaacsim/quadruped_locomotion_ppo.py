@@ -68,7 +68,7 @@ def experiment(alg, robot, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, 
     # Agent
     critic_params = dict(network=ActorNetwork,
                          optimizer={'class': optim.Adam,
-                                    'params': {'lr': 1e-3}},
+                                    'params': {'lr': 1e-3, 'fused': True}},
                          loss=F.mse_loss,
                          n_features=[512, 256, 128],
                          batch_size=int((4096 * 24) / 16),
@@ -115,7 +115,7 @@ if __name__ == '__main__':
     TorchUtils.set_default_device('cuda:0')
 
     ppo_params = dict(actor_optimizer={'class': optim.Adam,
-                                       'params': {'lr': 1e-3},
+                                       'params': {'lr': 1e-3, 'fused': True},
                                        'clipping': {'method': torch.nn.utils.clip_grad_norm_,
                                                     'params': {'max_norm': 1.}}},
                       n_epochs_policy=5,

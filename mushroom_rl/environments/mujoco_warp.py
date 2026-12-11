@@ -155,6 +155,7 @@ class MuJoCoWarp(VectorizedEnvironment):
             self.dt,
             backend="torch",
             device=device,
+            n_envs=num_envs,
         )
         mdp_info = self._modify_mdp_info(mdp_info)
 
@@ -168,7 +169,7 @@ class MuJoCoWarp(VectorizedEnvironment):
             self._action_indices, device=device, dtype=torch.long
         )
 
-        super().__init__(mdp_info, num_envs)
+        super().__init__(mdp_info)
 
     # ------------------------------------------------------------------
     # VectorizedEnvironment interface

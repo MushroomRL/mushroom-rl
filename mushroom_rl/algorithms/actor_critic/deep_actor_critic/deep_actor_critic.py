@@ -241,7 +241,7 @@ class OffPolicyDeepAC(DeepAC):
 
     def _post_load(self, device):
         super()._post_load(device)
-        self._replay_memory._history_manager = self._history_manager
+        self._replay_memory.bind(self.mdp_info, self.info, self._history_manager)
 
     @staticmethod
     def _init_target(online, target):

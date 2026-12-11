@@ -49,6 +49,17 @@ def test_standardization():
     assert torch.allclose(rs.mean, torch.tensor([0.1079, 0.0609]), atol=1e-4)
     assert torch.allclose(rs.std, torch.tensor([1.0341, 1.2082]), atol=1e-4)
 
+    mask = np.array([True, False, True, True, False, True])
+    masked = RunningStandardization(shape=(3,), backend='numpy')
+    selected = RunningStandardization(shape=(3,), backend='numpy')
+    poisoned = data[:6].copy()
+    poisoned[1], poisoned[4] = np.inf, np.nan
+    masked.update_stats(poisoned, mask, 4)
+    selected.update_stats(data[:6][mask])
+    masked.update_stats(data[:6], np.zeros(6, dtype=bool), 0)
+
+    assert np.allclose(masked.mean, selected.mean) and np.allclose(masked.std, selected.std)
+
 
 def test_exp_weighted_average():
     np.random.seed(7)
@@ -61,6 +72,8 @@ def test_exp_weighted_average():
     rew.reset()
 
     assert np.allclose(rew.mean, [0., 0., 0.])
+    with pytest.raises(NotImplementedError):
+        rew.update_stats(np.zeros((2, 3)), np.ones(2, dtype=bool), 2)
     assert np.allclose(RunningExpWeightedAverage(shape=(2,), alpha=0.1, backend='numpy',
                                                  init_value=np.array([3., -1.])).mean, [3., -1.])
 

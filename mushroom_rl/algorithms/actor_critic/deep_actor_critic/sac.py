@@ -80,8 +80,8 @@ class SAC(OffPolicyDeepAC):
         super().__init__(mdp_info, policy, actor_optimizer, policy.parameters(), history_length=history_length,
                          device=device)
 
-        self._replay_memory = ReplayMemory(mdp_info, self.info, initial_replay_size, max_replay_size,
-                                           history_manager=self.history_manager)
+        self._replay_memory = ReplayMemory(initial_replay_size, max_replay_size)
+        self._replay_memory.bind(mdp_info, self.info, self.history_manager)
 
         self._add_save_attr(
             _critic_fit_params='pickle',

@@ -8,7 +8,7 @@ from helper.dummies import CountingEnv, CountingVecEnv
 
 from mushroom_rl.core import Core, Agent, AgentInfo, Box, MDPInfo
 from mushroom_rl.core.asymmetric_history_manager import AsymmetricHistoryManager
-from mushroom_rl.core.circular_dataset import CircularDataset
+from mushroom_rl.core.circular_buffer import CircularBuffer
 from mushroom_rl.policy import Policy
 
 
@@ -39,6 +39,7 @@ class AsymmetricRecordingAgent(Agent):
         return action
 
     def fit(self, dataset):
+        dataset = dataset.flatten()
         self.blocks.append((dataset.copy(), self._history_manager.parse_history(dataset)))
 
     def _build_history_manager(self, **history_params):
@@ -107,8 +108,8 @@ def test_parse():
     _, anchor, endpoint = hm.build_nstep_return(dataset.reward, dataset.absorbing, dataset.last, gamma=.5,
                                                 n_steps_return=2)
     nstep = hm.parse_nstep_history(dataset, gamma=.5, n_steps_return=2)
-    buffer = CircularDataset(dataset._dataset_info, len(dataset))
-    buffer.append_replay_batch(dataset)
+    buffer = CircularBuffer(dataset._dataset_info, len(dataset))
+    buffer.append(dataset)
     circular = hm.parse_history(buffer)
     circular_nstep = hm.parse_nstep_history(buffer, gamma=.5, n_steps_return=2)
 

@@ -79,6 +79,17 @@ class PrioritySampler(MushroomBackendObject):
         """
         raise NotImplementedError
 
+    def priorities(self, idx):
+        """
+        Args:
+            idx (Array): the indices of the elements.
+
+        Returns:
+            The priorities of the given elements, masked or not.
+
+        """
+        raise NotImplementedError
+
     def set_mask(self, idx, masked):
         """
         Set whether the given elements are excluded from sampling. An excluded element keeps its priority, but it
@@ -147,6 +158,9 @@ class SumTree(PrioritySampler):
             if self._masked[i]:
                 self._masked[i] = False
                 self._propagate_mask(i)
+
+    def priorities(self, idx):
+        return self._to_backend(self._nodes[ArrayBackend.convert(idx, to='numpy') + self._max_size - 1])
 
     def set_mask(self, idx, masked):
         leaves = ArrayBackend.convert(idx, to='numpy') + self._max_size - 1
@@ -248,6 +262,9 @@ class PrefixSumSampler(PrioritySampler):
         self._priorities[idx] = priorities
         self._masked_priorities[idx] = priorities
         self._cumsum = None
+
+    def priorities(self, idx):
+        return self._priorities[self._to_backend(idx)]
 
     def set_mask(self, idx, masked):
         idx = self._to_backend(idx)

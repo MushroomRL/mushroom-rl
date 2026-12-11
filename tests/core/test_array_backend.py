@@ -130,6 +130,7 @@ def test_list_backend():
     assert ListBackend.empty((3,)) == [None, None, None]
     assert ListBackend.empty((2, 2)) == [[None, None], [None, None]]
     assert ListBackend.none() is None
+    assert np.isnan(NumpyBackend.none()) and np.isnan(TorchBackend.none())
     assert ListBackend.shape([[1, 2], [3, 4]]) == (2, 2)
     assert ListBackend.full((2,), 5) == [5, 5]
     assert ListBackend.full((2, 2), 0) == [[0, 0], [0, 0]]
@@ -237,6 +238,9 @@ def test_math(backend, device):
         assert_equal(ops.masked_select(values, selection_mask), [[1.0, 2.0], [5.0, 6.0]], out, device)
         ops.masked_assign(values, selection_mask, array([[7.0, 8.0], [9.0, 10.0]]))
         assert_equal(values, [[7.0, 8.0], [3.0, 4.0], [9.0, 10.0]], out, device)
+        assert_equal(ops.masked_select(values, selection_mask, size=2), [[7.0, 8.0], [9.0, 10.0]], out, device)
+        ops.masked_assign(values, selection_mask, array([[1.0, 2.0], [5.0, 6.0]]), size=2)
+        assert_equal(values, [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], out, device)
 
 
 @pytest.mark.parametrize('backend, device', backend_devices())

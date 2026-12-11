@@ -16,6 +16,7 @@ from mushroom_rl.core import Core, Logger
 from mushroom_rl.environments import Gymnasium
 from mushroom_rl.policy import EpsGreedy
 from mushroom_rl.rl_utils.parameters import Parameter, LinearParameter
+from mushroom_rl.rl_utils.replay_memory import ReplayMemory
 from mushroom_rl.approximators.parametric.networks import QNetwork
 from mushroom_rl.utils.torch_utils import TorchUtils
 
@@ -65,8 +66,7 @@ def experiment(n_epochs, n_steps, n_steps_test, render=True, use_cuda=False, see
 
     # Agent
     agent = DQN(mdp.info, pi, approximator_params=approximator_params, batch_size=batch_size,
-                initial_replay_size=initial_replay_size,
-                max_replay_size=max_replay_size,
+                replay_memory=ReplayMemory(initial_replay_size, max_replay_size),
                 target_update_frequency=target_update_frequency)
 
     # Algorithm

@@ -6,7 +6,7 @@ import torch
 import torch.nn.functional as F
 import torch.optim as optim
 
-from helper.dummies import FakeLogger
+from helper.dummies import FakeLogger, PointVecEnv
 from helper.cases import devices
 from helper.utils import TestUtils as tu
 
@@ -18,8 +18,8 @@ from mushroom_rl.policy import GaussianTorchPolicy
 from mushroom_rl.approximators.parametric.networks import FeedForwardNetwork, ActorNetwork
 
 
-def learn(alg, alg_params, logger=None, asymmetric=None):
-    mdp = InvertedPendulum(horizon=50)
+def learn(alg, alg_params, logger=None, asymmetric=None, mdp=None, budget=None):
+    mdp = InvertedPendulum(horizon=50) if mdp is None else mdp
     np.random.seed(1)
     torch.manual_seed(1)
     torch.cuda.manual_seed(1)
@@ -54,7 +54,7 @@ def learn(alg, alg_params, logger=None, asymmetric=None):
 
     core = Core(agent, mdp)
 
-    core.learn(n_episodes=2, n_episodes_per_fit=1)
+    core.learn(**(budget or dict(n_episodes=2, n_episodes_per_fit=1)))
 
     return agent
 
@@ -164,6 +164,18 @@ def test_TRPO(device, tmpdir):
     assert agent.actor_parameters is None
 
     tu.assert_save_load(agent, tmpdir / 'agent.msh')
+
+
+@pytest.mark.parametrize('device', devices())
+def test_vectorized(device):
+    ppo_params = dict(actor_optimizer={'class': optim.Adam, 'params': {'lr': 3e-4}}, n_epochs_policy=4, batch_size=16,
+                      eps_ppo=.2, lam=.95, device=device)
+    trpo_params = dict(ent_coeff=0.0, max_kl=.001, lam=.98, n_epochs_line_search=10, n_epochs_cg=10, cg_damping=1e-2,
+                       cg_residual_tol=1e-10, device=device)
+
+    for alg, params in ((PPO, ppo_params), (TRPO, trpo_params)):
+        agent = learn(alg, params, mdp=PointVecEnv(4, device), budget=dict(n_steps=210, n_steps_per_fit=70))
+        tu.assert_recorded(agent.policy.get_weights(), f'test_vectorized_{alg.__name__}', device)
 
 
 @pytest.mark.parametrize('device', devices())

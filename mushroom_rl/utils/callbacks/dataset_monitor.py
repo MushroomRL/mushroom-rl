@@ -1,7 +1,7 @@
 import numpy as np
 
 from mushroom_rl.utils.callbacks.callback import Callback
-from mushroom_rl.utils.monitors import DataBuffer, Window, Actions, LenOfEpisodeTraining, Observations, \
+from mushroom_rl.utils.monitors import PlotBuffer, Window, Actions, LenOfEpisodeTraining, Observations, \
     RewardPerEpisode, RewardPerStep
 from mushroom_rl.core.spaces import Box
 
@@ -39,17 +39,17 @@ class DatasetMonitor(Callback):
 
         self.action_buffers_list = []
         for i in range(mdp_info.action_space.shape[0]):
-            self.action_buffers_list.append(DataBuffer(f'Action {i}', window_size))
+            self.action_buffers_list.append(PlotBuffer(f'Action {i}', window_size))
 
         self.observation_buffers_list = []
         for i in range(mdp_info.observation_space.shape[0]):
-            self.observation_buffers_list.append(DataBuffer(f'Observation {i}', window_size))
+            self.observation_buffers_list.append(PlotBuffer(f'Observation {i}', window_size))
 
-        self.instant_reward_buffer = DataBuffer("Reward", window_size)
+        self.instant_reward_buffer = PlotBuffer("Reward", window_size)
 
-        self.training_reward_buffer = DataBuffer("Return")
+        self.training_reward_buffer = PlotBuffer("Return")
 
-        self.episodic_len_buffer_training = DataBuffer("Length")
+        self.episodic_len_buffer_training = PlotBuffer("Length")
 
         if isinstance(mdp_info.action_space, Box):
             high_actions = mdp_info.action_space.high.tolist()

@@ -2,12 +2,18 @@ import numpy as np
 import pytest
 import torch
 
+from helper.arrays import assert_equal, make_array
+from helper.cases import backend_devices, devices
+
 from mushroom_rl.policy import DeterministicPolicy
 from mushroom_rl.environments.segway import Segway
 from mushroom_rl.core import Batch, Core, Agent
+from mushroom_rl.core.databuffer_info import DataBufferInfo
+from mushroom_rl.core.vectorized_dataset import VectorizedDataset
 from mushroom_rl.approximators.parametric import LinearApproximator, TorchApproximator
 from mushroom_rl.approximators.parametric.networks import LinearNetwork
-from mushroom_rl.rl_utils.value_functions import compute_advantage, compute_gae, compute_advantage_montecarlo
+from mushroom_rl.rl_utils.value_functions import compute_advantage, compute_gae, compute_advantage_montecarlo, \
+    discounted_reverse_sum
 
 
 def test_advantage_montecarlo():
@@ -156,3 +162,48 @@ def test_advantage():
     for compute, params in [(compute_advantage, ()), (compute_gae, (.95,)), (compute_advantage_montecarlo, ())]:
         with pytest.raises(AssertionError):
             compute(V, batch, .9, *params)
+
+
+@pytest.mark.parametrize('device', devices())
+def test_grid(device):
+    torch.manual_seed(42)
+    info = DataBufferInfo(env_backend='torch', agent_backend='torch', env_device=device, agent_device=device,
+                          horizon=10, gamma=.9, state_shape=(2,), state_dtype=torch.float32, action_shape=(1,),
+                          action_dtype=torch.float32, policy_state_shape=None, n_envs=3)
+    grid = VectorizedDataset(info, n_steps=30)
+    mask = torch.tensor([[0, 1, 1], [1, 1, 1], [1, 0, 1], [1, 1, 1], [1, 1, 0], [1, 1, 1], [1, 0, 1]], dtype=torch.bool)
+    last = torch.tensor([[0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], [0, 0, 0]], dtype=torch.bool)
+    absorbing = torch.tensor([[0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
+                             dtype=torch.bool)
+    for t in range(len(mask)):
+        step = (torch.randn(3, 2), torch.zeros(3, 1), torch.randn(3), torch.randn(3, 2), absorbing[t], last[t])
+        grid.append_vectorized(tuple(x.to(device) for x in step), {}, mask[t].to(device))
+    grid_batch, flat_batch = grid.parse(device=device), grid.flatten().parse(device=device)
+    rows, envs = torch.nonzero(mask, as_tuple=True)
+    order = torch.argsort(envs * len(mask) + rows, stable=True).to(device)
+
+    def V(state, action_history=None):
+        return state[:, 0] * .5 - state[:, 1]
+
+    for compute, params in [(compute_gae, (.95,)), (compute_advantage_montecarlo, ())]:
+        grid_value, grid_adv = compute(V, grid_batch, .9, *params)
+        flat_value, flat_adv = compute(V, flat_batch, .9, *params)
+
+        assert grid_value.device.type == device and grid_adv.device.type == device
+        assert torch.equal(grid_value[order], flat_value) and torch.equal(grid_adv[order], flat_adv)
+
+
+@pytest.mark.parametrize('backend, device', backend_devices('numpy', 'torch'))
+def test_discounted_reverse_sum(backend, device):
+    values = make_array(backend, [1., 2., 3., 4., 5.], device)
+    reset = make_array(backend, [False, True, False, False, False], device)
+
+    assert_equal(discounted_reverse_sum(values, .5, reset), [2., 2., 6.25, 6.5, 5.], backend, device)
+    assert_equal(values, [1., 2., 3., 4., 5.], backend, device)
+
+    values = make_array(backend, [[1., 4.], [2., 2.], [4., 1.]], device)
+    reset = make_array(backend, [[False, True], [False, False], [False, False]], device)
+
+    assert_equal(discounted_reverse_sum(values, .5, reset), [[3., 4.], [4., 2.5], [4., 1.]], backend, device)
+    assert_equal(discounted_reverse_sum(values[:1], .5, reset[:1]), [[1., 4.]], backend, device)
+    assert len(discounted_reverse_sum(values[:0], .5, reset[:0])) == 0

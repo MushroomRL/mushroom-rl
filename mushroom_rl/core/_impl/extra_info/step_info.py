@@ -1,14 +1,14 @@
 import numbers
-from copy import deepcopy
 
 from mushroom_rl.core.array_backend import ArrayBackend
+from mushroom_rl.core.info_batch import InfoBatch
 from mushroom_rl.core.mushroom_backend_object import MushroomBackendObject
+from mushroom_rl.core._impl.containers import Container
 
 
 class StepInfo(MushroomBackendObject):
     """
-    Container for the step information an environment returns, turning it into a flat dictionary of arrays on
-    demand.
+    Container for the step information an environment returns, turning it into an :class:`InfoBatch` on demand.
 
     """
     def __init__(self, n_envs, backend, device=None, vectorized=None):
@@ -19,9 +19,8 @@ class StepInfo(MushroomBackendObject):
             n_envs (int): number of parallel environments;
             backend (str): name of the array backend the parsed arrays are built in;
             device (str, None): device the parsed arrays are placed on;
-            vectorized (bool, None): whether the step information is provided in vectorized form (a list of dicts or a
-                dict of arrays, one entry per environment) rather than as a single dict. If None, it defaults to
-                ``n_envs > 1``.
+            vectorized (bool, None): whether every value of the step information carries the environment dimension
+                first. If None, it defaults to ``n_envs > 1``.
 
         """
         super().__init__(backend, device)
@@ -29,20 +28,19 @@ class StepInfo(MushroomBackendObject):
         self._n_envs = n_envs
         self._vectorized = n_envs > 1 if vectorized is None else vectorized
 
-        self._layout = None
-        self._records = []
-        self._columns = {}
-        self._column_rows = {}
-        self._pending_steps = 0
-        self._key_mapping = {}
-        self._flat_keys = {}
-        self._shape_mapping = {}
-        self._parsed = {}
-        self._n_parsed = 0
+        self._keys = []
+        self._masked = []
+        self._specs = {}
+        self._container = None
+        self._last_row = {}
+        self._pending = []
+        self._n_steps = 0
+        self._parsed = None
         self._target_backend_name = None
         self._target_device = None
         self._source = None
         self._mask = None
+        self._n_source_steps = None
 
         self._add_all_save_attr()
 
@@ -74,24 +72,23 @@ class StepInfo(MushroomBackendObject):
 
         self._resolve_source()
         other._resolve_source()
+        self._materialize()
+        other._materialize()
 
-        if self._can_take_pending(other):
-            if other._parsed or other._n_parsed:
-                self._consolidate()
-                self._parsed = self._concatenate_dictionary(self._parsed, other._parsed, self._backend,
-                                                            other._backend, self._n_parsed, other._n_parsed)
-                self._n_parsed += other._n_parsed
-            self._take_pending(other)
-        else:
-            own = self.parse()
-            theirs = other.parse()
-            self._parsed = self._concatenate_dictionary(own, theirs, self._backend, other._backend,
-                                                        self._n_parsed, other._n_parsed)
-            self._n_parsed += other._n_parsed
+        if not self._same_storage(other):
+            self.parse()
+            other.parse()
 
-        self._key_mapping.update(other._key_mapping)
-        self._flat_keys.update(other._flat_keys)
-        self._shape_mapping.update(other._shape_mapping)
+        last_row = {key: row + self._n_steps for key, row in other._last_row.items()}
+
+        for key, spec in other._specs.items():
+            if key not in self._specs:
+                self._specs[key] = self._converted_spec(spec)
+
+        self._wrap(*self._join(other))
+        self._n_steps += other._n_steps
+        self._last_row.update(last_row)
+        self._parsed = None
 
         return self
 
@@ -100,57 +97,56 @@ class StepInfo(MushroomBackendObject):
         Append the step information of one step.
 
         Args:
-            info (dict or list): the information to append, either a list holding one dictionary per environment,
-                or a single dictionary whose values carry the environment dimension.
+            info (dict): the information to append, a flat dictionary whose values carry the environment dimension
+                first when the information is vectorized. An optional key ``'_<key>'`` holds the boolean mask of
+                the environments that reported ``'<key>'`` and is not stored as a key of its own. The entries of a
+                key that is not reported, is ``None`` or is masked out are unspecified and masked out in the result
+                of :meth:`parse`.
 
         """
-        if self._vectorized:
-            assert isinstance(info, (dict, list))
-        else:
-            assert isinstance(info, dict)
+        assert isinstance(info, dict)
 
-        if self._layout is None:
-            self._layout = 'records' if isinstance(info, list) else 'columns'
+        self._resolve_source()
 
-        if self._layout == 'records':
-            self._records.append(info)
-        else:
-            self._append_columns(info)
-
-        self._pending_steps += 1
+        self._pending.append(info)
+        self._n_steps += 1
+        self._parsed = None
 
     def parse(self, to=None):
         """
-        Turn the appended step information into a flat dictionary of arrays, one entry per key, merging it with
-        the information parsed by previous calls.
+        Turn the appended step information into an array per key.
 
         Args:
             to (str, None): backend of the resulting arrays, ``'torch'`` or ``'numpy'``; defaults to the backend
                 currently in use.
 
         Returns:
-            A flat dictionary containing an array for every key of the step information. It describes the
-            information as of this call and is replaced by the next call that follows an append.
+            An InfoBatch holding an array for every key of the step information and the mask of the reported
+            entries. It describes the information as of this call.
 
         """
         self._resolve_source()
-        self._consolidate()
+        self._materialize()
 
-        if to is None:
-            if self._target_backend_name is not None:
-                self._parsed = self._convert_parsed(self._target_backend_name, self._target_device)
-                self._backend = ArrayBackend.get_array_backend(self._target_backend_name)
-                self._device = self._target_device
-                self._target_backend_name = None
-                self._target_device = None
-                self._add_all_save_attr()
+        if to is None and self._target_backend_name is not None:
+            masks = self._convert(self._mask_columns(), self._target_backend_name, self._target_device)
+            values = self._convert(self._columns(), self._target_backend_name, self._target_device)
+            self._backend = ArrayBackend.get_array_backend(self._target_backend_name)
+            self._device = self._target_device
+            self._target_backend_name = None
+            self._target_device = None
+            self._add_all_save_attr()
+            self._specs = {key: self._converted_spec(spec) for key, spec in self._specs.items()}
+            self._wrap(values, masks)
+            self._parsed = None
 
+        if self._parsed is None:
+            self._parsed = InfoBatch(self._columns(), self._mask_columns())
+
+        if to is None or to == self.backend_name:
             return self._parsed
 
-        if to == self.backend_name:
-            return self._parsed
-
-        return self._convert_parsed(to, None)
+        return InfoBatch(self._convert(self._parsed, to, None), self._convert(self._mask_columns(), to, None))
 
     def to_backend(self, backend, device=None):
         """
@@ -176,14 +172,15 @@ class StepInfo(MushroomBackendObject):
 
         return info
 
-    def flatten(self, mask=None):
+    def flatten(self, mask=None, n_steps=None):
         """
         Combine the environment dimension of the stored information into the step one, keeping only the entries
         selected by the mask.
 
         Args:
             mask (Array, None): boolean mask selecting, for every step, the environments to keep; ``None`` keeps
-                all of them.
+                all of them;
+            n_steps (int, None): number of entries the mask selects, counted from ``mask`` when ``None``.
 
         Returns:
             A single-environment StepInfo holding the selected entries.
@@ -197,9 +194,11 @@ class StepInfo(MushroomBackendObject):
 
         info = StepInfo(1, backend_name, device)
         info._source = self.copy()
-        if mask is not None:
-            mask = ArrayBackend.convert_mask(mask, to=backend_name, device=info.device)
-        info._mask = mask
+        if mask is None:
+            info._n_source_steps = self.n_steps * self._n_envs
+        else:
+            info._mask = ArrayBackend.convert_mask(mask, to=backend_name, device=info.device)
+            info._n_source_steps = n_steps
 
         return info
 
@@ -218,25 +217,20 @@ class StepInfo(MushroomBackendObject):
         if isinstance(index, int):
             index = slice(index, index + 1 if index != -1 else None)
 
-        data = self.parse()
+        self.parse()
 
-        info = StepInfo(self._n_envs, self.backend_name, self._device,
-                        vectorized=self._vectorized)
-        info._key_mapping = self._key_mapping.copy()
-        info._flat_keys = self._flat_keys.copy()
-        info._shape_mapping = self._shape_mapping.copy()
+        info = StepInfo(self._n_envs, self.backend_name, self._device, vectorized=self._vectorized)
 
-        if self.backend_name == 'list':
-            info._parsed = {key: self._select_list(value, index, copy) for key, value in data.items()}
-        elif not copy:
-            info._parsed = {key: value[index, ...] for key, value in data.items()}
+        if self._container is None:
+            info._n_steps = self._selection_length(index)
         else:
-            for key, value in data.items():
-                value = value[index, ...]
-                info._parsed[key] = self._backend.empty(value.shape, self._device)
-                info._parsed[key][:] = value
+            info._keys = self._keys.copy()
+            info._masked = self._masked.copy()
+            info._specs = self._specs.copy()
+            info._container = self._container.get_view(index, copy)
+            info._n_steps = len(info._container)
 
-        info._n_parsed = self._selection_length(index, info._parsed)
+        info._last_row = {key: info._n_steps - 1 for key in info._keys}
 
         return info
 
@@ -246,22 +240,19 @@ class StepInfo(MushroomBackendObject):
             A new StepInfo holding the same content, sharing the stored arrays.
 
         """
-        info = StepInfo(self._n_envs, self.backend_name, self._device,
-                        vectorized=self._vectorized)
-        info._layout = self._layout
-        info._records = self._records.copy()
-        info._columns = {key: value.copy() for key, value in self._columns.items()}
-        info._column_rows = {key: value.copy() for key, value in self._column_rows.items()}
-        info._pending_steps = self._pending_steps
-        info._key_mapping = self._key_mapping.copy()
-        info._flat_keys = self._flat_keys.copy()
-        info._shape_mapping = self._shape_mapping.copy()
-        info._parsed = self._parsed.copy()
-        info._n_parsed = self._n_parsed
+        info = StepInfo(self._n_envs, self.backend_name, self._device, vectorized=self._vectorized)
+        info._keys = self._keys.copy()
+        info._masked = self._masked.copy()
+        info._specs = self._specs.copy()
+        info._container = None if self._container is None else self._container.get_view(slice(None))
+        info._last_row = self._last_row.copy()
+        info._pending = self._pending.copy()
+        info._n_steps = self._n_steps
         info._target_backend_name = self._target_backend_name
         info._target_device = self._target_device
         info._source = self._source
         info._mask = self._mask
+        info._n_source_steps = self._n_source_steps
 
         return info
 
@@ -270,19 +261,21 @@ class StepInfo(MushroomBackendObject):
         Drop all the stored information.
 
         """
-        self._layout = None
-        self._parsed = {}
-        self._n_parsed = 0
-        self._key_mapping = {}
-        self._flat_keys = {}
-        self._shape_mapping = {}
+        self._keys = []
+        self._masked = []
+        self._specs = {}
+        self._container = None
+        self._last_row = {}
+        self._pending = []
+        self._n_steps = 0
+        self._parsed = None
         self._source = None
         self._mask = None
-        self._clear_pending()
+        self._n_source_steps = None
 
     def drop_before(self, first_step):
         """
-        Drop the steps before the given one.
+        Drop the steps before the given one, forgetting the keys reported only in the dropped steps.
 
         Args:
             first_step (int): index of the first step to keep.
@@ -290,23 +283,19 @@ class StepInfo(MushroomBackendObject):
         """
         assert self._source is None
 
-        n_parsed = self._parsed_steps()
+        first_step = min(first_step, self._n_steps)
+        n_built = self._n_steps - len(self._pending)
+        dropped = min(first_step, n_built)
+        kept = [key for key in self._keys if self._last_row[key] >= dropped]
+        values, masks = self._columns(), self._mask_columns()
 
-        if first_step < n_parsed:
-            self._parsed = {key: value[first_step:] for key, value in self._parsed.items()}
-            self._n_parsed -= first_step
-            return
-
-        self._parsed = {}
-        self._n_parsed = 0
-        dropped = first_step - n_parsed
-
-        if self._layout == 'records':
-            del self._records[:dropped]
-        elif self._layout == 'columns':
-            self._drop_columns_before(dropped)
-
-        self._pending_steps = max(self._pending_steps - dropped, 0)
+        self._specs = {key: self._specs[key] for key in kept}
+        self._wrap({key: values[key][dropped:] for key in kept},
+                   {key: masks[key][dropped:] for key in kept if key in masks})
+        self._last_row = {key: self._last_row[key] - dropped for key in kept}
+        self._pending = self._pending[first_step - dropped:]
+        self._n_steps -= first_step
+        self._parsed = None
 
     @property
     def n_envs(self):
@@ -314,17 +303,14 @@ class StepInfo(MushroomBackendObject):
 
     @property
     def n_steps(self):
-        steps = self._n_parsed + self._pending_steps
-
         if self._source is not None:
-            if self._mask is None:
-                steps += self._source.n_steps * self._source.n_envs
-            else:
-                steps += int(ArrayBackend.get_array_backend_from(self._mask).sum(self._mask))
+            return self._source_steps()
 
-        return steps
+        return self._n_steps
 
     def _post_load(self, device):
+        self._parsed = None
+
         if self._target_backend_name is not None:
             target = ArrayBackend.get_array_backend(self._target_backend_name)
             self._target_device = target.resolve_device(device)
@@ -333,53 +319,31 @@ class StepInfo(MushroomBackendObject):
         self._add_save_attr(
             _n_envs='primitive',
             _vectorized='primitive',
-            _layout='primitive',
-            _records=self._backend.get_container_serialization(),
-            _columns=self._backend.get_container_serialization(),
-            _column_rows='primitive',
-            _pending_steps='primitive',
-            _key_mapping='primitive',
-            _flat_keys='primitive',
-            _shape_mapping='primitive',
-            _parsed=self._backend.get_container_serialization(),
-            _n_parsed='primitive',
+            _keys='primitive',
+            _masked='primitive',
+            _specs='primitive',
+            _container='mushroom',
+            _last_row='primitive',
+            _pending=self._backend.get_container_serialization(),
+            _n_steps='primitive',
+            _parsed='none',
             _target_backend_name='primitive',
             _target_device='none',
             _source='mushroom',
-            _mask=self._backend.get_backend_serialization()
+            _mask=self._backend.get_backend_serialization(),
+            _n_source_steps='primitive'
         )
 
-    def _drop_columns_before(self, dropped):
+    def _same_storage(self, other):
         """
-        Drop the values reported before the given step, forgetting the keys left without any.
+        Check whether another step information is stored in the same backend, on the same device and with the same
+        conversion pending.
 
         Args:
-            dropped (int): number of steps dropped from the front.
-
-        """
-        for key in list(self._columns):
-            kept = [(value, row - dropped) for value, row in zip(self._columns[key], self._column_rows[key])
-                    if row >= dropped]
-
-            if kept:
-                self._columns[key] = [value for value, _ in kept]
-                self._column_rows[key] = [row for _, row in kept]
-            else:
-                del self._columns[key]
-                del self._column_rows[key]
-                del self._flat_keys[tuple(self._key_mapping[key])]
-                del self._key_mapping[key]
-                del self._shape_mapping[key]
-
-    def _can_take_pending(self, other):
-        """
-        Check whether the unparsed rows of another step information can be appended as they are.
-
-        Args:
-            other (StepInfo): StepInfo whose rows are to be appended.
+            other (StepInfo): StepInfo to compare with.
 
         Returns:
-            Whether the rows the other object has not parsed yet can be taken over as they are.
+            Whether the stored arrays of both objects can be joined as they are.
 
         """
         if self._target_backend_name is None or self._target_backend_name != other._target_backend_name:
@@ -390,38 +354,256 @@ class StepInfo(MushroomBackendObject):
 
         return (self._backend is other._backend
                 and self._backend.same_device(self._device, other._device)
-                and same_target
-                and (self._layout is None or other._layout is None or self._layout == other._layout))
+                and same_target)
 
-    def _take_pending(self, other):
+    def _columns(self):
         """
-        Append the rows the other object has not parsed yet, leaving them unparsed.
+        Returns:
+            A flat dictionary holding the stored steps of every key.
+
+        """
+        if self._container is None:
+            return {}
+
+        return dict(zip(self._keys, self._container.data[:len(self._keys)]))
+
+    def _mask_columns(self):
+        """
+        Returns:
+            A flat dictionary holding the stored mask of every key that has one.
+
+        """
+        if self._container is None:
+            return {}
+
+        return dict(zip(self._masked, self._container.data[len(self._keys):]))
+
+    def _wrap(self, values, masks):
+        """
+        Store the given columns, replacing the stored ones.
 
         Args:
-            other (StepInfo): StepInfo whose rows will be appended.
+            values (dict): a flat dictionary holding the stored steps of every key, all of the same length;
+            masks (dict): a flat dictionary holding the stored mask of the keys that have one, of the same length.
 
         """
-        if other._layout is None:
-            return
+        self._keys = list(values)
+        self._masked = list(masks)
 
-        if self._layout is None:
-            self._layout = other._layout
-
-        if self._layout == 'records':
-            self._records += other._records
+        if values:
+            self._container = Container.from_array(list(values.values()) + list(masks.values()), device=self._device,
+                                                   backend=self.backend_name, n_envs=self._row_envs())
         else:
-            for key, values in other._columns.items():
-                self._columns.setdefault(key, []).extend(values)
-                self._column_rows.setdefault(key, []).extend([row + self._pending_steps
-                                                              for row in other._column_rows[key]])
+            self._container = None
 
-        self._pending_steps += other._pending_steps
+    def _materialize(self):
+        """
+        Turn the steps appended since the last call into stored columns.
 
-    def _clear_pending(self):
-        self._records = []
-        self._columns = {}
-        self._column_rows = {}
-        self._pending_steps = 0
+        """
+        if self._pending:
+            infos = self._pending
+            reported = [self._reported(info) for info in infos]
+            n_built = self._n_steps - len(infos)
+
+            for step in reported:
+                for key, value in step.items():
+                    if key not in self._specs:
+                        self._specs[key] = self._spec(value)
+
+            values, masks = self._columns(), self._mask_columns()
+            reported_row = self._full_mask(None, True)
+            missing_row = self._full_mask(None, False)
+
+            for key, (shape, dtype) in self._specs.items():
+                steps = [t for t, step in enumerate(reported) if key in step]
+                block = self._stack([step.get(key) for step in reported], shape, dtype)
+
+                if key in masks or len(steps) < len(infos) or (key not in values and n_built > 0) \
+                        or any('_' + key in info for info in infos):
+                    rows = [missing_row if key not in step else self._on_device(self._row(info['_' + key]))
+                            if '_' + key in info else reported_row for info, step in zip(infos, reported)]
+                    mask = self._backend.from_list(rows, device=self._device)
+                    if n_built > 0:
+                        previous = masks[key] if key in masks else self._full_mask(n_built, key in values)
+                        mask = self._backend.concatenate([previous, mask])
+                    masks[key] = mask
+
+                if n_built > 0:
+                    previous = values[key] if key in values \
+                        else self._backend.empty((n_built,) + shape, device=self._device, dtype=dtype)
+                    block = self._backend.concatenate([previous, block])
+                values[key] = block
+
+                if steps:
+                    self._last_row[key] = n_built + steps[-1]
+
+            self._wrap(values, masks)
+            self._pending = []
+
+    def _stack(self, rows, shape, dtype):
+        """
+        Args:
+            rows (list): the value of a key at each step, ``None`` where the step does not report it;
+            shape (tuple): the shape of a value;
+            dtype: the data type of a value, ignored by the list backend.
+
+        Returns:
+            The values stacked along a new first axis, unspecified where the step does not report the key.
+
+        """
+        first = next((row for row in rows if row is not None), None)
+
+        if first is None:
+            return self._backend.empty((len(rows),) + shape, device=self._device, dtype=dtype)
+
+        if self._row(first) is not first:
+            rows = [row if row is None else self._row(row) for row in rows]
+
+        if any(row is None for row in rows):
+            placeholder = type(first)(0) if isinstance(first, numbers.Number) \
+                else self._backend.empty(shape, device=self._backend.get_device(first), dtype=dtype)
+            rows = [placeholder if row is None else row for row in rows]
+
+        return self._on_device(self._backend.from_list(rows, device=self._device))
+
+    def _row(self, value):
+        """
+        Args:
+            value: a value reported for a step.
+
+        Returns:
+            The value restricted to the environments this object holds.
+
+        """
+        if self._vectorized and not isinstance(value, numbers.Number) and len(value) > self._n_envs:
+            return value[:self._n_envs]
+
+        return value
+
+    def _on_device(self, value):
+        """
+        Args:
+            value: an array of this backend.
+
+        Returns:
+            The same array, on the device of this object.
+
+        """
+        return self._backend.convert(value, backend=self._backend, device=self._device)
+
+    def _full_mask(self, n_steps, reported):
+        """
+        Args:
+            n_steps (int, None): the number of steps, or ``None`` for the mask of a single step;
+            reported (bool): the value of every entry.
+
+        Returns:
+            A mask of the given number of steps, filled with ``reported``.
+
+        """
+        shape = (self._n_envs,) if self._vectorized else ()
+        if n_steps is not None:
+            shape = (n_steps,) + shape
+
+        return self._backend.full(shape, reported, device=self._device)
+
+    def _spec(self, value):
+        """
+        Args:
+            value: a value reported for a step.
+
+        Returns:
+            The shape and the data type of the row the value is stored as; the data type is ``None`` with the list
+            backend.
+
+        """
+        if isinstance(value, numbers.Number):
+            shape, dtype = (), type(value)
+        else:
+            shape = self._backend.shape(value)
+            dtype = None if self.backend_name == 'list' else value.dtype
+
+        if self._vectorized:
+            shape = (self._n_envs,) + shape[1:]
+
+        return self._converted_spec((shape, dtype))
+
+    def _converted_spec(self, spec):
+        """
+        Args:
+            spec (tuple): the shape and the data type of a row, possibly of another backend.
+
+        Returns:
+            The same shape, with the data type of this backend; ``None`` with the list backend.
+
+        """
+        shape, dtype = spec
+
+        if self.backend_name == 'list':
+            return shape, None
+
+        return shape, self._backend.to_backend_dtype(float if dtype is None else dtype)
+
+    def _row_envs(self):
+        return self._n_envs if self._vectorized else None
+
+    def _join(self, other):
+        """
+        Args:
+            other (StepInfo): StepInfo whose steps follow the ones of this object, stored in the same backend unless
+                its columns can be converted.
+
+        Returns:
+            The values and the masks holding, for every key of either object, the steps of this object followed by
+            the ones of the other, masked out where an object does not report the key.
+
+        """
+        own, own_masks = self._columns(), self._mask_columns()
+        theirs = self._convert_from(other._columns(), other._backend)
+        their_masks = self._convert_from(other._mask_columns(), other._backend)
+        n_own, n_theirs = self._n_steps, other._n_steps
+
+        values, masks = dict(), dict()
+        for key in list(own) + [key for key in theirs if key not in own]:
+            shape, dtype = self._specs[key]
+
+            first = own[key] if key in own else self._backend.empty((n_own,) + shape, device=self._device, dtype=dtype)
+            second = theirs[key] if key in theirs \
+                else self._backend.empty((n_theirs,) + shape, device=self._device, dtype=dtype)
+            values[key] = self._backend.concatenate([first, second])
+
+            if key in own_masks or key in their_masks or (key not in own and n_own > 0) \
+                    or (key not in theirs and n_theirs > 0):
+                first = own_masks[key] if key in own_masks else self._full_mask(n_own, key in own)
+                second = their_masks[key] if key in their_masks else self._full_mask(n_theirs, key in theirs)
+                masks[key] = self._backend.concatenate([first, second])
+
+        return values, masks
+
+    def _convert_from(self, columns, backend):
+        """
+        Args:
+            columns (dict): a flat dictionary of arrays;
+            backend (ArrayBackend): the backend of the arrays.
+
+        Returns:
+            The same arrays, in the backend and on the device of this object.
+
+        """
+        return {key: self._backend.convert(column, backend=backend, device=self._device)
+                for key, column in columns.items()}
+
+    def _source_steps(self):
+        """
+        Returns:
+            The number of steps the pending selection of a :meth:`flatten` call holds.
+
+        """
+        if self._n_source_steps is None:
+            self._n_source_steps = int(ArrayBackend.get_array_backend_from(self._mask).sum(self._mask))
+
+        return self._n_source_steps
 
     def _resolve_source(self):
         """
@@ -429,276 +611,65 @@ class StepInfo(MushroomBackendObject):
 
         """
         if self._source is not None:
-            source = self._source
-            mask = self._mask
+            values = self._flatten_columns(self._source.parse())
+            masks = self._flatten_columns(self._source._mask_columns())
+
+            self._n_steps = self._source_steps()
+            self._specs = {key: self._converted_spec((shape[1:], dtype))
+                           for key, (shape, dtype) in self._source._specs.items()}
+            self._wrap(values, masks)
+            self._last_row = {key: self._n_steps - 1 for key in values}
+            self._parsed = None
             self._source = None
             self._mask = None
+            self._n_source_steps = None
 
-            data = source.parse()
-            self._key_mapping = {**source._key_mapping, **self._key_mapping}
-            self._flat_keys = {**source._flat_keys, **self._flat_keys}
-            self._shape_mapping = {**source._shape_mapping, **self._shape_mapping}
-
-            if mask is None:
-                self._parsed = {key: self._backend.flatten(value) for key, value in data.items()}
-                self._n_parsed = source.n_steps * source.n_envs
-            else:
-                self._parsed = {key: self._backend.pack_padded_sequence(value, mask)
-                                for key, value in data.items()}
-                self._n_parsed = int(ArrayBackend.get_array_backend_from(mask).sum(mask))
-
-    def _consolidate(self):
+    def _flatten_columns(self, columns):
         """
-        Merge the steps appended since the last call into the arrays holding the ones before them, leaving
-        the result in the backend the content is stored in.
+        Args:
+            columns (dict): a flat dictionary of arrays of the source of a :meth:`flatten` call.
+
+        Returns:
+            The same arrays, with the environment dimension combined into the step one and only the entries the
+            selection of the :meth:`flatten` call keeps.
 
         """
-        if self._pending_steps:
-            if self._layout == 'records':
-                self._discover_record_keys()
+        if self._mask is None:
+            return {key: self._backend.flatten(value) for key, value in columns.items()}
 
-            n_parsed = self._parsed_steps()
-            total = n_parsed + self._pending_steps
-            size = (total, self._n_envs) if self._vectorized else (total,)
+        return {key: self._backend.pack_padded_sequence(value, self._mask) for key, value in columns.items()}
 
-            output = {key: self._backend.full(size + self._shape_mapping[key], self._backend.none(), self._device)
-                      for key in self._key_mapping}
-
-            for key in output:
-                if key in self._parsed:
-                    output[key][:n_parsed] = self._parsed[key]
-
-            if self._layout == 'records':
-                self._fill_from_records(output, n_parsed)
-            elif self._layout == 'columns':
-                self._fill_from_columns(output, n_parsed)
-
-            self._parsed = output
-            self._n_parsed = total
-            self._clear_pending()
-
-    def _convert_parsed(self, to, device):
+    def _convert(self, columns, to, device):
         """
-        Convert the parsed arrays to another backend.
+        Convert stored arrays to another backend.
 
         Args:
+            columns (dict): a flat dictionary of arrays of this backend;
             to (str): name of the array backend the resulting arrays are built in;
             device (str, None): device the resulting arrays are placed on, or ``None`` for the default one.
 
         Returns:
-            A flat dictionary holding the consolidated arrays converted to the given backend and device.
+            A flat dictionary holding the arrays converted to the given backend and device.
 
         """
         device = ArrayBackend.get_array_backend(to).check_device(device)
 
         return {key: ArrayBackend.convert(value, to=to, backend=self._backend, device=device)
-                for key, value in self._parsed.items()}
+                for key, value in columns.items()}
 
-    def _parsed_steps(self):
-        return self._n_parsed
-
-    def _discover_record_keys(self):
-        for step_data in self._records:
-            for env_data in step_data:
-                assert isinstance(env_data, dict)
-                self._register_keys(env_data, True)
-
-    def _fill_from_records(self, output, offset):
-        none_value = self._backend.none()
-        for step, step_data in enumerate(self._records):
-            index = offset + step
-            for key, key_path in self._key_mapping.items():
-                for env in range(min(len(step_data), self._n_envs)):
-                    value = self._find_element_by_key_path(step_data[env], key_path)
-                    output[key][index][env] = none_value if value is None else value
-
-    def _fill_from_columns(self, output, offset):
-        none_value = self._backend.none()
-        for key, values in self._columns.items():
-            rows = self._column_rows[key]
-            for value, row in zip(values, rows):
-                if value is None:
-                    value = none_value
-                if value is none_value or not self._vectorized:
-                    output[key][offset + row] = value
-                else:
-                    output[key][offset + row] = value[:self._n_envs]
-
-    def _append_columns(self, info):
-        stack = [(info, [])]
-
-        while stack:
-            structure_element, parent_keys = stack.pop()
-            assert isinstance(structure_element, dict)
-
-            for key, value in structure_element.items():
-                key_path = parent_keys + [key]
-
-                if isinstance(value, dict):
-                    stack.append((value, key_path))
-                else:
-                    flat_key = self._register_key(key_path, value, not self._vectorized)
-                    self._columns.setdefault(flat_key, []).append(value)
-                    self._column_rows.setdefault(flat_key, []).append(self._pending_steps)
-
-    def _register_keys(self, template, single_env):
-        """
-        Register every key of the given dictionary, descending into the nested ones.
-
-        Args:
-            template (dict): dictionary to extract the keys from;
-            single_env (bool): whether the template holds the data of a single environment.
-
-        """
-        assert isinstance(template, dict)
-
-        stack = [(template, [])]
-
-        while stack:
-            structure_element, parent_keys = stack.pop()
-            assert isinstance(structure_element, dict)
-
-            for key, value in structure_element.items():
-                key_path = parent_keys + [key]
-
-                if isinstance(value, dict):
-                    stack.append((value, key_path))
-                else:
-                    self._register_key(key_path, value, single_env)
-
-    def _register_key(self, key_path, value, single_env):
-        """
-        Record the flat key a key path maps to, together with the shape of its values.
-
-        Args:
-            key_path (list): the keys leading to the value;
-            value: the value reported for that key path;
-            single_env (bool): whether the value belongs to a single environment.
-
-        Returns:
-            The flat key the key path maps to.
-
-        """
-        path = tuple(key_path)
-        key = self._flat_keys.get(path)
-
-        if key is None:
-            key = "_".join(str(element) for element in key_path)
-            self._flat_keys[path] = key
-            self._key_mapping[key] = key_path
-            self._store_array_shape(key, value, single_env)
-
-        return key
-
-    def _store_array_shape(self, key, value, single_env):
-        """
-        Stores the shape of the value. If value does not have a shape, an empty tuple is stored.
-
-        Args:
-            key (str): Dictionary key.
-            value (Array, Number): Variable whose shape should be saved
-            single_env (bool): whether the value belongs to a single environment.
-        """
-        if isinstance(value, numbers.Number) or value is None:
-            self._shape_mapping[key] = ()
-        else:
-            shape = self._backend.shape(value)
-            self._shape_mapping[key] = shape[1:] if not single_env else shape
-
-    def _find_element_by_key_path(self, source, key_path):
-        """
-        Find the value in source corresponding to the key path.
-
-        Args:
-            source (dict): Dictionary to search in.
-            key_path (list): List of keys.
-
-        Returns:
-            The found value or None if any key is missing.
-        """
-        current = source
-        for key in key_path:
-            if key in current:
-                current = current[key]
-            else:
-                return None
-        return current
-
-    def _concatenate_array(self, array1, array2, intended_length_array1, intended_length_array2, array1_backend,
-                           array2_backend):
-        """
-        Concatenate array1 with array2
-
-        Args:
-            array1 (array, None)
-            array2 (array, None)
-            intended_length_array1 (int): Intended Length of array1 in case array1 is None
-            intended_length_array2 (int): Intended Length of array2 in case array2 is None
-            array1_backend (ArrayBackend): Backend of array1
-            array2_backend (ArrayBackend): Backend of array2
-
-        Returns:
-            array: Concatenation of array1 and array2
-        """
-        device = array1_backend.check_device(self._device)
-
-        if array1 is None:
-            shape = (intended_length_array1,) + array2_backend.shape(array2)[1:]
-            array1 = array1_backend.full(shape, array1_backend.none(), device)
-        if array2 is None:
-            shape = (intended_length_array2, ) + array1_backend.shape(array1)[1:]
-            array2 = array2_backend.full(shape, array2_backend.none())
-        array2 = array1_backend.convert(array2, backend=array2_backend, device=device)
-        return array1_backend.concatenate((array1, array2))
-
-    def _concatenate_dictionary(self, dict1, dict2, backend1, backend2, length1, length2):
-        """
-        Concatenate dict1 with dict2.
-
-        Args:
-            dict1 (dict): Flat dictionary containing arrays of backend1
-            dict2 (dict): Flat dictionary containing arrays of backend2
-            backend1 (ArrayBackend): Backend of arrays in dict1.
-            backend2 (ArrayBackend): Backend of arrays in dict2.
-            length1 (int): Number of steps dict1 accounts for.
-            length2 (int): Number of steps dict2 accounts for.
-
-        Returns
-            dict: Concatenation of dict1 and dict2
-        """
-        if not dict1 and not length1:
-            device = backend1.check_device(self._device)
-            return {key: backend1.convert(value, backend=backend2, device=device)
-                    for key, value in dict2.items()}
-        if not dict2 and not length2:
-            return dict1
-
-        r = {}
-
-        for key in dict1.keys() | dict2.keys():
-            array1 = dict1[key] if key in dict1 else None
-            array2 = dict2[key] if key in dict2 else None
-            r[key] = self._concatenate_array(array1, array2, length1, length2, backend1, backend2)
-        return r
-
-    def _selection_length(self, index, selected):
+    def _selection_length(self, index):
         """
         Count the steps held by a selection.
 
         Args:
-            index (int, slice, ndarray, tensor): the selection applied to the stored steps;
-            selected (dict): the selected content.
+            index (slice, ndarray, tensor): the selection applied to the stored steps.
 
         Returns:
             The number of steps the selection holds.
 
         """
-        if selected:
-            return self._backend.shape(next(iter(selected.values())))[0]
         if isinstance(index, slice):
-            return len(range(*index.indices(self._n_parsed)))
-        if isinstance(index, int):
-            return 1
+            return len(range(*index.indices(self._n_steps)))
 
         backend = ArrayBackend.get_array_backend_from(index)
         dtype = getattr(index, 'dtype', None)
@@ -709,9 +680,14 @@ class StepInfo(MushroomBackendObject):
         return len(index)
 
     @staticmethod
-    def _select_list(value, index, copy):
-        if isinstance(index, (int, slice)):
-            selected = value[index]
-        else:
-            selected = [value[i] for i in index]
-        return deepcopy(selected) if copy else selected
+    def _reported(info):
+        """
+        Args:
+            info (dict): the information reported at a step.
+
+        Returns:
+            The information without its ``None`` values and without the ``'_<key>'`` masks of its keys.
+
+        """
+        return {key: value for key, value in info.items()
+                if value is not None and not (key.startswith('_') and key[1:] in info)}
