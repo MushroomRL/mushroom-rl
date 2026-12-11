@@ -5,6 +5,10 @@ For Mushroom 2.0:
           (atari_maxmin_dqn_10m, 2026-08-07). Min-over-ensemble is deliberately pessimistic per
           Lan et al. 2020, so a slower start is expected, but this gap is large enough to be worth
           a real look once all 9 variants are in, not just written off as the paper's expected effect
+    * basic graph capture: MuJoCo Warp under torch CUDA graph capture (reset `forward` + reset syncs); the
+      mushroom-wide capture stays in 2.1
+    * Save/load keeps shared references: an object reachable from two attributes of one save is loaded back as a
+      single object, not two copies.
     * After release: Put back latest as default ReadTheDocs config and as default badge in the main readme.rts
 
 
@@ -41,8 +45,6 @@ For Mushroom 2.1:
           a buffer whose rows have gaps). Options: a device-side draw (cumulative sum of the valid flags and
           searchsorted on a device-side count), a mask kept up to date after each write as the prioritized memory
           does. Adopt only if measured faster
-    * Save/load keeps shared references: an object reachable from two attributes of one save is loaded back as a
-      single object, not two copies.
     * handle ExtraInfo correctly in ReplayMemory
       - currently ignored in circular-buffer phase; info is never read back during sampling
     * vectorized env rendering
