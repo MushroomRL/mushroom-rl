@@ -1,11 +1,22 @@
 # MushroomRL examples
 
-Runnable scripts showing how to use MushroomRL. Every script can be launched directly from any working
-directory:
+Runnable scripts showing how to use MushroomRL. Use the examples from the same version as your installed package. The `dev` branch examples target MushroomRL 2.x. If you installed MushroomRL 1.10 from PyPI, use the examples from the corresponding release tag. MushroomRL 1.10 uses OpenAI Gym. The Gymnasium examples require MushroomRL 2.x.
+
+To run the examples from this checkout, install it from the repository root.
 
 ```bash
+python -m pip install -e .
 python examples/algorithms/value/simple_chain_qlearning.py
 ```
+
+For Gymnasium examples, install this checkout with `python -m pip install -e ".[gymnasium]"`. MuJoCo tasks such as the [recurrent PPO example](algorithms/actor_critic/gym_recurrent_ppo.py) also need the MuJoCo dependencies from both projects.
+
+```bash
+python -m pip install -e ".[mujoco]" "gymnasium[mujoco]"
+python examples/algorithms/actor_critic/gym_recurrent_ppo.py --help
+```
+
+Each script can be launched from any working directory by passing the path to the script.
 
 The examples are grouped as follows:
 
