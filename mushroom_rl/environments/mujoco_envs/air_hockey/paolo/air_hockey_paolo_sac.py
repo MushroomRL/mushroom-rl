@@ -50,6 +50,14 @@ def experiment(n_epochs, n_steps, n_episodes_test, render=True, use_cuda=False, 
     lr = 2e-4
     lr_alpha = 3e-5
 
+    # Second set of values, from configs/defaults/defaults.yaml + sac.yaml.
+    # It reached a success rate of 0.995 +- 0.02.
+    # initial_replay_size = 2000
+    # warmup_transitions = 2000
+    # lr = 5e-4
+    # lr_alpha = 5e-4
+    # Rest of the hyperparamters are the same
+
     # Approximator
     actor_input_shape = mdp.info.observation_space.shape
     actor_mu_params = dict(network=SACActorNetwork,
