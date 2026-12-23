@@ -12,7 +12,7 @@ def quaternion_distance(q1, q2):
     q1 = normalize_quaternion(q1)
     q2 = normalize_quaternion(q2)
 
-    cos_half_angle = np.abs(np.dot(q1, q2))
+    cos_half_angle = np.minimum(np.abs(np.dot(q1, q2)), 1.)
 
     theta = 2 * np.arccos(cos_half_angle)
     return theta / 2
