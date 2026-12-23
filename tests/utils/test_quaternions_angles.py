@@ -77,3 +77,11 @@ def test_quaternions():
     q2 = np.array([np.cos(np.pi / 4), 0., 0., np.sin(np.pi / 4)])
     dist = quaternion_distance(q1, q2)
     assert np.isclose(dist, np.pi / 4)
+
+
+def test_quaternion_distance_rounding():
+    # the normalized quaternion has a dot product with itself slightly above 1
+    q = np.array([1., 1., 1., 0.])
+    assert quaternion_distance(q, q) == 0.
+    assert quaternion_distance(q, -q) == 0.
+    assert quaternion_distance(q, 3. * q) == 0.
