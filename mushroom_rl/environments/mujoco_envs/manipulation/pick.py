@@ -105,6 +105,12 @@ class Pick(Panda):
     def _get_cube_goal_distance_reward(self, obs):
         rel_goal_pos = self.obs_helper.get_from_obs(obs, "rel_goal_pos")
         cube_goal_distance = np.linalg.norm(rel_goal_pos)
+        if (
+            self._check_collision("gripper", "table")
+            or self._check_collision("robot", "table")
+            or self._check_collision("cube", "table")
+        ):
+            return 0.0
         return (
             self._cube_goal_distance_reward_weight
             * self._is_cube_lifted()
