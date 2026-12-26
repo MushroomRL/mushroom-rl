@@ -46,7 +46,7 @@ def experiment(env_class, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, r
                                n_steps_per_fit=n_steps_per_fit, n_episodes_test=n_episodes_test)
 
     # Settings
-    actor_lr = 3e-4
+    actor_lr = 1e-4
     critic_lr = 3e-4
     n_features = 64
     batch_size = 64
@@ -54,6 +54,7 @@ def experiment(env_class, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, r
     eps = 0.2
     lam = 0.95
     std_0 = 1.0
+    ent_coeff = 1e-3
 
     # Policy
     policy = GaussianTorchPolicy(ActorNetwork,
@@ -82,6 +83,7 @@ def experiment(env_class, n_epochs, n_steps, n_steps_per_fit, n_episodes_test, r
                 n_epochs_policy=n_epochs_policy,
                 batch_size=batch_size,
                 eps_ppo=eps,
+                ent_coeff=ent_coeff,
                 lam=lam)
 
     agent.add_core_preprocessor(StandardizationPreprocessor(env.info))
@@ -129,5 +131,5 @@ if __name__ == '__main__':
     args = parse_args()
     env_class = select_class(args.env, get_environments())
 
-    experiment(env_class=env_class, n_epochs=50, n_steps=100_000, n_steps_per_fit=2000, n_episodes_test=10,
+    experiment(env_class=env_class, n_epochs=150, n_steps=100_000, n_steps_per_fit=2000, n_episodes_test=10,
                render=args.render, use_cuda=args.use_cuda, seed=args.seed)
